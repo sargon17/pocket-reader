@@ -35,6 +35,7 @@ struct MenuView: View {
         .frame(width: 320)
         .fixedSize(horizontal: false, vertical: true)
         .focusEffectDisabled()
+        .modifier(PanelSurface())
         .modifier(FitWindowToContent())
         .animation(stateAnimation, value: speaker.state)
         .animation(stateAnimation, value: state.server.status)
@@ -185,7 +186,7 @@ private struct NowPlayingHeader: View {
     private var artwork: some View {
         let active = speaker.isActive
         let symbol = state.server.status == .ready ? "waveform" : "waveform.slash"
-        return RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return RoundedRectangle(cornerRadius: panelRadius - 16, style: .continuous)
             .fill(active ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(.quaternary))
             .frame(width: 44, height: 44)
             .overlay {
@@ -360,8 +361,28 @@ private struct Banner: View {
             }
         }
         .padding(10)
-        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: panelRadius - 16, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Panel surface
+
+/// Corner radius of the panel, close to the macOS 26+ Control Center panel.
+/// Inner shapes are concentric with it: inner radius = panelRadius − 16 pt padding.
+private let panelRadius: CGFloat = 32
+
+/// On macOS 26+ the panel is one Liquid Glass surface with a large continuous radius, like
+/// Control Center (the host's own opaque background is hidden in `FitWindowToContent`).
+/// macOS 14/15 keep the system popover material.
+private struct PanelSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content
+                .glassEffect(.regular, in: .rect(cornerRadius: panelRadius, style: .continuous))
+        } else {
+            content
+        }
     }
 }
 
@@ -378,6 +399,24 @@ private struct FitWindowToContent: ViewModifier {
             .background(WindowResizer(height: height))
     }
 
+    /// The MenuBarExtra host paints an opaque, full-size window background view behind the
+    /// SwiftUI content (`.containerBackground(.clear, for: .window)` does not remove it), and the
+    /// window gets the server's small corner radius. Hide that view and make the window clear,
+    /// so only the rounded glass panel shows. Runs on every update, in case SwiftUI re-adds it.
+    @MainActor static func clearHostBackground(_ window: NSWindow) {
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        guard let host = window.contentView else { return }
+        for view in host.subviews where view.frame == host.bounds {
+            if let color = view.layer?.backgroundColor, color.alpha > 0 {
+                view.isHidden = true
+            }
+        }
+        // The window-server shadow draws a rectangular rim around the whole window, which shows
+        // past the rounded glass corners, so the glass edge stands on its own.
+        window.hasShadow = false
+    }
+
     private struct WindowResizer: NSViewRepresentable {
         let height: CGFloat
         func makeNSView(context: Context) -> NSView { NSView() }
@@ -385,6 +424,7 @@ private struct FitWindowToContent: ViewModifier {
             let target = height
             DispatchQueue.main.async {
                 guard target > 0, let window = view.window else { return }
+                if #available(macOS 26, *) { FitWindowToContent.clearHostBackground(window) }
                 var frame = window.frame
                 guard abs(frame.height - target) > 0.5 else { return }
                 frame.origin.y = frame.maxY - target
