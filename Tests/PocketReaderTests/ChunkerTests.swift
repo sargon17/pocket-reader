@@ -12,7 +12,7 @@ final class ChunkerTests: XCTestCase {
         let long = Array(repeating: "word", count: 200).joined(separator: " ") + "."
         let c = Chunker.chunks(long)
         XCTAssertTrue(c.allSatisfy { $0.count <= 320 })
-        XCTAssertLessThanOrEqual(c[0].count, 160)
+        XCTAssertLessThanOrEqual(c[0].count, 100)
         XCTAssertEqual(c.joined(separator: " "), long)
     }
 

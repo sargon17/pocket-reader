@@ -5,7 +5,7 @@ import NaturalLanguage
 /// Short sentences are merged so each request has enough context; long ones are split at
 /// clause marks or spaces so the first audio starts quickly.
 enum Chunker {
-    static func chunks(_ text: String, first maxFirst: Int = 160, max maxLen: Int = 320, min minLen: Int = 40) -> [String] {
+    static func chunks(_ text: String, first maxFirst: Int = 100, max maxLen: Int = 320, min minLen: Int = 40) -> [String] {
         let clean = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)

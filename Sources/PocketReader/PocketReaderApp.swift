@@ -28,11 +28,19 @@ struct PocketReaderApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { AppState.shared.start() }
-        // Debug hook for testing without the keyboard: `defaults write dev.pocketreader.PocketReader … `
-        // is not needed; we listen for a distributed notification instead.
-        DistributedNotificationCenter.default().addObserver(forName: .init("dev.pocketreader.read-selection"),
-                                                            object: nil, queue: .main) { _ in
+        // Scripting hooks (used by scripts/pr.sh and for tests): the same action as the shortcut,
+        // and "read this text" without a selection.
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(forName: .init("dev.pocketreader.toggle"), object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppState.shared.hotKeyPressed() }
+        }
+        dnc.addObserver(forName: .init("dev.pocketreader.read-text"), object: nil, queue: .main) { note in
+            let text = note.object as? String ?? ""
+            MainActor.assumeIsolated { AppState.shared.read(text) }
+        }
+        dnc.addObserver(forName: .init("dev.pocketreader.set-speed"), object: nil, queue: .main) { note in
+            guard let v = (note.object as? String).flatMap(Float.init) else { return }
+            MainActor.assumeIsolated { AppState.shared.speaker.speed = min(max(v, Settings.minSpeed), Settings.maxSpeed) }
         }
     }
 

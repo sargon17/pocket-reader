@@ -10,7 +10,7 @@ final class Speaker: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published var speed: Float = Settings.speed {
-        didSet { timePitch.rate = speed; Settings.speed = speed }
+        didSet { applySpeed(); Settings.speed = speed }
     }
 
     private let engine = AVAudioEngine()
@@ -28,12 +28,18 @@ final class Speaker: ObservableObject {
         engine.attach(timePitch)
         engine.connect(player, to: timePitch, format: format)
         engine.connect(timePitch, to: engine.mainMixerNode, format: format)
-        timePitch.rate = speed
+        applySpeed()
         // Higher overlap gives smoother time-stretching of speech (default 8, range 3–32).
         timePitch.overlap = 16
     }
 
     var isActive: Bool { state != .idle }
+
+    /// At 1.0× the time-pitch unit is bypassed, so normal speed is the raw model output.
+    private func applySpeed() {
+        timePitch.rate = speed
+        timePitch.bypass = abs(speed - 1) < 0.001
+    }
 
     func speak(_ text: String, voice: String, server: URL) {
         stop()
