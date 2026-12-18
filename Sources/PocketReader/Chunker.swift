@@ -1,7 +1,7 @@
 import Foundation
 import NaturalLanguage
 
-/// Splits text into pieces for the TTS server.
+/// Splits text into pieces for the engine.
 /// The first piece is short (≤ 100 chars) so audio starts fast. Later pieces pack whole
 /// sentences up to `max` chars: each request has a fixed overhead, and on this Mac short
 /// requests ran ~2× real time but long ones ~5×, which 2× playback needs.

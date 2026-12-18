@@ -1,0 +1,174 @@
+[
+  {
+    "id": "michael",
+    "name": "Michael",
+    "file": "michael.kv",
+    "sha256": "9a14d0a8ad3eb6522af57fb41d1175624fd9cf0adddcebf8b92d6b72f37a9214",
+    "bytes": 3564308,
+    "license": "CC BY 4.0",
+    "source": "VCTK p360",
+    "bundled": true
+  },
+  {
+    "id": "marius",
+    "name": "Marius",
+    "file": "marius.kv",
+    "sha256": "fd7b8a869bfdab95ce4c65d74921db3819bcb4a77c4cb6bc1a9bfe2a5c44d1d1",
+    "bytes": 3121940,
+    "license": "CC0 1.0",
+    "source": "Kyutai voice donations"
+  },
+  {
+    "id": "javert",
+    "name": "Javert",
+    "file": "javert.kv",
+    "sha256": "341b92b5c690b66e6cf80bc0501db046219bff63ed60a95c0d760fd78624f276",
+    "bytes": 3072788,
+    "license": "CC0 1.0",
+    "source": "Kyutai voice donations"
+  },
+  {
+    "id": "alba",
+    "name": "Alba",
+    "file": "alba.kv",
+    "sha256": "4cd66551109dc5208c36a2ca84fdf0050740370c776aad7b045cb41a4c4a9546",
+    "bytes": 3121940,
+    "license": "CC BY 4.0",
+    "source": "Alba MacKenna"
+  },
+  {
+    "id": "anna",
+    "name": "Anna",
+    "file": "anna.kv",
+    "sha256": "efe29dcd988fb4088c164c7bc0d7b39c31ac4c1c2b8a34b9df1420fd5480d6f0",
+    "bytes": 3810068,
+    "license": "CC BY 4.0",
+    "source": "VCTK p228"
+  },
+  {
+    "id": "vera",
+    "name": "Vera",
+    "file": "vera.kv",
+    "sha256": "4a523001a16d09dc8ca3f29712f3f2c489d4db3c1cdbe88929dd05240200ee5d",
+    "bytes": 3343124,
+    "license": "CC BY 4.0",
+    "source": "VCTK p229"
+  },
+  {
+    "id": "fantine",
+    "name": "Fantine",
+    "file": "fantine.kv",
+    "sha256": "158a1bb1dce4d86e1eb9ae2898ea31317ab3bb29bb9f52c67144e9ccfb849aa3",
+    "bytes": 3220244,
+    "license": "CC BY 4.0",
+    "source": "VCTK p244"
+  },
+  {
+    "id": "charles",
+    "name": "Charles",
+    "file": "charles.kv",
+    "sha256": "b658d7918038e665702ba183e788c82d4b4b0f68063803e8cd7d215fa71f3321",
+    "bytes": 3097364,
+    "license": "CC BY 4.0",
+    "source": "VCTK p254"
+  },
+  {
+    "id": "paul",
+    "name": "Paul",
+    "file": "paul.kv",
+    "sha256": "30788ca4bd48794345ecd3824862d86bbf5e99e8f2cc76d611a8b86a97f713e1",
+    "bytes": 3416852,
+    "license": "CC BY 4.0",
+    "source": "VCTK p259"
+  },
+  {
+    "id": "eponine",
+    "name": "Eponine",
+    "file": "eponine.kv",
+    "sha256": "8aac3bc90a9fce5543446331bebd7c5ab8c8c1b28d6df1e802c392cec6975b1a",
+    "bytes": 3466004,
+    "license": "CC BY 4.0",
+    "source": "VCTK p262"
+  },
+  {
+    "id": "azelma",
+    "name": "Azelma",
+    "file": "azelma.kv",
+    "sha256": "5221b448f71e87928ec4e7a32de479539e432796a31504cb43dffe48d89c59df",
+    "bytes": 3588884,
+    "license": "CC BY 4.0",
+    "source": "VCTK p303"
+  },
+  {
+    "id": "george",
+    "name": "George",
+    "file": "george.kv",
+    "sha256": "654ff4d2a17a4ab474572303eba8516cf023812f0a6142e26ee57a58ee8389df",
+    "bytes": 2949908,
+    "license": "CC BY 4.0",
+    "source": "VCTK p315"
+  },
+  {
+    "id": "mary",
+    "name": "Mary",
+    "file": "mary.kv",
+    "sha256": "1678f1e26e2d667df1c1d05dcfc59ee9318853638f1ba8dde85e668836cc00b1",
+    "bytes": 2974484,
+    "license": "CC BY 4.0",
+    "source": "VCTK p333"
+  },
+  {
+    "id": "jane",
+    "name": "Jane",
+    "file": "jane.kv",
+    "sha256": "1409e0847707f02b01a7786c55582d1cb837209b6b01f92116ea6fca03cbeb9d",
+    "bytes": 3662612,
+    "license": "CC BY 4.0",
+    "source": "VCTK p339"
+  },
+  {
+    "id": "eve",
+    "name": "Eve",
+    "file": "eve.kv",
+    "sha256": "7e5db25de3b6c90b415ec5d131874b7d22ed3e8df4de5d05568b5a3790f6f691",
+    "bytes": 3072788,
+    "license": "CC BY 4.0",
+    "source": "VCTK p361"
+  },
+  {
+    "id": "bill_boerst",
+    "name": "Bill Boerst",
+    "file": "bill_boerst.kv",
+    "sha256": "490337ee836156c51dbe97152f15346a14bc15ac7a5dceec67f0a23bd5124ad9",
+    "bytes": 3269396,
+    "license": "CC0 1.0",
+    "source": "LibriVox reader Bill Boerst, via Voice-Zero"
+  },
+  {
+    "id": "peter_yearsley",
+    "name": "Peter Yearsley",
+    "file": "peter_yearsley.kv",
+    "sha256": "1f2285fce8795bc10653b8ec991c53bdc3186e30909796f22e54a4489ee430f3",
+    "bytes": 1819412,
+    "license": "CC0 1.0",
+    "source": "LibriVox reader Peter Yearsley, via Voice-Zero"
+  },
+  {
+    "id": "stuart_bell",
+    "name": "Stuart Bell",
+    "file": "stuart_bell.kv",
+    "sha256": "4da0a8c609d57e8193ec5136537c5515de40377fe627921bcea6a13ce8bc59a6",
+    "bytes": 2532116,
+    "license": "CC0 1.0",
+    "source": "LibriVox reader Stuart Bell, via Voice-Zero"
+  },
+  {
+    "id": "caro_davy",
+    "name": "Caro Davy",
+    "file": "caro_davy.kv",
+    "sha256": "08ed3693077e7302016e32acb99250123b4359547a84120dc84596b7270d2d78",
+    "bytes": 2532116,
+    "license": "CC0 1.0",
+    "source": "LibriVox reader Caro Davy, via Voice-Zero"
+  }
+]

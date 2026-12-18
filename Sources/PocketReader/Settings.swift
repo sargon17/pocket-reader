@@ -2,13 +2,8 @@ import Foundation
 
 /// User choices kept in UserDefaults.
 enum Settings {
-    static let defaultPort = 8765
     static let defaultVoice = "michael"
-    static let voices = [
-        "michael", "alba", "marius", "javert", "jean", "anna", "vera", "fantine", "charles",
-        "paul", "eponine", "azelma", "george", "mary", "jane", "eve", "cosette",
-        "bill_boerst", "peter_yearsley", "stuart_bell", "caro_davy",
-    ]
+    static let defaultVoiceBaseURL = "https://github.com/sargon17/pocket-reader/releases/download/voices-english_2026-10/"
     static let minSpeed: Float = 1.0
     static let maxSpeed: Float = 2.0
 
@@ -22,11 +17,13 @@ enum Settings {
         get { d.string(forKey: "voice") ?? defaultVoice }
         set { d.set(newValue, forKey: "voice") }
     }
-    static var port: Int {
-        let p = d.integer(forKey: "port"); return p == 0 ? defaultPort : p
+    /// Where voices download from. Override: `defaults write dev.pocketreader.PocketReader voiceBaseURL -string <url>`.
+    static var voiceBaseURL: URL {
+        d.string(forKey: "voiceBaseURL").flatMap(URL.init(string:)) ?? URL(string: defaultVoiceBaseURL)!
     }
     static var supportDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/PocketReader", isDirectory: true)
     }
+    static var voicesDirectory: URL { supportDirectory.appendingPathComponent("voices", isDirectory: true) }
 }

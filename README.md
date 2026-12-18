@@ -2,32 +2,38 @@
 
 # Pocket Reader
 
-A macOS menu-bar app. Select text in any app, press **⌥Esc**, and it is read aloud by Kyutai
-[Pocket TTS](https://github.com/kyutai-labs/pocket-tts) with the **michael** voice. Press ⌥Esc again to stop.
+A macOS menu-bar app. Select text in any app, press **⌥Esc**, and it is read aloud, on your Mac, by Kyutai
+[Pocket TTS](https://github.com/kyutai-labs/pocket-tts) running as a C++/ONNX engine inside the app. Press ⌥Esc again to stop.
 Speed goes from 1.0× to 2.0× and the pitch stays the same.
 
 ![Menu](docs/images/panel-reading-dark.png)
 
-## Install
+## Build
 
-Needs macOS 14+, Apple Silicon, Xcode command-line tools and [uv](https://github.com/astral-sh/uv) (`brew install uv`).
+Needs macOS 14+, Apple Silicon, Xcode command-line tools and CMake. The speech engine
+([PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp), ONNX Runtime) is built from `third_party/` and
+ships inside the app, so there is no Python, uv or server to install.
 
 ```bash
-scripts/build-app.sh            # builds and signs "build/Pocket Reader.app"
+scripts/export-models.sh        # once: exports the ONNX models into ~/Library/Caches/PocketReader-build
+scripts/build-app.sh            # builds the engine and "build/Pocket Reader.app", signed
 open "build/Pocket Reader.app"  # or copy it to /Applications first
 ```
 
-On first launch the app creates a Python venv in `~/Library/Application Support/PocketReader/venv`
-(`pocket-tts==4.0.1`, `tokenizers<1`) and downloads the model from Hugging Face. That takes a few minutes once.
-To set it up by hand instead:
+`swift build` and `swift test` work without the engine; the app then shows an engine error in the menu.
+To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](docs/RELEASING.md).
+
+## Voices
+
+**Michael** is bundled. The other voices download on first use (about 3 MB each): pick one in the menu
+(**⋯ › Voice**), and the app downloads it, checks its size and SHA-256, and keeps it in
+`~/Library/Application Support/PocketReader/voices`. Until it has arrived, reading uses Michael.
+**⋯ › Remove Downloaded Voice** deletes one again. The list comes from `Resources/voices.json`.
+Voices download from the release `voices-english_2026-10` of this repository; to use another server:
 
 ```bash
-D="$HOME/Library/Application Support/PocketReader"; mkdir -p "$D"
-uv venv --python 3.11 "$D/venv"
-uv pip install --python "$D/venv/bin/python" "pocket-tts==4.0.1" "tokenizers<1"
+defaults write dev.pocketreader.PocketReader voiceBaseURL -string "https://example.com/voices/"
 ```
-
-To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Permissions
 
@@ -44,14 +50,14 @@ To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](do
 | Read selection / stop | ⌥Esc, or **Read selection** in the menu |
 | Pause / resume | menu |
 | Speed | slider or 1×–2× buttons; remembered |
-| Voice | menu picker (michael by default; other voices download on first use) |
-| Server | status dot + **Restart** |
+| Voice | **⋯ › Voice** (michael by default; others download on first use) |
+| Engine | the panel shows "Loading engine…" at launch, and **Retry** if it fails |
 | Launch at login | menu toggle (`SMAppService`) |
 
 From the shell (`scripts/pr.sh`): `toggle`, `read "text"`, `pause`, `stop`, `speed 1.5`, `login on|off`.
 
-Logs: `~/Library/Logs/PocketReader/app.log` (grab source, chunk timings, first-audio latency, underruns) and
-`server.log` (pocket-tts output and request log).
+Logs: `~/Library/Logs/PocketReader/app.log` (engine load, voice downloads, grab source, chunk timings,
+first-audio latency, underruns).
 
 ## How it works
 
@@ -59,34 +65,32 @@ Logs: `~/Library/Logs/PocketReader/app.log` (grab source, chunk timings, first-a
 2. **Text grab** – `kAXSelectedTextAttribute` of the focused element first (sets `AXManualAccessibility` for
    Electron apps). If that gives nothing, it posts ⌘C, waits up to 400 ms for the pasteboard `changeCount`,
    reads the text and restores every pasteboard item.
-3. **Server** – `pocket-tts serve --host 127.0.0.1 --port 8765`, started and watched by the app: it adopts a
-   server that already answers `/health`, restarts a crashed one with 2 → 60 s backoff, and stops it on quit.
-   The model stays loaded, so only app launch pays the ~6–18 s load.
+3. **Engine** – `libpocket_tts.dylib` (PocketTTS.cpp + ONNX Runtime, in `Contents/Frameworks`) is loaded with
+   `dlopen` at launch, with the models from `Contents/Resources/Engine`. One handle stays loaded, and
+   every call runs on one serial queue, so a cancelled reading ends before the next one starts.
 4. **Chunks** – `NLTokenizer` sentences. The first chunk is ≤ 100 chars so audio starts fast; later chunks
    pack sentences up to 400 chars, because each request has a fixed cost.
-5. **Streaming** – one `POST /tts` per chunk (`text`, `voice_url=michael`). The WAV header is stripped and the
-   16-bit 24 kHz PCM is scheduled in 250 ms buffers while it arrives, so the next chunk generates while
-   the current one plays.
+5. **Streaming** – one engine stream per chunk (`ptt_stream_start`, then `ptt_stream_read`). The 24 kHz
+   float32 samples are scheduled in 250 ms buffers while they arrive (the first block at once), so the next
+   chunk generates while the current one plays. At most ~30 s of audio is queued ahead.
 6. **Playback** – `AVAudioPlayerNode → AVAudioUnitTimePitch → mixer`. `rate` sets the speed and keeps the pitch;
    the unit is bypassed at 1.0×.
 
-Measured on the M3 Pro (2026-12-18): first audio 0.17–0.5 s after the key press; generation ~5× real time
-for long chunks, so 2× playback does not run dry (the log reports any underrun).
+Measured in the spike on the M3 Pro (2026-10): first audio 40–60 ms after the stream starts.
 
 ## Decisions
 
 - **Shortcut ⌥Esc**, fixed for now (no shortcut recorder yet). It was free on this Mac.
-- **Upstream `pocket-tts serve`** as the sidecar, not a custom Python server and not T3 Code's files.
-  The app starts it as a child process (no LaunchAgent), so it lives and dies with the app.
-- **Port 8765**, bound to 127.0.0.1 only (8000 is a common dev port). Override: `defaults write dev.pocketreader.PocketReader port -int <n>`.
-- **Venv in Application Support**, made with `uv`, pinned to `pocket-tts==4.0.1` and `tokenizers<1`
-  (tokenizers 1.0 breaks pocket-tts 4.0.1).
+- **In-process C++ engine** instead of the Python `pocket-tts serve` sidecar: no uv, venv, port or first-run
+  install, and the app can be a self-contained notarized DMG. The engine is loaded with `dlopen`, so the
+  Swift package builds and tests without it.
+- **Voices as files**: michael in the bundle, the others downloaded on demand and verified (size + SHA-256)
+  before they are used.
 - **Speed by time-stretch on the client** (`AVAudioUnitTimePitch`, overlap 16). Pocket TTS has no speed
   parameter, and stretching clean 1× speech keeps every word.
-- **One request at a time**, in order. Generation is CPU-bound, so parallel requests would not be faster.
-- **Larger later chunks**: short requests ran ~2× real time and long ones ~5×.
-- **Stream reading off the main actor** (`URLSessionDataDelegate`): `URLSession.AsyncBytes` read on the
-  main actor capped the stream at 2.3× real time.
+- **One stream at a time**, in order. Generation is CPU-bound, so parallel streams would not be faster.
+- **Larger later chunks**: each stream has a fixed start cost, so later chunks pack up to 400 chars.
+- **Blocking engine reads off the main actor**, on a dedicated queue.
 - **SwiftPM + a script** to make the `.app` (no Xcode project). Signed with the Apple Development identity
   so the Accessibility grant persists.
 - **No code copied** from the apps in [docs/recon.md](docs/recon.md). Hibiki has no license, so only its ideas
@@ -94,5 +98,4 @@ for long chunks, so 2× playback does not run dry (the log reports any underrun)
 
 ## Later
 
-- Shortcut recorder; a C++ backend ([PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp)) to drop Python;
-  notarized build.
+- Shortcut recorder.

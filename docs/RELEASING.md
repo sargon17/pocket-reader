@@ -2,8 +2,7 @@
 
 Pocket Reader ships as a free, notarized DMG on GitHub Releases. It is not on the
 Mac App Store: the app reads other apps' selections through Accessibility, posts
-a ⌘C key event and starts a local TTS process, which the App Store sandbox does
-not allow.
+a ⌘C key event, which the App Store sandbox does not allow.
 
 ## One-time setup
 
@@ -31,6 +30,26 @@ not allow.
 
    Check it with `xcrun notarytool history --keychain-profile pocket-reader-notary`.
 
+## Build the engine and the models
+
+The app speaks with the C++/ONNX engine inside the app bundle (no Python, no `uv` for users).
+Two build steps feed `scripts/build-app.sh`; it runs both for you, and each skips when nothing changed.
+
+1. **Engine**, `scripts/build-engine.sh`: builds `third_party/PocketTTS.cpp` (Release, arm64) into
+   `build/engine/libpocket_tts.dylib` and `libonnxruntime.1.23.2.dylib`. It needs Xcode's command line tools and
+   CMake (from `PATH`, or `uvx cmake` as a fallback). It downloads ONNX Runtime, SentencePiece and dr_libs as
+   tarballs with pinned SHA-256 sums. A cold build takes about 20 s; with no change it takes under 1 s.
+2. **Models**, `scripts/export-models.sh`: needs `uv` once. It makes its own venv (pocket-tts 4.0.1, CPU torch)
+   in `~/Library/Caches/PocketReader-build/` and runs `tools/export_onnx.py` from the ungated Kyutai weights. The
+   export goes to `~/Library/Caches/PocketReader-build/english_2026-10/`: five model files and `voices/michael.kv`.
+   `models/english_2026-10.sha256` pins them. A different checksum fails the script. The first export takes about
+   1 minute. Run it once per machine. `scripts/export-models.sh <voice-id>...` also exports other voices.
+   Models are not in git.
+
+The bundle then holds the dylibs in `Contents/Frameworks` and the models and michael in
+`Contents/Resources/Engine`. Everything is signed inside-out (dylibs, then the app) with the hardened runtime and no
+entitlements. The app is about 375 MB and the DMG about 178 MB.
+
 ## Release
 
 ```bash
@@ -54,11 +73,18 @@ The script:
    and creates a **draft** release with the DMG and checksum. Review the
    notes on GitHub, then publish by hand.
 
+## Downloadable voices
+
+The app ships michael only. The other voices download on first use from the GitHub release tag
+`voices-english_2026-10`. Uploading them is a separate, manual step. It is not part of `scripts/release.sh`.
+Make the voice files with `scripts/export-models.sh <voice-id>...`, then upload them to the tag's release
+(`gh release create voices-english_2026-10 <files>` the first time, `gh release upload` later). Their SHA-256 sums
+must match `Resources/voices.json`.
+
 ## Before the first public release
 
-- [ ] Remove the `uv` requirement. The Python engine installs `pocket-tts` with
-      `uv` on first launch, and most users do not have `uv`. Either the C++/ONNX
-      engine (spike in progress on `spike/cpp-engine`) or a bundled `uv` must fix this.
+- [x] ~~Remove the `uv` requirement.~~ Done: the C++/ONNX engine runs in the app.
+- [ ] Upload the downloadable voices to the `voices-english_2026-10` release (see above).
 - [ ] Check the licences of the Pocket TTS weights and the voices for redistribution.
 - [ ] Add auto-updates (Sparkle 2 with an appcast on GitHub Releases).
 - [ ] Decide arm64-only vs universal. Today the build is arm64-only (Apple
