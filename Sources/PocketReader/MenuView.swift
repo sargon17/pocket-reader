@@ -187,12 +187,12 @@ private struct NowPlayingHeader: View {
         let active = speaker.isActive
         let symbol = state.server.status == .ready ? "waveform" : "waveform.slash"
         return RoundedRectangle(cornerRadius: panelRadius - 16, style: .continuous)
-            .fill(active ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(.quaternary))
+            .fill(active ? AnyShapeStyle(brandTint) : AnyShapeStyle(.quaternary))
             .frame(width: 44, height: 44)
             .overlay {
                 Image(systemName: symbol)
                     .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(active ? AnyShapeStyle(onBrandTint) : AnyShapeStyle(.secondary))
                     .symbolEffect(.variableColor.iterative.dimInactiveLayers,
                                   options: .repeating,
                                   isActive: speaker.state == .speaking && !reduceMotion)
@@ -322,7 +322,7 @@ private struct ProgressTrack: View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
-                Capsule().fill(Color.accentColor)
+                Capsule().fill(brandTint)
                     .frame(width: max(4, geo.size.width * value))
                     .animation(.linear(duration: 0.25), value: value)
             }
@@ -368,6 +368,17 @@ private struct Banner: View {
 
 // MARK: - Panel surface
 
+/// The app's main colour is monochrome, to match the black-glass app icon and Control Center's
+/// Now Playing: white in Dark Mode, black in Light Mode. Change it here to rebrand the panel.
+/// Plain dynamic colours, not `.primary`: semantic label colours get vibrancy on glass and turn grey.
+private let brandTint = Color(nsColor: NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .white : .black
+})
+/// Glyphs drawn on `brandTint` (the inverse of it).
+private let onBrandTint = Color(nsColor: NSColor(name: nil) { appearance in
+    appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .black : .white
+})
+
 /// Corner radius of the panel, close to the macOS 26+ Control Center panel.
 /// Inner shapes are concentric with it: inner radius = panelRadius − 16 pt padding.
 private let panelRadius: CGFloat = 32
@@ -402,35 +413,65 @@ private struct FitWindowToContent: ViewModifier {
     /// The MenuBarExtra host paints an opaque, full-size window background view behind the
     /// SwiftUI content (`.containerBackground(.clear, for: .window)` does not remove it), and the
     /// window gets the server's small corner radius. Hide that view and make the window clear,
-    /// so only the rounded glass panel shows. Runs on every update, in case SwiftUI re-adds it.
+    /// so only the rounded glass panel shows. SwiftUI can show that view again when the panel
+    /// reopens or redraws, so this runs on every window update (it is a few cheap checks).
     @MainActor static func clearHostBackground(_ window: NSWindow) {
-        window.isOpaque = false
-        window.backgroundColor = .clear
+        if window.isOpaque { window.isOpaque = false }
+        if window.backgroundColor != .clear { window.backgroundColor = .clear }
+        // The window-server shadow draws a rectangular rim around the whole window, which shows
+        // past the rounded glass corners, so the glass edge stands on its own.
+        if window.hasShadow { window.hasShadow = false }
         guard let host = window.contentView else { return }
-        for view in host.subviews where view.frame == host.bounds {
+        for view in host.subviews where !view.isHidden && view.frame.size.width >= host.bounds.width - 1 {
             if let color = view.layer?.backgroundColor, color.alpha > 0 {
                 view.isHidden = true
             }
         }
-        // The window-server shadow draws a rectangular rim around the whole window, which shows
-        // past the rounded glass corners, so the glass edge stands on its own.
-        window.hasShadow = false
     }
 
     private struct WindowResizer: NSViewRepresentable {
         let height: CGFloat
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
         func makeNSView(context: Context) -> NSView { NSView() }
+
         func updateNSView(_ view: NSView, context: Context) {
             let target = height
+            let coordinator = context.coordinator
             DispatchQueue.main.async {
-                guard target > 0, let window = view.window else { return }
-                if #available(macOS 26, *) { FitWindowToContent.clearHostBackground(window) }
+                guard let window = view.window else { return }
+                if #available(macOS 26, *) { coordinator.watch(window) }
+                guard target > 0 else { return }
                 var frame = window.frame
                 guard abs(frame.height - target) > 0.5 else { return }
                 frame.origin.y = frame.maxY - target
                 frame.size.height = target
                 window.setFrame(frame, display: true, animate: false)
             }
+        }
+
+        /// Re-applies `clearHostBackground` whenever the window updates, opens or resizes.
+        @MainActor final class Coordinator {
+            private weak var window: NSWindow?
+            private var observers: [NSObjectProtocol] = []
+
+            func watch(_ window: NSWindow) {
+                FitWindowToContent.clearHostBackground(window)
+                guard window !== self.window else { return }
+                observers.forEach(NotificationCenter.default.removeObserver)
+                self.window = window
+                let names: [Notification.Name] = [NSWindow.didUpdateNotification, NSWindow.didBecomeKeyNotification,
+                                                  NSWindow.didResizeNotification, NSWindow.didChangeOcclusionStateNotification]
+                observers = names.map { name in
+                    NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak window] _ in
+                        MainActor.assumeIsolated {
+                            if let window { FitWindowToContent.clearHostBackground(window) }
+                        }
+                    }
+                }
+            }
+
+            deinit { observers.forEach(NotificationCenter.default.removeObserver) }
         }
     }
 }
@@ -471,7 +512,7 @@ private struct CircleButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(prominent && isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(isEnabled ? .primary : .tertiary))
+            .foregroundStyle(prominent && isEnabled ? AnyShapeStyle(onBrandTint) : AnyShapeStyle(isEnabled ? .primary : .tertiary))
             .modifier(CircleSurface(prominent: prominent && isEnabled))
             .contentShape(Circle())
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
@@ -483,9 +524,9 @@ private struct CircleSurface: ViewModifier {
     let prominent: Bool
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
-            content.glassEffect(prominent ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .circle)
+            content.glassEffect(prominent ? .regular.tint(brandTint).interactive() : .regular.interactive(), in: .circle)
         } else {
-            content.background(Circle().fill(prominent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary)))
+            content.background(Circle().fill(prominent ? AnyShapeStyle(brandTint) : AnyShapeStyle(.quaternary)))
         }
     }
 }
