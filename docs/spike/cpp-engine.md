@@ -293,8 +293,17 @@ correctness and safety findings were fixed (list above). Deferred to the real sw
 Not adopted: dropping the `.kv` bounds checks or the deferred HTTP header (they are what make bad input safe),
 and dropping the fade-in (Python does the same).
 
-**Linux numbers (brick):** Python 4.0.1 ran at 2.9× real time with 180–230 ms first audio, about 2.5× slower than
-the Mac. Treat brick only as a correctness check. Its C++ timings overlapped with other agents' test runs.
+**Linux check (brick):** 3 takes each of paragraph and five, with the build from before the review fixes (920b030).
+
+| Median WER | Python 4.0.1 | C++ mixed | C++ FP32 decoder |
+|---|---|---|---|
+| paragraph | 1.0 % | 1.0 % | 1.0 % |
+| five | 0.8 % | 0.5 % | 1.0 % |
+
+- No deletions in any take, and the 3-word deletion-run check passed for all engines.
+- Peak RSS: about 530 MB for C++ and 1013 MB for Python.
+- Python ran at 2.9× real time on brick, about 2.5× slower than on the Mac. brick's load reached 8–20 during
+  the C++ runs, so the Linux timings are not comparable. The Mac numbers above are the ones that count.
 
 ## sherpa-onnx follow-up (2026-12-18)
 
