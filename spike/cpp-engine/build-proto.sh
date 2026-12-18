@@ -3,11 +3,11 @@
 # Contents/Frameworks and the models in Contents/Resources/models, then signs
 # it with the hardened runtime the same way a notarized release would be signed.
 #
-#   build-proto.sh <PocketTTS.cpp build dir> <models dir> <out dir> [signing identity]
+#   build-proto.sh <PocketTTS.cpp build dir> <models dir> <voices dir> <out dir> [signing identity]
 #
 # Without an identity it signs ad hoc ("-"). It does not notarize.
 set -euo pipefail
-CPP=$1; MODELS=$2; OUT=$3; ID=${4:--}
+CPP=$1; MODELS=$2; VOICES=$3; OUT=$4; ID=${5:--}
 HERE=$(cd "$(dirname "$0")" && pwd)
 APP=$OUT/PocketTTSProto.app
 rm -rf "$APP"
@@ -19,11 +19,13 @@ swiftc -O -target arm64-apple-macos14 -o "$APP/Contents/MacOS/PocketTTSProto" "$
 lipo "$CPP/libonnxruntime.dylib" -thin arm64 -output "$APP/Contents/Frameworks/libonnxruntime.1.23.2.dylib"
 cp "$CPP/libpocket_tts.dylib" "$APP/Contents/Frameworks/"
 
-# "Mixed" precision: FP32 flow_lm_main (INT8 drops words), INT8 flow + decoder.
-cp -L "$MODELS/flow_lm_main.onnx" "$APP/Contents/Resources/models/flow_lm_main_int8.onnx"
-for f in flow_lm_flow_int8.onnx mimi_decoder_int8.onnx text_conditioner.onnx tokenizer.model mimi_encoder.onnx; do
+# english_2026-10, "mixed" precision: FP32 flow_lm_main (INT8 drops words), INT8 flow + decoder.
+# No Mimi encoder: the voice is a precomputed state (voices/michael.kv), read-only.
+for f in flow_lm_main.onnx flow_lm_flow_int8.onnx mimi_decoder_int8.onnx text_conditioner.onnx tokenizer.model; do
   cp -L "$MODELS/$f" "$APP/Contents/Resources/models/"
 done
+mkdir -p "$APP/Contents/Resources/voices"
+cp -L "$VOICES/michael.kv" "$APP/Contents/Resources/voices/"
 
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

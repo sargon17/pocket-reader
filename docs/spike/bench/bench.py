@@ -18,6 +18,7 @@ import argparse, http.client, json, os, signal, statistics, struct, subprocess, 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEXTS = ["short", "paragraph", "five"]
 SR = 24_000
+CPP_VOICE = "michael.wav"
 
 
 def rss_tree_kb(root):
@@ -65,7 +66,7 @@ def request(engine, port, text):
         headers = {"Content-Type": f"multipart/form-data; boundary={b}"}
         body = body.encode()
     else:
-        body = json.dumps({"text": text, "voice": "michael.wav"}).encode()
+        body = json.dumps({"text": text, "voice": CPP_VOICE}).encode()
         headers = {"Content-Type": "application/json"}
     t0 = time.perf_counter()
     c.request("POST", "/tts", body=body, headers=headers)
@@ -121,8 +122,11 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--cwd", default=None)
     ap.add_argument("--wav", default=None, help="save the paragraph from run 1 here")
+    ap.add_argument("--cpp-voice", default="michael.wav", help="voice name sent to the C++ /tts")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
+    global CPP_VOICE
+    CPP_VOICE = a.cpp_voice
     cmd = a.cmd[1:] if a.cmd and a.cmd[0] == "--" else a.cmd
     texts = {t: open(os.path.join(HERE, f"{t}.txt")).read().strip() for t in TEXTS}
     if health(a.port):

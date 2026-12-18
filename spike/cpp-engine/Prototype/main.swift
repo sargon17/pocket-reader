@@ -5,7 +5,7 @@
 // The dylibs sit in Contents/Frameworks and are loaded with dlopen, so the app
 // target needs no link-time dependency on ONNX Runtime.
 //
-// Usage: PocketTTSProto <models_dir> <voices_dir> [text]
+// Usage: PocketTTSProto <models_dir> <voices_dir> [text]   (voices_dir holds michael.kv)
 import AVFoundation
 import Foundation
 
@@ -37,9 +37,8 @@ let end = sym(lib, "ptt_stream_end", VoidFn.self)
 let destroy = sym(lib, "ptt_destroy", VoidFn.self)
 let freeAudio = sym(lib, "ptt_free_audio", FreeFn.self)
 
-// precision "int8" picks the *_int8.onnx names; the spike's "mixed" model folder
-// maps flow_lm_main_int8.onnx to the FP32 file (see docs/spike/cpp-engine.md).
-guard let tts = create(modelsDir, voicesDir, "\(modelsDir)/tokenizer.model", "int8", 0.7, 1, 0) else {
+// "mixed": FP32 flow_lm_main, INT8 flow head and decoder. english_2026-10 wants temperature 0.3.
+guard let tts = create(modelsDir, voicesDir, "\(modelsDir)/tokenizer.model", "mixed", 0.3, 1, 0) else {
     fatalError("ptt_create failed")
 }
 let loaded = Date().timeIntervalSince(t0)
@@ -56,7 +55,7 @@ try engine.start()
 player.play()
 
 let t1 = Date()
-guard let stream = start(tts, text, "michael.wav") else { fatalError("ptt_stream_start failed") }
+guard let stream = start(tts, text, "michael") else { fatalError("ptt_stream_start failed") }
 var firstAudio: TimeInterval?
 var frames = 0
 let done = DispatchSemaphore(value: 0)
@@ -65,7 +64,9 @@ let lock = NSLock()
 while true {
     var ptr: UnsafeMutablePointer<Float>?
     var n: Int32 = 0
-    guard read(stream, &ptr, &n) == 1, let ptr, n > 0 else { break }
+    let rc = read(stream, &ptr, &n)
+    if rc < 0 { fatalError("generation failed") }
+    guard rc == 1, let ptr, n > 0 else { break }
     if firstAudio == nil { firstAudio = Date().timeIntervalSince(t1) }
     let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(n))!
     buf.frameLength = AVAudioFrameCount(n)

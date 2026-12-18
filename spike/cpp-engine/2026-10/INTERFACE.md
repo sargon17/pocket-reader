@@ -34,7 +34,6 @@ Paths: `models/`, `voices/` in `/home/mykha/swarm/ptt-2026-10/`.
 | `flow_lm_main.onnx` | FP32. Use it in every configuration |
 | `flow_lm_flow.onnx`, `flow_lm_flow_int8.onnx` | flow head |
 | `mimi_decoder.onnx`, `mimi_decoder_int8.onnx` | decoder |
-| `model.cfg` | NEW. Optional `key=value` copy of the defaults in section 5 |
 
 **Recommended ("mixed"):** `flow_lm_main.onnx` + `flow_lm_flow_int8.onnx` + `mimi_decoder_int8.onnx`.
 

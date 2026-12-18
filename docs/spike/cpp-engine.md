@@ -7,18 +7,21 @@ The app engine on `main` is not changed.
 
 A C++/ONNX engine removes the real blocker for a public DMG. Today the app needs Homebrew `uv`, builds a
 799 MB Python venv on first launch and downloads the model. The C++ engine starts in under 0.5 s, uses about
-35 % less RAM, and fits in a self-contained, notarizable app (about 210 MB DMG). Speed is the same, not better:
-the default INT8 build is faster but **drops words**, and the configuration that speaks correctly runs at
-Python's speed.
+35 % less RAM, and fits in a self-contained, notarizable app (about 210 MB DMG). On the old model, speed is the
+same, not better: the default INT8 build is faster but **drops words**, and the configuration that speaks
+correctly runs at Python's speed.
+
+**Update after the port:** on `english_2026-10` (the app's model), the mixed C++ build reads as correctly as Python.
+It runs about 1.5× faster (9–12× real time), uses about half the RAM (541 MB) and ships in a 179 MB DMG.
 
 Conditions for the swap:
 
 1. **No INT8 for `flow_lm_main`.** Keep that model in FP32 and quantize only the flow head and the Mimi
    decoder ("mixed"). Full INT8 dropped 1–21 words per take (Whisper WER 1.3–12.5 %). Mixed dropped none.
-2. **Fork PocketTTS.cpp and port it to `english_2026-10`.** The port only exports the January model
-   (`english_2026-01`, upstream config `b6369a24`). The app uses `english_2026-10` today. Its exporter does not
-   run on pocket-tts 4.x, and nobody has changed the port since 2026-03-29. We would own the fork. Shipping
-   `english_2026-01` instead is a quality downgrade, so the user must approve that first, after listening to the files below.
+2. ~~Fork PocketTTS.cpp and port it to `english_2026-10`.~~ **Done in this spike, see
+   [Port to english_2026-10](#port-to-english_2026-10).** The ported engine reads as correctly as Python (Whisper
+   WER 0–1 %, no dropped words). On the M3 Pro it runs at 9–12× real time, about 1.5× Python's speed, in
+   541 MB RAM. We still own the fork: a patch of +432/−250 lines on the port's single source file, plus our exporter.
 3. **Ship pre-computed voice states and no Mimi encoder.** This drops 73 MB and the voice-cloning part. Then
    we need no weights from the gated `kyutai/pocket-tts` repo.
 4. **arm64 only**, like the app today.
@@ -27,7 +30,7 @@ Conditions for the swap:
    `english_2026-01`. It is 1.5–2× slower than PocketTTS.cpp and gives first audio after 0.5–1.4 s instead of
    25–60 ms. Its INT8 cuts sentences short after a number. The fork of PocketTTS.cpp stays the plan.
 
-Effort for the real swap: **about 7–11 working days** (breakdown at the end).
+Effort for the real swap: **about 5–7 working days** after the port (breakdown at the end).
 
 ## Results
 
@@ -195,13 +198,13 @@ the main actor. Cancel with `ptt_stream_end`, which joins the generator thread.
 
 | Step | Days |
 |---|---|
-| Fork PocketTTS.cpp; port `export_onnx.py` to pocket-tts 4.x and `english_2026-10` (BOS before voice, Mimi dim 32, temperature 0.3); validate against PyTorch | 2–4 |
-| Precision: mixed by default; optionally try selective quantization of `flow_lm_main` (keep attention and EOS head in FP32) and re-check with the Whisper test | 0.5–1 |
-| Runtime patches: lazy encoder, voices and cache in Application Support, pre-computed voice states for the voices we offer | 0.5–1 |
+| ~~Port exporter and runtime to `english_2026-10`~~ (done in this spike; see [Port to english_2026-10](#port-to-english_2026-10)) | 0 |
+| Tidy the fork for maintenance: the deferred review items (voice type, text code in its own header, smaller exporter), a cache fingerprint if WAV voices stay | 1–1.5 |
+| Voice states for the other voices we offer (export each `.kv`, 3.6 MB each; drop CC BY-NC voices) | 0.5 |
 | Swift: `TTSEngine` over the FFI (actor, cancellation, chunk streaming), remove `ServerManager`/`HTTPStream`/venv install, keep `Chunker`/`Speaker` | 1.5–2 |
 | Build: CMake in `build-app.sh` or CI, `lipo`, inside-out signing, notarization, DMG, notices file | 1–1.5 |
 | Test: listening pass for all voices, long texts, pause/stop/speed, memory over a long session | 1 |
-| **Total** | **≈ 7–11 days** (sherpa-onnx does not shorten this: it has no `english_2026-10` either) |
+| **Total** | **≈ 5–7 days** (sherpa-onnx does not shorten this) |
 
 ## What I could not measure
 
@@ -210,9 +213,88 @@ the main actor. Cancel with `ptt_stream_end`, which joins the generator thread.
 - **Truly cold start** (cold disk cache after reboot). `purge` needs sudo. All cold starts above had a warm
   OS file cache.
 - **Notarization** (not submitted to Apple), Gatekeeper on a second Mac, and **Intel** speed.
-- **`english_2026-10` through C++.** It does not export without the port work above.
+- ~~`english_2026-10` through C++.~~ Done, see [Port to english_2026-10](#port-to-english_2026-10).
 - **pocket-tts-mlx** as another engine (sherpa-onnx: see the follow-up below).
 - The app's full ⌥Esc path with the C++ engine. The prototype is a standalone app, not wired into Pocket Reader.
+
+## Port to english_2026-10
+
+Done on 2026-12-18 by a three-agent team on brick (Linux): exporter, runtime and validation. Then checked on the
+Mac. Everything is in [`spike/cpp-engine/2026-10/`](../../spike/cpp-engine/2026-10/):
+
+- `export_onnx.py` exports from pocket-tts 4.0.1 and the ungated `kyutai/pocket-tts-without-voice-cloning` weights;
+- `pocket_tts.cpp.patch` (+432/−250 against PocketTTS.cpp e801e7d);
+- `INTERFACE.md`, the runtime contract;
+- `VALIDATION.txt`;
+- `README.md` with the build and export commands.
+
+**What changed**
+
+- **Voice:** Kyutai's `michael.safetensors` is already a KV-cache state that includes the BOS token. The exporter
+  writes it in the runtime's own `.kv` format (145 positions, 3.6 MB). The runtime adds no BOS and needs no Mimi
+  encoder and no gated weights. It reads the voice read-only, so it can sit inside the signed bundle.
+- **Models:** the same five files as before. The Mimi decoder cache grows from 250 to 512 positions, so the
+  runtime decodes at most 16 frames per call. Total 351 MB for "mixed": FP32 `flow_lm_main`, INT8 flow head and decoder.
+- **Generation rules from pocket-tts 4.0.1:**
+  - temperature 0.3, EOS threshold −4;
+  - no EOS in the first 6 frames;
+  - 3 or 5 frames after EOS;
+  - max length `ceil((tokens/3+2)×12.5)`, clamped to the free KV-cache positions;
+  - 4.0.1 text preparation and 50-token chunks;
+  - a decoder reset per chunk with a 5 ms fade-in.
+  On 435 inputs (877 chunks), chunk text, token ids and frames-after-EOS match Python exactly.
+- **Hardening after review:**
+  - a `.kv` file is fully checked before use;
+  - generation errors reach the caller instead of ending the process;
+  - FFI streams are serialized, and `ptt_stream_read` returns −1 on failure;
+  - the server accepts only plain voice names and returns escaped JSON errors (400 for an unknown voice);
+  - precision is `mixed` (default) or `fp32` only.
+
+**Exporter check against stock pocket-tts** (FP32, feeding stock latents back):
+
+- the same EOS step in 21/21 chunks;
+- latent error ≤ 1.9e-3;
+- audio SNR 50–62 dB.
+
+When the model generates freely, drift grows to 0.89, the same as stock PyTorch against itself with the voice
+rounded to fp16. So this is ordinary rounding growth, not an export error.
+
+**Results on the M3 Pro** (medians of 3, same method as [Results](#results). The Mac load was 7–9 from other
+apps, so speed varies by about ±15 %.)
+
+| | Python 4.0.1 (today) | C++ english_2026-10, mixed |
+|---|---|---|
+| Cold start → ready | 5.42 s | **0.42–0.45 s** |
+| First audio short / para / five | 87 / 37 / 44 ms | **43 / 36 / 44 ms** |
+| Real-time factor para / five | 7.6× / 6.3× | **9.3–11.5× / 9.4–12.0×** (3 sessions) |
+| Peak RSS | 1015 MB | **541 MB** |
+| Words (Whisper small.en, 3 takes each) | WER 0.3–1.0 %, no deletions | **WER 0.0–1.0 %, no deletions** (2 builds, 12 takes) |
+
+- An FP32 decoder (with the INT8 flow head) was *slower* on the Mac (9.1–10.2×), so mixed stays.
+- Whisper scores are in [`bench/asr-results-2026-10-mac.txt`](bench/asr-results-2026-10-mac.txt). Raw timings are
+  in [`bench/results.jsonl`](bench/results.jsonl), labels `cpp-2610-*`.
+- Listen to [`audio/cpp-mixed-english_2026-10.wav`](audio/cpp-mixed-english_2026-10.wav) next to
+  `audio/python-4.0.1-english_2026-10.wav`. Nobody has listened yet.
+
+**Shipping check:** `build-proto.sh` now bundles the 2026-10 models and `voices/michael.kv` without an encoder.
+I made the voices folder read-only. The app, signed with Developer ID and the hardened runtime, played the
+sentence 3 times: load 0.32–0.40 s, first audio 39–67 ms, 8.2–10× real time. It wrote nothing into the bundle,
+and `codesign --verify --strict` still passed afterwards. App size: **373 MB, 179 MB as a ULFO DMG**.
+
+**Code review:** two reviewers checked the change (over-engineering, and strict maintainability/correctness). All
+correctness and safety findings were fixed (list above). Deferred to the real swap, on purpose:
+
+- a clearer `Voice` type in the runtime;
+- moving the text code into its own header so the patch conflicts less with upstream;
+- shrinking the exporter's 570 lines of validators;
+- a model fingerprint in `.kv` caches (only matters if WAV voices come back);
+- a simpler `split_chunks`.
+
+Not adopted: dropping the `.kv` bounds checks or the deferred HTTP header (they are what make bad input safe),
+and dropping the fade-in (Python does the same).
+
+**Linux numbers (brick):** Python 4.0.1 ran at 2.9× real time with 180–230 ms first audio, about 2.5× slower than
+the Mac. Treat brick only as a correctness check. Its C++ timings overlapped with other agents' test runs.
 
 ## sherpa-onnx follow-up (2026-12-18)
 

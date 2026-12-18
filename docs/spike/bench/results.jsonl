@@ -73,3 +73,63 @@
 {"label": "cpp-mixed", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.075, "total_s": 4.223, "audio_s": 27.92, "rtf_x": 6.61, "peak_rss_mb": 636}
 {"label": "cpp-mixed", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.042, "total_s": 16.508, "audio_s": 119.52, "rtf_x": 7.24, "peak_rss_mb": 648}
 {"label": "cpp-mixed", "run": 3, "peak_rss_mb": 648}
+{"label": "cpp-2610-mixed", "run": 1, "cold_start_s": 0.512}
+{"label": "cpp-2610-mixed", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.043, "total_s": 0.667, "audio_s": 5.44, "rtf_x": 8.16, "peak_rss_mb": 528}
+{"label": "cpp-2610-mixed", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.036, "total_s": 2.344, "audio_s": 28.16, "rtf_x": 12.02, "peak_rss_mb": 528}
+{"label": "cpp-2610-mixed", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.035, "total_s": 9.393, "audio_s": 112.32, "rtf_x": 11.96, "peak_rss_mb": 528}
+{"label": "cpp-2610-mixed", "run": 1, "peak_rss_mb": 528}
+{"label": "cpp-2610-mixed", "run": 2, "cold_start_s": 0.42}
+{"label": "cpp-2610-mixed", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.048, "total_s": 0.61, "audio_s": 5.28, "rtf_x": 8.66, "peak_rss_mb": 529}
+{"label": "cpp-2610-mixed", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.038, "total_s": 2.692, "audio_s": 28.24, "rtf_x": 10.49, "peak_rss_mb": 542}
+{"label": "cpp-2610-mixed", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.044, "total_s": 10.904, "audio_s": 111.12, "rtf_x": 10.19, "peak_rss_mb": 545}
+{"label": "cpp-2610-mixed", "run": 2, "peak_rss_mb": 545}
+{"label": "cpp-2610-mixed", "run": 3, "cold_start_s": 0.39}
+{"label": "cpp-2610-mixed", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.039, "total_s": 0.464, "audio_s": 5.2, "rtf_x": 11.21, "peak_rss_mb": 528}
+{"label": "cpp-2610-mixed", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.035, "total_s": 2.404, "audio_s": 27.52, "rtf_x": 11.45, "peak_rss_mb": 538}
+{"label": "cpp-2610-mixed", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.044, "total_s": 9.185, "audio_s": 111.92, "rtf_x": 12.18, "peak_rss_mb": 544}
+{"label": "cpp-2610-mixed", "run": 3, "peak_rss_mb": 544}
+{"label": "cpp-2610-int8-flow", "run": 1, "cold_start_s": 0.348}
+{"label": "cpp-2610-int8-flow", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.041, "total_s": 0.433, "audio_s": 5.04, "rtf_x": 11.63, "peak_rss_mb": 546}
+{"label": "cpp-2610-int8-flow", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.033, "total_s": 2.417, "audio_s": 28.48, "rtf_x": 11.79, "peak_rss_mb": 555}
+{"label": "cpp-2610-int8-flow", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.036, "total_s": 11.17, "audio_s": 113.6, "rtf_x": 10.17, "peak_rss_mb": 562}
+{"label": "cpp-2610-int8-flow", "run": 1, "peak_rss_mb": 562}
+{"label": "cpp-2610-int8-flow", "run": 2, "cold_start_s": 0.363}
+{"label": "cpp-2610-int8-flow", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.053, "total_s": 0.741, "audio_s": 5.28, "rtf_x": 7.13, "peak_rss_mb": 548}
+{"label": "cpp-2610-int8-flow", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.063, "total_s": 4.603, "audio_s": 27.92, "rtf_x": 6.07, "peak_rss_mb": 550}
+{"label": "cpp-2610-int8-flow", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.043, "total_s": 13.198, "audio_s": 110.56, "rtf_x": 8.38, "peak_rss_mb": 550}
+{"label": "cpp-2610-int8-flow", "run": 2, "peak_rss_mb": 550}
+{"label": "cpp-2610-int8-flow", "run": 3, "cold_start_s": 0.485}
+{"label": "cpp-2610-int8-flow", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.056, "total_s": 0.51, "audio_s": 5.2, "rtf_x": 10.2, "peak_rss_mb": 548}
+{"label": "cpp-2610-int8-flow", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.048, "total_s": 3.042, "audio_s": 27.6, "rtf_x": 9.07, "peak_rss_mb": 555}
+{"label": "cpp-2610-int8-flow", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.039, "total_s": 11.77, "audio_s": 110.56, "rtf_x": 9.39, "peak_rss_mb": 559}
+{"label": "cpp-2610-int8-flow", "run": 3, "peak_rss_mb": 559}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 1, "cold_start_s": 0.484}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.053, "total_s": 0.629, "audio_s": 5.12, "rtf_x": 8.14, "peak_rss_mb": 530}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.046, "total_s": 3.023, "audio_s": 28.24, "rtf_x": 9.34, "peak_rss_mb": 538}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.047, "total_s": 12.656, "audio_s": 111.2, "rtf_x": 8.79, "peak_rss_mb": 545}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 1, "peak_rss_mb": 545}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 2, "cold_start_s": 0.376}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.043, "total_s": 0.592, "audio_s": 5.28, "rtf_x": 8.91, "peak_rss_mb": 529}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.036, "total_s": 3.43, "audio_s": 27.36, "rtf_x": 7.98, "peak_rss_mb": 538}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.05, "total_s": 11.932, "audio_s": 112.32, "rtf_x": 9.41, "peak_rss_mb": 541}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 2, "peak_rss_mb": 541}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 3, "cold_start_s": 0.447}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.043, "total_s": 0.451, "audio_s": 4.96, "rtf_x": 11.0, "peak_rss_mb": 527}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.036, "total_s": 2.551, "audio_s": 27.92, "rtf_x": 10.95, "peak_rss_mb": 538}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.036, "total_s": 9.77, "audio_s": 110.16, "rtf_x": 11.28, "peak_rss_mb": 541}
+{"label": "cpp-2610-mixed-cfe1f93", "run": 3, "peak_rss_mb": 541}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 1, "cold_start_s": 0.375}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.044, "total_s": 0.462, "audio_s": 5.12, "rtf_x": 11.08, "peak_rss_mb": 527}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.033, "total_s": 2.484, "audio_s": 27.68, "rtf_x": 11.14, "peak_rss_mb": 534}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.037, "total_s": 12.426, "audio_s": 111.84, "rtf_x": 9.0, "peak_rss_mb": 543}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 1, "peak_rss_mb": 543}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 2, "cold_start_s": 0.435}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.041, "total_s": 0.518, "audio_s": 5.52, "rtf_x": 10.66, "peak_rss_mb": 526}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.035, "total_s": 2.433, "audio_s": 27.92, "rtf_x": 11.48, "peak_rss_mb": 534}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.04, "total_s": 10.574, "audio_s": 111.52, "rtf_x": 10.55, "peak_rss_mb": 538}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 2, "peak_rss_mb": 538}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 3, "cold_start_s": 0.436}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.044, "total_s": 0.539, "audio_s": 5.68, "rtf_x": 10.55, "peak_rss_mb": 529}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.033, "total_s": 2.543, "audio_s": 27.52, "rtf_x": 10.82, "peak_rss_mb": 534}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.036, "total_s": 10.785, "audio_s": 110.88, "rtf_x": 10.28, "peak_rss_mb": 543}
+{"label": "cpp-2610-mixed-cfe1f93-rerun", "run": 3, "peak_rss_mb": 543}
