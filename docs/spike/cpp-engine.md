@@ -22,9 +22,10 @@ Conditions for the swap:
 3. **Ship pre-computed voice states and no Mimi encoder.** This drops 73 MB and the voice-cloning part. Then
    we need no weights from the gated `kyutai/pocket-tts` repo.
 4. **arm64 only**, like the app today.
-5. Before the fork, spend half a day on [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx). It is
-   maintained (v2.0.4, 2026-12-09), has Swift bindings and runs Pocket TTS. If it runs `english_2026-10`
-   with the michael voice and without dropped words, use it and skip the fork. I did not test it.
+5. ~~Before the fork, spend half a day on sherpa-onnx.~~ **Done, see
+   [sherpa-onnx follow-up](#sherpa-onnx-follow-up-2026-12-18): do not use it.** It also ships only
+   `english_2026-01`. It is 1.5–2× slower than PocketTTS.cpp and gives first audio after 0.5–1.4 s instead of
+   25–60 ms. Its INT8 cuts sentences short after a number. The fork of PocketTTS.cpp stays the plan.
 
 Effort for the real swap: **about 7–11 working days** (breakdown at the end).
 
@@ -83,6 +84,8 @@ The same paragraph ([`bench/paragraph.txt`](bench/paragraph.txt)) from each engi
 | `cpp-int8-english_2026-01-worst-take.wav` | C++ INT8, the worst of 3 CLI takes (12.5 % WER) |
 | `cpp-fp32-english_2026-01.wav` | C++ FP32 |
 | `cpp-mixed-english_2026-01.wav` | C++ mixed (the recommended precision) |
+| `sherpa-int8-english_2026-01.wav` | sherpa-onnx INT8 (follow-up) |
+| `sherpa-int8-five-cut-after-1841.wav` | sherpa-onnx INT8, five paragraphs, the take that stops after "1841" |
 
 **I did not listen to these files.** I have no audio output that I can hear. Instead, I transcribed every take
 with Whisper `small.en` and compared the result with the source text ([`bench/asr.py`](bench/asr.py),
@@ -198,7 +201,7 @@ the main actor. Cancel with `ptt_stream_end`, which joins the generator thread.
 | Swift: `TTSEngine` over the FFI (actor, cancellation, chunk streaming), remove `ServerManager`/`HTTPStream`/venv install, keep `Chunker`/`Speaker` | 1.5–2 |
 | Build: CMake in `build-app.sh` or CI, `lipo`, inside-out signing, notarization, DMG, notices file | 1–1.5 |
 | Test: listening pass for all voices, long texts, pause/stop/speed, memory over a long session | 1 |
-| **Total** | **≈ 7–11 days** (subtract 2–4 if sherpa-onnx already runs `english_2026-10`) |
+| **Total** | **≈ 7–11 days** (sherpa-onnx does not shorten this: it has no `english_2026-10` either) |
 
 ## What I could not measure
 
@@ -208,8 +211,63 @@ the main actor. Cancel with `ptt_stream_end`, which joins the generator thread.
   OS file cache.
 - **Notarization** (not submitted to Apple), Gatekeeper on a second Mac, and **Intel** speed.
 - **`english_2026-10` through C++.** It does not export without the port work above.
-- **sherpa-onnx** and **pocket-tts-mlx** as other engines.
+- **pocket-tts-mlx** as another engine (sherpa-onnx: see the follow-up below).
 - The app's full ⌥Esc path with the C++ engine. The prototype is a standalone app, not wired into Pocket Reader.
+
+## sherpa-onnx follow-up (2026-12-18)
+
+**Verdict: do not use sherpa-onnx for Pocket Reader.** It does not solve the model-version problem. It is
+slower than PocketTTS.cpp, and its first audio comes too late for ⌥Esc.
+
+What I tested:
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) v2.0.4 (Apache-2.0, 16.7k★, active daily). I used the
+  prebuilt `osx-arm64-shared` libraries (`libsherpa-onnx-c-api` 7.0 MB + its own ONNX Runtime 28.8 MB, arm64,
+  ad-hoc signed).
+- Models: the only Pocket TTS models in the
+  [tts-models release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/tts-models) are
+  `sherpa-onnx-pocket-tts{,-int8}-2026-01-26`. That is the same `english_2026-01` as PocketTTS.cpp, exported with
+  [KevinAHM/pocket-tts-onnx-export](https://huggingface.co/KevinAHM/pocket-tts-onnx), CC BY 4.0. The repo has
+  no exporter for newer models (`scripts/pocket-tts` only converts the tokenizer). **No `english_2026-10`.**
+- Voice: the same `p360_023_enhanced.wav` as reference audio. sherpa caches the voice embedding only in
+  memory. So the 72.7 MB encoder must ship, and the voice is encoded again on each launch.
+- [`sherpa/sherpa_bench.c`](sherpa/sherpa_bench.c) loads the model once and calls
+  `SherpaOnnxOfflineTtsGenerateWithConfig` with a progress callback, the API the Swift wrapper
+  (`swift-api-examples/SherpaOnnx.swift`) calls. 3 takes per text. Raw data:
+  [`sherpa/inprocess.jsonl`](sherpa/inprocess.jsonl). [`sherpa/bench-sherpa.sh`](sherpa/bench-sherpa.sh) runs the
+  CLI, one process per take; it gave the same speeds ([`sherpa/results.jsonl`](sherpa/results.jsonl)).
+
+| Engine (in-process, medians) | Threads | Load | First audio short / para / five | Real-time factor short / para / five | Peak RSS |
+|---|---|---|---|---|---|
+| sherpa INT8 | 2 | 0.33 s | 616 / 554 / 674 ms | 5.2× / 5.7× / 5.3× | 670 MB |
+| sherpa INT8 | 5 | 0.40 s | 543 / 652 / 696 ms | 6.8× / 5.5× / 5.5× | 669 MB |
+| sherpa mixed (FP32 main) | 2 | 0.49 s | 1036 / 857 / 888 ms | 3.9× / 4.3× / 3.7× | 912 MB |
+| sherpa mixed (FP32 main) | 5 | 0.38 s | 996 / 957 / 886 ms | 4.5× / 4.7× / 5.1× | 883 MB |
+| sherpa FP32 | 2 | 0.56 s | 1370 / 1172 / 1100 ms | 2.4× / 3.5× / 3.3× | 953 MB |
+| sherpa FP32 | 5 | 0.41 s | 1213 / 1184 / 880 ms | 3.6× / 4.3× / 3.0× | 921 MB |
+| *for comparison:* PocketTTS.cpp mixed | 5 | 0.46 s | 55 / 58 / 40 ms | 6.1× / 7.3× / 7.2× | 648 MB |
+| *for comparison:* Python today | 1 | 5.42 s | 87 / 37 / 44 ms | 7.6× / 7.6× / 6.3× | 1015 MB |
+
+Words (Whisper `small.en`, 36 takes, [`sherpa/asr-results.txt`](sherpa/asr-results.txt)):
+
+- The paragraph is clean in every precision (WER 0–2.1 %, substitutions only).
+- Five paragraphs: 1.0–5.7 % WER in every precision, FP32 included. 2 of 12 INT8/mixed takes **cut a sentence
+  after a number**: "signed in 1841 and granting the lighthouse to the village forever" became "signed in 18".
+  This matches open sherpa-onnx PR [#4513](https://github.com/k2-fsa/sherpa-onnx/pull/4513) ("Fix end-of-speech
+  handling … in PocketTTS"). sherpa INT8 does not skip phrases the way PocketTTS.cpp INT8 does. Its quantized
+  `lm_main` is from a different exporter.
+
+Why it loses:
+
+- **Model:** the same `english_2026-01`. Moving to `english_2026-10` needs the same exporter work, in an exporter we do
+  not own.
+- **Latency:** sherpa calls back only after a whole block of audio (≈ 1.2 s, 28 800 samples). First audio is
+  0.5–1.4 s against 25–60 ms. The user would hear that delay after ⌥Esc.
+- **Speed and RAM:** 1.5–2× slower than PocketTTS.cpp at the same precision, and about 250 MB more RSS for FP32.
+- **Size:** about the same (36 MB runtime + 126 MB INT8 models + 73 MB encoder that it requires).
+- **For it:** it is maintained, notices are simple (Apache-2.0 + MIT ORT), and there is a ready Swift wrapper.
+  If PocketTTS.cpp maintenance ever becomes the problem, sherpa-onnx is the fallback. Then a fix for #4513 and
+  streaming in smaller chunks are needed first.
 
 ## Reproduce
 
