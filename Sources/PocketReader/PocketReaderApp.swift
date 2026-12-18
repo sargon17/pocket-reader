@@ -17,7 +17,7 @@ struct PocketReaderApp: App {
 
     private var menuIcon: String {
         switch state.speaker.state {
-        case .idle: state.server.status == .ready ? "waveform" : "waveform.slash"
+        case .idle: state.engine.status == .ready ? "waveform" : "waveform.slash"
         case .loading: "ellipsis.circle"
         case .speaking: "speaker.wave.2.fill"
         case .paused: "pause.circle"

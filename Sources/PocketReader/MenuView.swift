@@ -24,7 +24,7 @@ struct MenuView: View {
                     .transition(fade)
             }
             controls
-            if !state.lastMessage.isEmpty, state.server.status == .ready, state.trusted {
+            if !state.lastMessage.isEmpty, state.engine.status == .ready, state.trusted {
                 Label(state.lastMessage, systemImage: "exclamationmark.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -38,8 +38,9 @@ struct MenuView: View {
         .modifier(PanelSurface())
         .modifier(FitWindowToContent())
         .animation(stateAnimation, value: speaker.state)
-        .animation(stateAnimation, value: state.server.status)
+        .animation(stateAnimation, value: state.engine.status)
         .animation(stateAnimation, value: state.trusted)
+        .animation(stateAnimation, value: state.voices.isDownloading)
         .animation(stateAnimation, value: state.lastMessage)
         .background {
             // ⌘Q keeps working while the panel is key, as before.
@@ -54,22 +55,22 @@ struct MenuView: View {
     // MARK: Health banners (only when something needs the user)
 
     @ViewBuilder private var banners: some View {
-        switch state.server.status {
+        switch state.engine.status {
         case .ready:
             EmptyView()
-        case .installing, .starting:
-            Banner(icon: nil, tint: .secondary, title: "Getting the voice ready",
-                   message: state.server.status.label)
-                .transition(fade)
-        case .stopped:
-            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Speech server is stopped",
-                   message: "Reading is off until it runs again.",
-                   action: ("Restart", { state.server.restart() }))
+        case .loading:
+            Banner(icon: nil, tint: .secondary, title: "Loading engine…",
+                   message: "Reading starts in a moment.")
                 .transition(fade)
         case .failed(let reason):
-            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Speech server problem",
+            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Speech engine problem",
                    message: reason.prefix(1).uppercased() + reason.dropFirst(),
-                   action: ("Restart", { state.server.restart() }))
+                   action: ("Retry", { state.engine.start() }))
+                .transition(fade)
+        }
+        ForEach(state.voices.downloading) { voice in
+            Banner(icon: nil, tint: .secondary, title: "Downloading \(voice.name)…",
+                   action: ("Cancel", { state.voices.cancelDownload(voice.id) }))
                 .transition(fade)
         }
         if !state.trusted {
@@ -107,7 +108,7 @@ struct MenuView: View {
                     .frame(width: 40, height: 40)
             }
             .transportStyle(prominent: true)
-            .disabled(!speaker.isActive && state.server.status != .ready)
+            .disabled(!speaker.isActive && state.engine.status != .ready)
             .help(primaryLabel)
             .accessibilityLabel(primaryLabel)
         }
@@ -175,7 +176,7 @@ private struct NowPlayingHeader: View {
     }
 
     private var eyebrow: String {
-        let voice = Settings.displayName(forVoice: state.voice)
+        let voice = state.voices.name(of: speaker.voice)
         switch speaker.state {
         case .loading: return "Preparing · \(voice)"
         case .paused: return "Paused · \(voice)"
@@ -185,7 +186,7 @@ private struct NowPlayingHeader: View {
 
     private var artwork: some View {
         let active = speaker.isActive
-        let symbol = state.server.status == .ready ? "waveform" : "waveform.slash"
+        let symbol = state.engine.status == .ready ? "waveform" : "waveform.slash"
         return RoundedRectangle(cornerRadius: panelRadius - 16, style: .continuous)
             .fill(active ? AnyShapeStyle(brandTint) : AnyShapeStyle(.quaternary))
             .frame(width: 44, height: 44)
@@ -209,12 +210,20 @@ private struct MoreMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Voice", selection: $state.voice) {
-                ForEach(Settings.voices, id: \.self) { Text(Settings.displayName(forVoice: $0)).tag($0) }
+            Picker("Voice", selection: Binding(get: { state.voice }, set: { state.selectVoice($0) })) {
+                ForEach(state.voices.voices) { voice in
+                    Text("\(voice.name) · \(state.voices.availability(of: voice).label)").tag(voice.id)
+                }
+            }
+            if !state.voices.downloaded.isEmpty {
+                Menu("Remove Downloaded Voice") {
+                    ForEach(state.voices.downloaded) { voice in
+                        Button(voice.name) { state.deleteVoice(voice.id) }
+                    }
+                }
             }
             Toggle("Launch at Login", isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
             Divider()
-            Button("Restart Speech Server") { state.server.restart() }
             Button("Show Logs in Finder") { NSWorkspace.shared.open(Log.directory) }
             Divider()
             Button("Quit Pocket Reader") { NSApp.terminate(nil) }
@@ -412,7 +421,7 @@ private struct FitWindowToContent: ViewModifier {
 
     /// The MenuBarExtra host paints an opaque, full-size window background view behind the
     /// SwiftUI content (`.containerBackground(.clear, for: .window)` does not remove it), and the
-    /// window gets the server's small corner radius. Hide that view and make the window clear,
+    /// window gets the host's small corner radius. Hide that view and make the window clear,
     /// so only the rounded glass panel shows. SwiftUI can show that view again when the panel
     /// reopens or redraws, so this runs on every window update (it is a few cheap checks).
     @MainActor static func clearHostBackground(_ window: NSWindow) {
@@ -544,5 +553,18 @@ extension Settings {
     /// "bill_boerst" → "Bill Boerst".
     static func displayName(forVoice voice: String) -> String {
         voice.replacingOccurrences(of: "_", with: " ").capitalized
+    }
+}
+
+extension VoiceStore.Availability {
+    /// Short state for the voice picker.
+    var label: String {
+        switch self {
+        case .bundled: "Built in"
+        case .downloaded: "Downloaded"
+        case .remote(let bytes): bytes > 0 ? ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) : "Download"
+        case .downloading: "Downloading…"
+        case .failed: "Download failed"
+        }
     }
 }

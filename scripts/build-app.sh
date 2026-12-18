@@ -1,6 +1,10 @@
 #!/bin/bash
 # Builds build/Pocket Reader.app (release config) and signs it.
 #
+# The bundle holds the C++/ONNX engine: the two dylibs in Contents/Frameworks, the models and
+# the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
+# and scripts/export-models.sh makes the models (both skip when nothing changed).
+#
 # Development (default): signs with the "Apple Development" identity, so the
 # Accessibility grant survives rebuilds (an ad-hoc signature changes every build
 # and macOS then forgets the grant).
@@ -14,14 +18,35 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+[ -f Resources/voices.json ] || { echo "error: Resources/voices.json is missing" >&2; exit 1; }
+scripts/build-engine.sh
+ENGINE_MODELS="$(scripts/export-models.sh | tee /dev/stderr | tail -n 1)"
 swift build -c release --arch arm64
 APP="build/Pocket Reader.app"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$(swift build -c release --arch arm64 --show-bin-path)/PocketReader" "$APP/Contents/MacOS/PocketReader"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp -R Resources/MenuBar "$APP/Contents/Resources/"
+cp Resources/voices.json "$APP/Contents/Resources/"
+
+# Licence notices: ours, plus ONNX Runtime's own (MIT licence and its third-party notices).
+LIC="$APP/Contents/Resources/Licenses"
+mkdir -p "$LIC"
+cp THIRD_PARTY_NOTICES.md "$LIC/"
+cp build/engine/onnxruntime-LICENSE.txt "$LIC/onnxruntime-LICENSE.txt"
+cp build/engine/onnxruntime-ThirdPartyNotices.txt "$LIC/onnxruntime-ThirdPartyNotices.txt"
+cp third_party/PocketTTS.cpp/LICENSE "$LIC/PocketTTS.cpp-LICENSE.txt"
+
+# Engine: dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.
+cp build/engine/libpocket_tts.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
+ENGINE="$APP/Contents/Resources/Engine"
+mkdir -p "$ENGINE/models" "$ENGINE/voices"
+for f in flow_lm_main.onnx flow_lm_flow_int8.onnx mimi_decoder_int8.onnx text_conditioner.onnx tokenizer.model; do
+  cp "$ENGINE_MODELS/$f" "$ENGINE/models/"
+done
+cp "$ENGINE_MODELS/voices/michael.kv" "$ENGINE/voices/"
 
 PLIST="$APP/Contents/Info.plist"
 [ -n "${VERSION:-}" ] && /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
@@ -39,6 +64,11 @@ if [ -z "$IDENTITY" ]; then
   if [ "${DISTRIBUTION:-0}" = "1" ]; then echo "error: no \"$KIND\" identity in the keychain" >&2; exit 1; fi
   IDENTITY="-"; echo "No $KIND identity: ad-hoc signing (Accessibility grant resets each build)"
 fi
+# Inside-out: the dylibs first, then the app. Hardened runtime, no entitlements: the app dlopens
+# the dylibs, which library validation allows because they carry the same signing identity.
+for d in "$APP/Contents/Frameworks/"*.dylib; do
+  codesign --force --options runtime $TIMESTAMP --sign "$IDENTITY" "$d"
+done
 codesign --force --options runtime $TIMESTAMP --sign "$IDENTITY" "$APP"
-codesign --verify --strict --verbose=2 "$APP"
+codesign --verify --strict --deep --verbose=2 "$APP"
 echo "Built $APP ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST") build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"), signed with: $IDENTITY)"

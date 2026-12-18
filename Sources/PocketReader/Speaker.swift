@@ -1,8 +1,8 @@
 import AVFoundation
 import Foundation
 
-/// Reads text aloud: splits it into chunks, asks the server for each chunk in order,
-/// and plays the streamed PCM through AVAudioPlayerNode → AVAudioUnitTimePitch.
+/// Reads text aloud: splits it into chunks, asks the engine for each chunk in order,
+/// and plays the streamed samples through AVAudioPlayerNode → AVAudioUnitTimePitch.
 /// The time-pitch unit changes speed and keeps the pitch, so speech stays clear at 1.5–2×.
 @MainActor
 final class Speaker: ObservableObject {
@@ -16,6 +16,10 @@ final class Speaker: ObservableObject {
     @Published private(set) var currentText = ""
     /// 0…1 through the whole text, by characters of the chunks played so far.
     @Published private(set) var progress: Double = 0
+    /// The voice id of the reading in progress (may differ from the selected one after a fallback).
+    @Published private(set) var voice = ""
+    /// Called with a message when a reading produced no audio because the engine failed.
+    var onError: ((String) -> Void)?
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -23,7 +27,6 @@ final class Speaker: ObservableObject {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
     private var task: Task<Void, Never>?
     private var session = 0
-    private var pendingBuffers = 0
     private var producerDone = false
     private var firstAudioLogged = false
     // Now-playing bookkeeping (view only, does not affect playback).
@@ -31,6 +34,7 @@ final class Speaker: ObservableObject {
     private var chunkOffsets: [Int] = []
     private var totalChars = 0
     private var queued: [(chunk: Int, frames: Int)] = []
+    private var pendingFrames: Int { queued.reduce(0) { $0 + $1.frames } }
     private var scheduledFrames: [Int: Int] = [:]
     private var playedFrames: [Int: Int] = [:]
 
@@ -52,12 +56,13 @@ final class Speaker: ObservableObject {
         timePitch.bypass = abs(speed - 1) < 0.001
     }
 
-    func speak(_ text: String, voice: String, server: URL) {
+    func speak(_ text: String, voice: String, voiceFile: URL, tts: SpeechEngine) {
         stop()
         let chunks = Chunker.chunks(text)
         guard !chunks.isEmpty else { return }
         session += 1
         let mySession = session
+        self.voice = voice
         state = .loading
         producerDone = false
         firstAudioLogged = false
@@ -73,81 +78,70 @@ final class Speaker: ObservableObject {
         player.play()
         let started = Date()
         task = Task { [weak self] in
+            var firstError: Error?
             for (i, chunk) in chunks.enumerated() {
                 guard let self, !Task.isCancelled, self.session == mySession else { return }
                 // Keep at most ~30 s of audio queued ahead of the playhead.
-                while self.pendingBuffers > 120, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
+                while self.pendingFrames > 30 * 24_000, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
                 do {
-                    try await self.stream(chunk, index: i, voice: voice, server: server, session: mySession, started: started)
+                    try await self.stream(chunk, index: i, voiceFile: voiceFile, tts: tts, session: mySession, started: started)
                 } catch is CancellationError {
                     return
                 } catch {
                     if Task.isCancelled { return }
                     Log.info("speak: chunk \(i) failed: \(error)")
+                    tts.noteStreamFailure(error)
+                    firstError = firstError ?? error
                 }
             }
             guard let self, self.session == mySession else { return }
+            if let firstError, self.scheduledFrames.isEmpty {
+                self.onError?("Could not read aloud: \(firstError.localizedDescription)")
+            }
             self.producerDone = true
             self.finishIfDrained(mySession)
         }
     }
 
-    private func stream(_ text: String, index: Int, voice: String, server: URL, session mySession: Int, started: Date) async throws {
-        var req = URLRequest(url: server.appendingPathComponent("tts"))
-        req.httpMethod = "POST"
-        req.timeoutInterval = 120
-        let boundary = "pr-\(UUID().uuidString)"
-        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        var body = Data()
-        for (k, v) in [("text", text), ("voice_url", voice)] {
-            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n".data(using: .utf8)!)
-        }
-        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-        req.httpBody = body
-
+    private func stream(_ text: String, index: Int, voiceFile: URL, tts: SpeechEngine, session mySession: Int, started: Date) async throws {
         let t0 = Date()
-        var parser = WAVStreamParser()
-        var pcm = Data()
-        let flushBytes = 24_000 / 4 * 2 // 250 ms of 16-bit mono
+        var samples = [Float]()
         var total = 0
-        for try await block in HTTPStream.stream(req) {
+        let flushFrames = 24_000 / 4 // 250 ms: a block this long is queued, so playback does not start dry
+        for try await block in tts.stream(text: text, voiceFile: voiceFile) {
             try Task.checkCancellation()
-            pcm.append(parser.feed([UInt8](block)))
-            if pcm.count >= flushBytes {
-                total += pcm.count
-                schedule(pcm, chunk: index, session: mySession, started: started); pcm.removeAll()
+            samples.append(contentsOf: block)
+            if samples.count >= flushFrames {
+                total += samples.count
+                schedule(samples, chunk: index, session: mySession, started: started)
+                samples.removeAll(keepingCapacity: true)
             }
         }
-        if !pcm.isEmpty { total += pcm.count; schedule(pcm, chunk: index, session: mySession, started: started) }
+        try Task.checkCancellation()
+        if !samples.isEmpty { total += samples.count; schedule(samples, chunk: index, session: mySession, started: started) }
         Log.info(String(format: "speak: chunk %d done, %.2f s audio in %.2f s (%d chars)",
-                        index, Double(total / 2) / 24_000, Date().timeIntervalSince(t0), text.count))
+                        index, Double(total) / 24_000, Date().timeIntervalSince(t0), text.count))
     }
 
-    private func schedule(_ pcm: Data, chunk: Int, session mySession: Int, started: Date) {
-        guard session == mySession, pcm.count >= 2 else { return }
-        let frames = AVAudioFrameCount(pcm.count / 2)
+    private func schedule(_ samples: [Float], chunk: Int, session mySession: Int, started: Date) {
+        guard session == mySession, !samples.isEmpty else { return }
+        let frames = AVAudioFrameCount(samples.count)
         guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
         buf.frameLength = frames
-        let out = buf.floatChannelData![0]
-        pcm.withUnsafeBytes { raw in
-            let s = raw.bindMemory(to: Int16.self)
-            for i in 0..<Int(frames) { out[i] = Float(Int16(littleEndian: s[i])) / 32768 }
-        }
-        pendingBuffers += 1
+        buf.floatChannelData![0].update(from: samples, count: samples.count)
         queued.append((chunk, Int(frames)))
         scheduledFrames[chunk, default: 0] += Int(frames)
         if queued.count == 1 { updateNowPlaying() }
         player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.session == mySession else { return }
-                self.pendingBuffers -= 1
                 if !self.queued.isEmpty {
                     let done = self.queued.removeFirst()
                     self.playedFrames[done.chunk, default: 0] += done.frames
                     self.updateNowPlaying(lastChunk: done.chunk)
                 }
-                if self.pendingBuffers == 0, !self.producerDone, self.state == .speaking {
-                    Log.info("speak: underrun (playback waits for the server)")
+                if self.queued.isEmpty, !self.producerDone, self.state == .speaking {
+                    Log.info("speak: underrun (playback waits for the engine)")
                 }
                 self.finishIfDrained(mySession)
             }
@@ -179,7 +173,7 @@ final class Speaker: ObservableObject {
     }
 
     private func finishIfDrained(_ mySession: Int) {
-        guard session == mySession, producerDone, pendingBuffers == 0 else { return }
+        guard session == mySession, producerDone, queued.isEmpty else { return }
         Log.info("speak: finished")
         player.stop()
         state = .idle
@@ -202,49 +196,8 @@ final class Speaker: ObservableObject {
         session += 1
         task?.cancel(); task = nil
         player.stop()
-        pendingBuffers = 0
         queued = []
         if state != .idle { Log.info("speak: stopped") }
         state = .idle
-    }
-}
-
-/// Strips the RIFF/WAVE header from a streamed WAV and returns raw 16-bit PCM.
-/// pocket-tts writes a header with a placeholder size, so we look for the "data" chunk and
-/// pass everything after it through.
-struct WAVStreamParser {
-    private var header = [UInt8]()
-    private var inData = false
-    private var oddByte: UInt8?
-
-    mutating func feed(_ bytes: [UInt8]) -> Data {
-        var payload: ArraySlice<UInt8>
-        if inData {
-            payload = bytes[...]
-        } else {
-            header.append(contentsOf: bytes)
-            guard let start = Self.dataStart(header) else { return Data() }
-            inData = true
-            payload = header[start...]
-            header = []
-        }
-        var out = Data()
-        if let b = oddByte { out.append(b); oddByte = nil }
-        out.append(contentsOf: payload)
-        if out.count % 2 == 1 { oddByte = out.removeLast() }
-        return out
-    }
-
-    /// Walks RIFF chunks from offset 12 and returns the offset of the first PCM byte.
-    static func dataStart(_ h: [UInt8]) -> Int? {
-        guard h.count >= 12 else { return nil }
-        var i = 12
-        while i + 8 <= h.count {
-            let id = String(bytes: h[i..<i + 4], encoding: .ascii)
-            let size = Int(h[i + 4]) | Int(h[i + 5]) << 8 | Int(h[i + 6]) << 16 | Int(h[i + 7]) << 24
-            if id == "data" { return i + 8 }
-            i += 8 + size
-        }
-        return nil
     }
 }
