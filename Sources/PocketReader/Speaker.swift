@@ -94,27 +94,18 @@ final class Speaker: ObservableObject {
         req.httpBody = body
 
         let t0 = Date()
-        let (bytes, resp) = try await URLSession.shared.bytes(for: req)
-        guard let http = resp as? HTTPURLResponse, http.statusCode == 200 else {
-            throw NSError(domain: "PocketReader", code: (resp as? HTTPURLResponse)?.statusCode ?? -1,
-                          userInfo: [NSLocalizedDescriptionKey: "TTS HTTP error"])
-        }
         var parser = WAVStreamParser()
         var pcm = Data()
         let flushBytes = 24_000 / 4 * 2 // 250 ms of 16-bit mono
         var total = 0
-        var chunkBuf = [UInt8]()
-        chunkBuf.reserveCapacity(4096)
-        for try await byte in bytes {
-            chunkBuf.append(byte)
-            if chunkBuf.count < 4096 { continue }
-            pcm.append(parser.feed(chunkBuf)); chunkBuf.removeAll(keepingCapacity: true)
+        for try await block in HTTPStream.stream(req) {
+            try Task.checkCancellation()
+            pcm.append(parser.feed([UInt8](block)))
             if pcm.count >= flushBytes {
                 total += pcm.count
                 schedule(pcm, session: mySession, started: started); pcm.removeAll()
             }
         }
-        pcm.append(parser.feed(chunkBuf))
         if !pcm.isEmpty { total += pcm.count; schedule(pcm, session: mySession, started: started) }
         Log.info(String(format: "speak: chunk %d done, %.2f s audio in %.2f s (%d chars)",
                         index, Double(total / 2) / 24_000, Date().timeIntervalSince(t0), text.count))
@@ -135,6 +126,9 @@ final class Speaker: ObservableObject {
             Task { @MainActor in
                 guard let self, self.session == mySession else { return }
                 self.pendingBuffers -= 1
+                if self.pendingBuffers == 0, !self.producerDone, self.state == .speaking {
+                    Log.info("speak: underrun (playback waits for the server)")
+                }
                 self.finishIfDrained(mySession)
             }
         }

@@ -38,6 +38,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let text = note.object as? String ?? ""
             MainActor.assumeIsolated { AppState.shared.read(text) }
         }
+        dnc.addObserver(forName: .init("dev.pocketreader.pause"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppState.shared.speaker.togglePause() }
+        }
+        dnc.addObserver(forName: .init("dev.pocketreader.stop"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppState.shared.speaker.stop() }
+        }
+        dnc.addObserver(forName: .init("dev.pocketreader.launch-at-login"), object: nil, queue: .main) { note in
+            let on = (note.object as? String) == "on"
+            MainActor.assumeIsolated { AppState.shared.setLaunchAtLogin(on) }
+        }
         dnc.addObserver(forName: .init("dev.pocketreader.set-speed"), object: nil, queue: .main) { note in
             guard let v = (note.object as? String).flatMap(Float.init) else { return }
             MainActor.assumeIsolated { AppState.shared.speaker.speed = min(max(v, Settings.minSpeed), Settings.maxSpeed) }

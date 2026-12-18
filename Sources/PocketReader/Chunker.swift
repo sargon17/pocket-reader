@@ -1,11 +1,13 @@
 import Foundation
 import NaturalLanguage
 
-/// Splits text into sentence-sized pieces for the TTS server.
-/// Short sentences are merged so each request has enough context; long ones are split at
-/// clause marks or spaces so the first audio starts quickly.
+/// Splits text into pieces for the TTS server.
+/// The first piece is short (≤ 100 chars) so audio starts fast. Later pieces pack whole
+/// sentences up to `max` chars: each request has a fixed overhead, and on this Mac short
+/// requests ran ~2× real time but long ones ~5×, which 2× playback needs.
+/// Sentences longer than the limit are split at clause marks or spaces.
 enum Chunker {
-    static func chunks(_ text: String, first maxFirst: Int = 100, max maxLen: Int = 320, min minLen: Int = 40) -> [String] {
+    static func chunks(_ text: String, first maxFirst: Int = 100, max maxLen: Int = 400, min minLen: Int = 40) -> [String] {
         let clean = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
@@ -28,7 +30,7 @@ enum Chunker {
             for piece in split(sentence, limit: limit) {
                 if current.isEmpty {
                     current = piece
-                } else if current.count < minLen && current.count + 1 + piece.count <= limit {
+                } else if (!out.isEmpty || current.count < minLen) && current.count + 1 + piece.count <= limit {
                     current += " " + piece
                 } else {
                     out.append(current)

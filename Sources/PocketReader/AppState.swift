@@ -80,6 +80,7 @@ final class AppState: ObservableObject {
             Log.info("app: launch at login error \(error)")
         }
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        Log.info("app: launch at login = \(launchAtLogin)")
     }
 
     func shutdown() {
