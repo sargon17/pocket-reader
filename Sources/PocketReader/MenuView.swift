@@ -69,8 +69,7 @@ struct MenuView: View {
                 .transition(fade)
         }
         ForEach(state.voices.downloading) { voice in
-            Banner(icon: nil, tint: .secondary, title: "Downloading \(voice.name)",
-                   message: state.voices.availability(of: voice).downloadLabel,
+            Banner(icon: nil, tint: .secondary, title: "Downloading \(voice.name)…",
                    action: ("Cancel", { state.voices.cancelDownload(voice.id) }))
                 .transition(fade)
         }
@@ -564,13 +563,8 @@ extension VoiceStore.Availability {
         case .bundled: "Built in"
         case .downloaded: "Downloaded"
         case .remote(let bytes): bytes > 0 ? ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) : "Download"
-        case .downloading: downloadLabel
+        case .downloading: "Downloading…"
         case .failed: "Download failed"
         }
-    }
-
-    var downloadLabel: String {
-        if case .downloading(let p) = self { return "\(Int(p * 100)) %" }
-        return ""
     }
 }

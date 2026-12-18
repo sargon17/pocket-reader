@@ -2,7 +2,7 @@ import Foundation
 import os
 
 /// Why the engine could not load or stream.
-enum EngineError: LocalizedError {
+enum EngineError: LocalizedError, Equatable {
     case libraryMissing(String)
     case symbolMissing(String)
     case modelsMissing(String)
@@ -44,6 +44,7 @@ struct EnginePaths {
 /// The PocketTTS.cpp library, loaded with dlopen so the package builds and tests without it.
 /// One handle serves the whole app. Every engine call runs on one serial queue, so a stream
 /// that was cancelled finishes (it ends after the read in flight) before the next one starts.
+/// The handle is never destroyed: at app exit the process ends and the system frees it.
 final class EngineCore: @unchecked Sendable {
     private typealias CreateFn = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?,
                                                  UnsafePointer<CChar>?, Float, Int32, Int32) -> UnsafeMutableRawPointer?
@@ -56,7 +57,6 @@ final class EngineCore: @unchecked Sendable {
     private let streamStart: StartFn
     private let streamRead: ReadFn
     private let streamEnd: VoidFn
-    private let destroy: VoidFn
     private let freeAudio: FreeFn
     private let handle: UnsafeMutableRawPointer
     private let queue = DispatchQueue(label: "dev.pocketreader.engine", qos: .userInitiated)
@@ -77,7 +77,6 @@ final class EngineCore: @unchecked Sendable {
         streamStart = try symbol("ptt_stream_start", as: StartFn.self)
         streamRead = try symbol("ptt_stream_read", as: ReadFn.self)
         streamEnd = try symbol("ptt_stream_end", as: VoidFn.self)
-        destroy = try symbol("ptt_destroy", as: VoidFn.self)
         freeAudio = try symbol("ptt_free_audio", as: FreeFn.self)
         // "mixed": FP32 flow_lm_main, INT8 flow head and decoder. Temperature 0.3 suits english_2026-10.
         guard let h = create(paths.modelsDirectory.path, paths.voicesDirectory.path, paths.tokenizer.path,
@@ -100,22 +99,32 @@ final class EngineCore: @unchecked Sendable {
         guard !cancelled.withLock({ $0 }) else { out.finish(); return }
         guard let s = streamStart(handle, text, voiceFile) else { out.finish(throwing: EngineError.startFailed); return }
         defer { streamEnd(s) }
-        while !cancelled.withLock({ $0 }) {
-            var samples: UnsafeMutablePointer<Float>?
-            var count: Int32 = 0
-            let rc = streamRead(s, &samples, &count)
-            if rc < 0 { out.finish(throwing: EngineError.generationFailed); return }
-            guard rc == 1 else { break }
-            if let samples, count > 0 {
-                out.yield(Array(UnsafeBufferPointer(start: samples, count: Int(count))))
-                freeAudio(samples)
-            }
+        do {
+            try Self.drain(read: { streamRead(s, &$0, &$1) }, free: freeAudio,
+                           cancelled: { cancelled.withLock { $0 } }, yield: { out.yield($0) })
+            out.finish()
+        } catch {
+            out.finish(throwing: error)
         }
-        out.finish()
     }
 
-    /// Waits for queued streams to end, then frees the handle. The library stays loaded.
-    func close() { queue.sync { destroy(handle) } }
+    /// Reads chunks until the engine ends (0), fails (-1) or the consumer cancels. Every chunk the
+    /// engine returns (1) is freed, even an empty one.
+    static func drain(read: (inout UnsafeMutablePointer<Float>?, inout Int32) -> Int32,
+                      free: (UnsafeMutablePointer<Float>?) -> Void,
+                      cancelled: () -> Bool, yield: ([Float]) -> Void) throws {
+        while !cancelled() {
+            var samples: UnsafeMutablePointer<Float>?
+            var count: Int32 = 0
+            let rc = read(&samples, &count)
+            if rc < 0 { throw EngineError.generationFailed }
+            guard rc == 1 else { return }
+            if let samples {
+                defer { free(samples) }
+                if count > 0 { yield(Array(UnsafeBufferPointer(start: samples, count: Int(count)))) }
+            }
+        }
+    }
 }
 
 /// The engine as the UI sees it: loads once at launch and reports its status.
@@ -141,7 +150,9 @@ final class SpeechEngine: ObservableObject {
 
     /// Loads the engine in the background. Safe to call again after a failure.
     func start() {
-        guard core == nil, loading == nil else { return }
+        // A loaded engine that failed while speaking (status .failed) is kept: Retry clears the error.
+        if core != nil { status = .ready; return }
+        guard loading == nil else { return }
         status = .loading
         let paths = paths
         loading = Task {
@@ -165,9 +176,10 @@ final class SpeechEngine: ObservableObject {
         return core.stream(text: text, voiceFile: voiceFile.path)
     }
 
-    func shutdown() {
-        loading?.cancel()
-        core?.close()
-        core = nil
+    /// Marks the engine failed when a stream died inside the engine, so the Retry banner shows.
+    func noteStreamFailure(_ error: Error) {
+        guard let error = error as? EngineError, error == .startFailed || error == .generationFailed else { return }
+        status = .failed(error.localizedDescription)
+        Log.info("engine: \(error.localizedDescription)")
     }
 }

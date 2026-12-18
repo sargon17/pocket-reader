@@ -18,6 +18,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+[ -f Resources/voices.json ] || { echo "error: Resources/voices.json is missing" >&2; exit 1; }
 scripts/build-engine.sh
 ENGINE_MODELS="$(scripts/export-models.sh | tee /dev/stderr | tail -n 1)"
 swift build -c release --arch arm64
@@ -28,14 +29,14 @@ cp "$(swift build -c release --arch arm64 --show-bin-path)/PocketReader" "$APP/C
 cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp -R Resources/MenuBar "$APP/Contents/Resources/"
-[ -f Resources/voices.json ] && cp Resources/voices.json "$APP/Contents/Resources/"
+cp Resources/voices.json "$APP/Contents/Resources/"
 
 # Licence notices: ours, plus ONNX Runtime's own (MIT licence and its third-party notices).
 LIC="$APP/Contents/Resources/Licenses"
 mkdir -p "$LIC"
 cp THIRD_PARTY_NOTICES.md "$LIC/"
-cp build/engine-cmake/_deps/onnxruntime-src/LICENSE "$LIC/onnxruntime-LICENSE.txt"
-cp build/engine-cmake/_deps/onnxruntime-src/ThirdPartyNotices.txt "$LIC/onnxruntime-ThirdPartyNotices.txt"
+cp build/engine/onnxruntime-LICENSE.txt "$LIC/onnxruntime-LICENSE.txt"
+cp build/engine/onnxruntime-ThirdPartyNotices.txt "$LIC/onnxruntime-ThirdPartyNotices.txt"
 cp third_party/PocketTTS.cpp/LICENSE "$LIC/PocketTTS.cpp-LICENSE.txt"
 
 # Engine: dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.

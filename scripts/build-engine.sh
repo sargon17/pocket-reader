@@ -2,6 +2,7 @@
 # Builds the C++/ONNX engine (third_party/PocketTTS.cpp, Release, arm64 only) into
 #   build/engine/libpocket_tts.dylib
 #   build/engine/libonnxruntime.1.23.2.dylib
+#   build/engine/onnxruntime-LICENSE.txt, onnxruntime-ThirdPartyNotices.txt (shipped in the app)
 # Skips the work when third_party/PocketTTS.cpp and this script did not change.
 #
 # Needs: Xcode command line tools and CMake (from PATH, or `uvx cmake` as a fallback).
@@ -18,7 +19,8 @@ STAMP="$OUT/.inputs.sha256"
 
 inputs_hash() { shasum -a 256 "$SRC"/* scripts/build-engine.sh | shasum -a 256 | cut -d' ' -f1; }
 HASH="$(inputs_hash)"
-if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$HASH" ] && [ -f "$OUT/libpocket_tts.dylib" ] && [ -f "$OUT/$ORT_DYLIB" ]; then
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$HASH" ] && [ -f "$OUT/libpocket_tts.dylib" ] && [ -f "$OUT/$ORT_DYLIB" ] \
+   && [ -f "$OUT/onnxruntime-LICENSE.txt" ] && [ -f "$OUT/onnxruntime-ThirdPartyNotices.txt" ]; then
   echo "Engine is up to date ($OUT)"
   exit 0
 fi
@@ -43,6 +45,8 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 cp "$CMAKE_DIR/libpocket_tts.dylib" "$OUT/"
 # The ONNX Runtime archive is universal2 (75 MB); the arm64 slice is 35 MB.
 lipo "$CMAKE_DIR/_deps/onnxruntime-src/lib/$ORT_DYLIB" -thin arm64 -output "$OUT/$ORT_DYLIB"
+cp "$CMAKE_DIR/_deps/onnxruntime-src/LICENSE" "$OUT/onnxruntime-LICENSE.txt"
+cp "$CMAKE_DIR/_deps/onnxruntime-src/ThirdPartyNotices.txt" "$OUT/onnxruntime-ThirdPartyNotices.txt"
 for f in "$OUT"/*.dylib; do lipo -archs "$f" | grep -qx arm64 || { echo "error: $f is not arm64-only" >&2; exit 1; }; done
 echo "$HASH" > "$STAMP"
 echo "Built $OUT: $(du -sh "$OUT" | cut -f1)"

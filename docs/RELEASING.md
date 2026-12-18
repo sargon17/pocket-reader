@@ -85,7 +85,7 @@ must match `Resources/voices.json`.
 
 - [x] ~~Remove the `uv` requirement.~~ Done: the C++/ONNX engine runs in the app.
 - [ ] Upload the downloadable voices to the `voices-english_2026-10` release (see above).
-- [ ] Check the licences of the Pocket TTS weights and the voices for redistribution.
+- [x] ~~Check the licences of the Pocket TTS weights and the voices.~~ Done: `docs/voices.md`, `THIRD_PARTY_NOTICES.md`
+      (CC BY-NC voices cosette and jean are excluded).
 - [ ] Add auto-updates (Sparkle 2 with an appcast on GitHub Releases).
-- [ ] Decide arm64-only vs universal. Today the build is arm64-only (Apple
-      Silicon), and `LSMinimumSystemVersion` is 14.0.
+- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 14.0.

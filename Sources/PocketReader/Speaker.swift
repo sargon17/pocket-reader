@@ -18,6 +18,8 @@ final class Speaker: ObservableObject {
     @Published private(set) var progress: Double = 0
     /// The voice id of the reading in progress (may differ from the selected one after a fallback).
     @Published private(set) var voice = ""
+    /// Called with a message when a reading produced no audio because the engine failed.
+    var onError: ((String) -> Void)?
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -25,8 +27,6 @@ final class Speaker: ObservableObject {
     private let format = AVAudioFormat(standardFormatWithSampleRate: 24_000, channels: 1)!
     private var task: Task<Void, Never>?
     private var session = 0
-    private var pendingBuffers = 0
-    private var pendingFrames = 0
     private var producerDone = false
     private var firstAudioLogged = false
     // Now-playing bookkeeping (view only, does not affect playback).
@@ -34,6 +34,7 @@ final class Speaker: ObservableObject {
     private var chunkOffsets: [Int] = []
     private var totalChars = 0
     private var queued: [(chunk: Int, frames: Int)] = []
+    private var pendingFrames: Int { queued.reduce(0) { $0 + $1.frames } }
     private var scheduledFrames: [Int: Int] = [:]
     private var playedFrames: [Int: Int] = [:]
 
@@ -77,6 +78,7 @@ final class Speaker: ObservableObject {
         player.play()
         let started = Date()
         task = Task { [weak self] in
+            var firstError: Error?
             for (i, chunk) in chunks.enumerated() {
                 guard let self, !Task.isCancelled, self.session == mySession else { return }
                 // Keep at most ~30 s of audio queued ahead of the playhead.
@@ -88,9 +90,14 @@ final class Speaker: ObservableObject {
                 } catch {
                     if Task.isCancelled { return }
                     Log.info("speak: chunk \(i) failed: \(error)")
+                    tts.noteStreamFailure(error)
+                    firstError = firstError ?? error
                 }
             }
             guard let self, self.session == mySession else { return }
+            if let firstError, self.scheduledFrames.isEmpty {
+                self.onError?("Could not read aloud: \(firstError.localizedDescription)")
+            }
             self.producerDone = true
             self.finishIfDrained(mySession)
         }
@@ -100,11 +107,11 @@ final class Speaker: ObservableObject {
         let t0 = Date()
         var samples = [Float]()
         var total = 0
-        let flushFrames = 24_000 / 4 // 250 ms; the very first block goes out at once
+        let flushFrames = 24_000 / 4 // 250 ms: a block this long is queued, so playback does not start dry
         for try await block in tts.stream(text: text, voiceFile: voiceFile) {
             try Task.checkCancellation()
             samples.append(contentsOf: block)
-            if samples.count >= flushFrames || !firstAudioLogged {
+            if samples.count >= flushFrames {
                 total += samples.count
                 schedule(samples, chunk: index, session: mySession, started: started)
                 samples.removeAll(keepingCapacity: true)
@@ -122,22 +129,18 @@ final class Speaker: ObservableObject {
         guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
         buf.frameLength = frames
         buf.floatChannelData![0].update(from: samples, count: samples.count)
-        pendingBuffers += 1
-        pendingFrames += Int(frames)
         queued.append((chunk, Int(frames)))
         scheduledFrames[chunk, default: 0] += Int(frames)
         if queued.count == 1 { updateNowPlaying() }
         player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.session == mySession else { return }
-                self.pendingBuffers -= 1
-                self.pendingFrames -= Int(frames)
                 if !self.queued.isEmpty {
                     let done = self.queued.removeFirst()
                     self.playedFrames[done.chunk, default: 0] += done.frames
                     self.updateNowPlaying(lastChunk: done.chunk)
                 }
-                if self.pendingBuffers == 0, !self.producerDone, self.state == .speaking {
+                if self.queued.isEmpty, !self.producerDone, self.state == .speaking {
                     Log.info("speak: underrun (playback waits for the engine)")
                 }
                 self.finishIfDrained(mySession)
@@ -170,7 +173,7 @@ final class Speaker: ObservableObject {
     }
 
     private func finishIfDrained(_ mySession: Int) {
-        guard session == mySession, producerDone, pendingBuffers == 0 else { return }
+        guard session == mySession, producerDone, queued.isEmpty else { return }
         Log.info("speak: finished")
         player.stop()
         state = .idle
@@ -193,8 +196,6 @@ final class Speaker: ObservableObject {
         session += 1
         task?.cancel(); task = nil
         player.stop()
-        pendingBuffers = 0
-        pendingFrames = 0
         queued = []
         if state != .idle { Log.info("speak: stopped") }
         state = .idle

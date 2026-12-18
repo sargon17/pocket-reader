@@ -12,9 +12,16 @@ struct VoiceInfo: Codable, Identifiable, Equatable, Sendable {
     var source: String?
     var bundled: Bool?
 
-    /// A file name only: no path parts, so a catalogue cannot write outside the voices folder.
-    var hasSafeFileName: Bool {
-        !file.isEmpty && !file.hasPrefix(".") && !file.contains("/") && !file.contains("\\")
+    /// A plain `name.kv` file name: no path parts, so a catalogue cannot write outside the voices folder.
+    var hasSafeFileName: Bool { file.range(of: #"^[A-Za-z0-9_-]+\.kv$"#, options: .regularExpression) != nil }
+
+    /// Why the entry cannot be used, or nil. Downloadable voices need a size and a SHA-256.
+    var problem: String? {
+        if !hasSafeFileName { return "unsafe file name \"\(file)\"" }
+        if bundled == true { return nil }
+        if bytes <= 0 { return "no size" }
+        if sha256.count != 64 || !sha256.allSatisfy(\.isHexDigit) { return "bad sha256" }
+        return nil
     }
 }
 
@@ -23,23 +30,21 @@ enum VoiceCatalog {
     static let fallback = VoiceInfo(id: Settings.defaultVoice, name: "Michael", file: "\(Settings.defaultVoice).kv",
                                     sha256: "", bytes: 0, license: nil, source: nil, bundled: true)
 
-    /// Reads `[entry, …]` or `{"voices": [entry, …]}`. A bad entry is skipped, not fatal.
+    /// Reads `[entry, …]`. A bad entry is skipped with a log line, not fatal.
     /// michael is added in front when the file does not list it.
     static func decode(_ data: Data) throws -> [VoiceInfo] {
         struct Lossy: Decodable {
             let value: VoiceInfo?
             init(from decoder: Decoder) throws { value = try? VoiceInfo(from: decoder) }
         }
-        struct Wrapped: Decodable { let voices: [Lossy] }
-        let decoder = JSONDecoder()
-        let lossy: [Lossy]
-        if let list = try? decoder.decode([Lossy].self, from: data) {
-            lossy = list
-        } else {
-            lossy = try decoder.decode(Wrapped.self, from: data).voices
-        }
         var seen = Set<String>()
-        var voices = lossy.compactMap(\.value).filter { $0.hasSafeFileName && seen.insert($0.id).inserted }
+        var voices = [VoiceInfo]()
+        for (index, entry) in try JSONDecoder().decode([Lossy].self, from: data).enumerated() {
+            guard let voice = entry.value else { Log.info("voices: skipped entry \(index): unreadable"); continue }
+            if let problem = voice.problem { Log.info("voices: skipped \(voice.id): \(problem)"); continue }
+            guard seen.insert(voice.id).inserted else { Log.info("voices: skipped \(voice.id): duplicate id"); continue }
+            voices.append(voice)
+        }
         if !voices.contains(where: { $0.id == fallback.id }) { voices.insert(fallback, at: 0) }
         return voices
     }
@@ -55,12 +60,16 @@ enum VoiceCatalog {
 }
 
 enum VoiceError: LocalizedError, Equatable {
+    case invalidFileName(String)
+    case unsupportedURL(String)
     case http(Int)
     case sizeMismatch(expected: Int, actual: Int)
     case checksumMismatch
 
     var errorDescription: String? {
         switch self {
+        case .invalidFileName(let name): "Unsafe voice file name \"\(name)\""
+        case .unsupportedURL(let scheme): "Voices download over https only (not \(scheme))"
         case .http(let code): "The voice server answered HTTP \(code)"
         case .sizeMismatch(let expected, let actual): "Wrong size (\(actual) bytes, expected \(expected))"
         case .checksumMismatch: "The file does not match its checksum"
@@ -70,15 +79,27 @@ enum VoiceError: LocalizedError, Equatable {
 
 /// Downloads a voice to a temporary file, checks size and SHA-256, then moves it into place.
 enum VoiceDownloader {
-    static func download(_ voice: VoiceInfo, from base: URL, to directory: URL,
-                         progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+    static func download(_ voice: VoiceInfo, from base: URL, to directory: URL) async throws -> URL {
+        // Check everything before touching the disk: the name comes from a catalogue, the URL from a setting.
+        guard voice.hasSafeFileName else { throw VoiceError.invalidFileName(voice.file) }
+        let final = directory.appendingPathComponent(voice.file)
+        guard final.standardizedFileURL.deletingLastPathComponent().path == directory.standardizedFileURL.path else {
+            throw VoiceError.invalidFileName(voice.file)
+        }
+        let scheme = base.scheme?.lowercased() ?? ""
+        guard scheme == "https" || scheme == "file" else { throw VoiceError.unsupportedURL(scheme) }
+
         let fm = FileManager.default
+        let (temp, response) = try await URLSession.shared.download(from: base.appendingPathComponent(voice.file))
+        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+            try? fm.removeItem(at: temp)
+            throw VoiceError.http(http.statusCode)
+        }
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let staged = directory.appendingPathComponent(".\(voice.file).\(UUID().uuidString).part")
-        defer { try? fm.removeItem(at: staged) }
-        try await fetch(base.appendingPathComponent(voice.file), to: staged, progress: progress)
+        defer { try? fm.removeItem(at: staged); try? fm.removeItem(at: temp) }
+        try fm.moveItem(at: temp, to: staged)
         try verify(staged, bytes: voice.bytes, sha256: voice.sha256)
-        let final = directory.appendingPathComponent(voice.file)
         if fm.fileExists(atPath: final.path) {
             _ = try fm.replaceItemAt(final, withItemAt: staged)
         } else {
@@ -89,53 +110,13 @@ enum VoiceDownloader {
 
     static func verify(_ file: URL, bytes: Int, sha256: String) throws {
         let size = (try file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1
-        if bytes > 0, size != bytes { throw VoiceError.sizeMismatch(expected: bytes, actual: size) }
+        if size != bytes { throw VoiceError.sizeMismatch(expected: bytes, actual: size) }
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hasher = SHA256()
         while let block = try handle.read(upToCount: 1 << 20), !block.isEmpty { hasher.update(data: block) }
         let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
         guard digest == sha256.lowercased() else { throw VoiceError.checksumMismatch }
-    }
-
-    private final class TaskBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var task: URLSessionDownloadTask?
-        private var cancelled = false
-        var observation: NSKeyValueObservation?
-        func set(_ t: URLSessionDownloadTask) {
-            lock.lock(); defer { lock.unlock() }
-            task = t
-            if cancelled { t.cancel() }
-        }
-        func cancel() {
-            lock.lock(); defer { lock.unlock() }
-            cancelled = true
-            task?.cancel()
-        }
-    }
-
-    private static func fetch(_ url: URL, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
-        let box = TaskBox()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                let task = URLSession.shared.downloadTask(with: url) { temp, response, error in
-                    box.observation = nil
-                    if let error { continuation.resume(throwing: error); return }
-                    if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                        continuation.resume(throwing: VoiceError.http(http.statusCode)); return
-                    }
-                    guard let temp else { continuation.resume(throwing: URLError(.badServerResponse)); return }
-                    do {
-                        try FileManager.default.moveItem(at: temp, to: destination)
-                        continuation.resume()
-                    } catch { continuation.resume(throwing: error) }
-                }
-                box.observation = task.progress.observe(\.fractionCompleted) { p, _ in progress(p.fractionCompleted) }
-                box.set(task)
-                task.resume()
-            }
-        } onCancel: { box.cancel() }
     }
 }
 
@@ -145,11 +126,11 @@ final class VoiceStore: ObservableObject {
     enum Availability: Equatable {
         case bundled, downloaded
         case remote(bytes: Int)
-        case downloading(Double)
+        case downloading
         case failed(String)
     }
     private enum Installed { case bundled(URL), downloaded(URL) }
-    private enum Transfer { case downloading(Double), failed(String) }
+    private enum Transfer { case downloading, failed(String) }
 
     @Published private(set) var voices: [VoiceInfo]
     @Published private var installed: [String: Installed] = [:]
@@ -178,7 +159,7 @@ final class VoiceStore: ObservableObject {
 
     func availability(of voice: VoiceInfo) -> Availability {
         switch transfers[voice.id] {
-        case .downloading(let p): return .downloading(p)
+        case .downloading: return .downloading
         case .failed(let message): return .failed(message)
         case nil: break
         }
@@ -203,14 +184,12 @@ final class VoiceStore: ObservableObject {
 
     func download(_ id: String) {
         guard let voice = voices.first(where: { $0.id == id }), installed[id] == nil, tasks[id] == nil else { return }
-        transfers[id] = .downloading(0)
+        transfers[id] = .downloading
         Log.info("voices: downloading \(id)")
         let base = baseURL(), directory = downloadDirectory
         tasks[id] = Task { [weak self] in
             do {
-                let url = try await VoiceDownloader.download(voice, from: base, to: directory) { fraction in
-                    Task { @MainActor in self?.setProgress(id, fraction) }
-                }
+                let url = try await VoiceDownloader.download(voice, from: base, to: directory)
                 self?.installed[id] = .downloaded(url)
                 self?.transfers[id] = nil
                 Log.info("voices: downloaded \(id)")
@@ -238,17 +217,16 @@ final class VoiceStore: ObservableObject {
         Log.info("voices: deleted \(id)")
     }
 
-    private func setProgress(_ id: String, _ fraction: Double) {
-        if case .downloading = transfers[id] { transfers[id] = .downloading(fraction) }
-    }
-
     private func refresh() {
         let fm = FileManager.default
         for voice in voices {
             if let dir = bundledDirectory, fm.fileExists(atPath: dir.appendingPathComponent(voice.file).path) {
                 installed[voice.id] = .bundled(dir.appendingPathComponent(voice.file))
-            } else if fm.fileExists(atPath: downloadDirectory.appendingPathComponent(voice.file).path) {
-                installed[voice.id] = .downloaded(downloadDirectory.appendingPathComponent(voice.file))
+            } else {
+                // A half-written or foreign file is not an installed voice: the size must match.
+                let url = downloadDirectory.appendingPathComponent(voice.file)
+                let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int
+                if size == voice.bytes { installed[voice.id] = .downloaded(url) }
             }
         }
     }

@@ -3,47 +3,75 @@ import XCTest
 @testable import PocketReader
 
 final class VoiceCatalogTests: XCTestCase {
-    private func json(_ s: String) -> Data { Data(s.utf8) }
+    private let sha = String(repeating: "a", count: 64)
+
+    private func entry(_ id: String, file: String? = nil, sha: String? = nil, bytes: Int = 10, extra: String = "") -> String {
+        #"{"id":"\#(id)","name":"\#(id.capitalized)","file":"\#(file ?? id + ".kv")","sha256":"\#(sha ?? self.sha)","bytes":\#(bytes)\#(extra)}"#
+    }
+
+    private func decode(_ entries: [String]) throws -> [VoiceInfo] {
+        try VoiceCatalog.decode(Data("[\(entries.joined(separator: ","))]".utf8))
+    }
 
     func testDecodesArrayAndAddsMichaelWhenMissing() throws {
-        let voices = try VoiceCatalog.decode(json("""
-        [{"id":"alba","name":"Alba","file":"alba.kv","sha256":"ab","bytes":10,"license":"CC0","source":"x"}]
-        """))
+        let voices = try decode([entry("alba", extra: #","license":"CC0","source":"x""#)])
         XCTAssertEqual(voices.map(\.id), ["michael", "alba"])
         XCTAssertEqual(voices[1].name, "Alba")
         XCTAssertEqual(voices[1].bytes, 10)
     }
 
-    func testDecodesWrappedObjectAndKeepsBundledMichaelFirst() throws {
-        let voices = try VoiceCatalog.decode(json("""
-        {"voices":[{"id":"michael","name":"Michael","file":"michael.kv","sha256":"cd","bytes":5,"bundled":true},
-                   {"id":"jean","name":"Jean","file":"jean.kv","sha256":"ef","bytes":7}]}
-        """))
+    func testKeepsBundledMichaelFirstAndAllowsItWithoutSize() throws {
+        let voices = try decode([entry("michael", sha: "", bytes: 0, extra: #","bundled":true"#), entry("jean")])
         XCTAssertEqual(voices.map(\.id), ["michael", "jean"])
         XCTAssertEqual(voices[0].bundled, true)
     }
 
-    func testSkipsBadEntriesAndUnsafeFileNames() throws {
-        let voices = try VoiceCatalog.decode(json("""
-        [{"id":"ok","name":"Ok","file":"ok.kv","sha256":"aa","bytes":1},
-         {"id":"broken","name":"Broken"},
-         {"id":"evil","name":"Evil","file":"../evil.kv","sha256":"aa","bytes":1},
-         {"id":"ok","name":"Duplicate","file":"dup.kv","sha256":"aa","bytes":1}]
-        """))
-        XCTAssertEqual(voices.map(\.id), ["michael", "ok"])
-        XCTAssertEqual(voices[1].name, "Ok")
-    }
-
-    func testShippedCatalogueDecodes() throws {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Resources/voices.json")
-        let voices = try VoiceCatalog.decode(Data(contentsOf: url))
-        XCTAssertEqual(voices.first?.id, "michael")
-        XCTAssertTrue(voices.allSatisfy { $0.bytes > 0 && $0.sha256.count == 64 })
+    func testRejectsObjectForm() {
+        XCTAssertThrowsError(try VoiceCatalog.decode(Data(#"{"voices":[]}"#.utf8)))
     }
 
     func testRejectsGarbage() {
-        XCTAssertThrowsError(try VoiceCatalog.decode(json("not json")))
+        XCTAssertThrowsError(try VoiceCatalog.decode(Data("not json".utf8)))
+    }
+
+    func testRejectsBadShaAndBytes() throws {
+        let voices = try decode([
+            entry("short", sha: "ab"),
+            entry("nothex", sha: String(repeating: "g", count: 64)),
+            entry("long", sha: sha + "0"),
+            entry("empty", bytes: 0),
+            entry("negative", bytes: -5),
+            entry("fine", sha: sha.uppercased()),
+        ])
+        XCTAssertEqual(voices.map(\.id), ["michael", "fine"])
+    }
+
+    func testRejectsFileNamesOutsideThePattern() throws {
+        for name in ["../evil.kv", "a/b.kv", ".hidden.kv", "voice.bin", "voice.kv.sh", "spa ce.kv", "", #"back\\slash.kv"#] {
+            XCTAssertFalse(VoiceInfo(id: "x", name: "X", file: name, sha256: sha, bytes: 1).hasSafeFileName, name)
+        }
+        XCTAssertTrue(VoiceInfo(id: "x", name: "X", file: "bill_boerst-2.kv", sha256: sha, bytes: 1).hasSafeFileName)
+    }
+
+    func testSkipsUnreadableUnsafeAndDuplicateEntries() throws {
+        let voices = try decode([
+            entry("ok"),
+            #"{"id":"broken","name":"Broken"}"#,
+            entry("evil", file: "../evil.kv"),
+            entry("ok", file: "dup.kv"),
+        ])
+        XCTAssertEqual(voices.map(\.id), ["michael", "ok"])
+        XCTAssertEqual(voices[1].file, "ok.kv")
+    }
+
+    func testShippedCatalogueDecodesWithoutSkippingAnything() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Resources/voices.json")
+        let data = try Data(contentsOf: url)
+        let listed = try JSONDecoder().decode([VoiceInfo].self, from: data)
+        let voices = try VoiceCatalog.decode(data)
+        XCTAssertEqual(voices.count, listed.count)
+        XCTAssertEqual(voices.first?.id, "michael")
     }
 }
 
@@ -70,7 +98,7 @@ final class VoiceDownloadTests: XCTestCase {
         let data = Data((0..<4096).map { UInt8($0 % 251) })
         try publish(data, as: "alba.kv")
         let voice = VoiceInfo(id: "alba", name: "Alba", file: "alba.kv", sha256: sha(data).uppercased(), bytes: data.count)
-        let url = try await VoiceDownloader.download(voice, from: server, to: target) { _ in }
+        let url = try await VoiceDownloader.download(voice, from: server, to: target)
         XCTAssertEqual(url, target.appendingPathComponent("alba.kv"))
         XCTAssertEqual(try Data(contentsOf: url), data)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: target.path)
@@ -82,7 +110,7 @@ final class VoiceDownloadTests: XCTestCase {
         try publish(data, as: "bad.kv")
         let voice = VoiceInfo(id: "bad", name: "Bad", file: "bad.kv", sha256: sha(Data("other".utf8)), bytes: data.count)
         do {
-            _ = try await VoiceDownloader.download(voice, from: server, to: target) { _ in }
+            _ = try await VoiceDownloader.download(voice, from: server, to: target)
             XCTFail("expected a checksum error")
         } catch {
             XCTAssertEqual(error as? VoiceError, .checksumMismatch)
@@ -95,7 +123,7 @@ final class VoiceDownloadTests: XCTestCase {
         try publish(data, as: "short.kv")
         let voice = VoiceInfo(id: "short", name: "Short", file: "short.kv", sha256: sha(data), bytes: 200)
         do {
-            _ = try await VoiceDownloader.download(voice, from: server, to: target) { _ in }
+            _ = try await VoiceDownloader.download(voice, from: server, to: target)
             XCTFail("expected a size error")
         } catch {
             XCTAssertEqual(error as? VoiceError, .sizeMismatch(expected: 200, actual: 100))
@@ -103,10 +131,37 @@ final class VoiceDownloadTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: target.path), [])
     }
 
-    func testMissingFileFails() async {
-        let voice = VoiceInfo(id: "gone", name: "Gone", file: "gone.kv", sha256: "00", bytes: 1)
+    func testRejectsTraversalAndBadNamesBeforeWritingAnything() async throws {
+        let data = Data(repeating: 5, count: 64)
+        try publish(data, as: "evil.kv")
+        for name in ["../evil.kv", "sub/evil.kv", ".evil.kv", "evil.bin", "/etc/evil.kv", ""] {
+            let voice = VoiceInfo(id: "evil", name: "Evil", file: name, sha256: sha(data), bytes: data.count)
+            do {
+                _ = try await VoiceDownloader.download(voice, from: server, to: target)
+                XCTFail("expected a rejection for \(name)")
+            } catch {
+                XCTAssertEqual(error as? VoiceError, .invalidFileName(name), name)
+            }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "the voices folder must not even be created")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("evil.kv").path))
+    }
+
+    func testRejectsPlainHTTPBaseURL() async throws {
+        let voice = VoiceInfo(id: "a", name: "A", file: "a.kv", sha256: String(repeating: "0", count: 64), bytes: 1)
         do {
-            _ = try await VoiceDownloader.download(voice, from: server, to: target) { _ in }
+            _ = try await VoiceDownloader.download(voice, from: URL(string: "http://example.com/")!, to: target)
+            XCTFail("expected a rejection")
+        } catch {
+            XCTAssertEqual(error as? VoiceError, .unsupportedURL("http"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testMissingFileFails() async {
+        let voice = VoiceInfo(id: "gone", name: "Gone", file: "gone.kv", sha256: String(repeating: "0", count: 64), bytes: 1)
+        do {
+            _ = try await VoiceDownloader.download(voice, from: server, to: target)
             XCTFail("expected an error")
         } catch {}
     }
@@ -135,6 +190,18 @@ final class VoiceDownloadTests: XCTestCase {
         store.delete("eve")
         XCTAssertNil(store.fileURL(for: "eve"))
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.appendingPathComponent("eve.kv").path))
+    }
+
+    @MainActor func testStoreIgnoresDownloadedFileWithWrongSize() throws {
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 10).write(to: target.appendingPathComponent("half.kv"))
+        let sha = String(repeating: "a", count: 64)
+        let half = VoiceInfo(id: "half", name: "Half", file: "half.kv", sha256: sha, bytes: 20)
+        let whole = VoiceInfo(id: "whole", name: "Whole", file: "half.kv", sha256: sha, bytes: 10)
+        let store = VoiceStore(voices: [VoiceCatalog.fallback, half, whole], bundledDirectory: nil,
+                               downloadDirectory: target, baseURL: { self.server })
+        XCTAssertNil(store.fileURL(for: "half"))
+        XCTAssertNotNil(store.fileURL(for: "whole"))
     }
 
     @MainActor func testStoreReportsFailureForBadChecksum() async throws {

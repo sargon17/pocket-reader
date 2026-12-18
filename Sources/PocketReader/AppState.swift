@@ -25,6 +25,7 @@ final class AppState: ObservableObject {
         engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         voices.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         voices.onError = { [weak self] message in self?.lastMessage = message }
+        speaker.onError = { [weak self] message in self?.lastMessage = message }
         speaker.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
     }
 
@@ -97,6 +98,7 @@ final class AppState: ObservableObject {
 
     /// Deletes a downloaded voice; the selection falls back to the bundled one.
     func deleteVoice(_ id: String) {
+        if speaker.isActive, speaker.voice == id { speaker.stop() }
         voices.delete(id)
         if voice == id { voice = Settings.defaultVoice }
     }
@@ -112,8 +114,8 @@ final class AppState: ObservableObject {
         Log.info("app: launch at login = \(launchAtLogin)")
     }
 
+    /// At exit the speaker stops; the engine is not torn down, the process end frees it.
     func shutdown() {
         speaker.stop()
-        engine.shutdown()
     }
 }

@@ -3,12 +3,20 @@ import os
 
 /// Writes to the unified log and to ~/Library/Logs/PocketReader/app.log,
 /// so a reading can be checked after the fact with `tail`.
+/// POCKET_READER_LOG_DIR moves the file; under XCTest it goes to a temporary folder, never the real log.
 enum Log {
     private static let logger = Logger(subsystem: "dev.pocketreader", category: "app")
     private static let queue = DispatchQueue(label: "dev.pocketreader.log")
     static let directory: URL = {
-        let dir = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/PocketReader", isDirectory: true)
+        let dir: URL
+        if let override = ProcessInfo.processInfo.environment["POCKET_READER_LOG_DIR"], !override.isEmpty {
+            dir = URL(fileURLWithPath: override, isDirectory: true)
+        } else if NSClassFromString("XCTestCase") != nil {
+            dir = FileManager.default.temporaryDirectory.appendingPathComponent("PocketReaderTests-log", isDirectory: true)
+        } else {
+            dir = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Logs/PocketReader", isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
