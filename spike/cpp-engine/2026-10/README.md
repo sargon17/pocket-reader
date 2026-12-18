@@ -1,11 +1,15 @@
-# Export english_2026-10 for PocketTTS.cpp
+# english_2026-10 in PocketTTS.cpp
+
+Two parts: the exporter (`export_onnx.py`) and the runtime changes (`pocket_tts.cpp.patch`).
+
+## Export
 
 `export_onnx.py` is the exporter of [PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp) (e801e7d, MIT),
 ported to [pocket-tts](https://github.com/kyutai-labs/pocket-tts) 4.0.1 (a922b91) and its default model
 `english` (the same weights as `english_2026-10`). It also converts the michael voice to the runtime's `.kv` format.
 It uses only the ungated repo `kyutai/pocket-tts-without-voice-cloning`, and it never sends a token.
 
-## Run
+### Run
 
 ```bash
 W=/tmp/ptt-export   # any scratch folder
@@ -23,7 +27,7 @@ HF_HOME=$W/hf $W/venv/bin/python -W ignore spike/cpp-engine/2026-10/export_onnx.
 The export takes about 30 s. The validation takes several minutes; `--no-validate` skips it, and `--validate-only`
 runs it on existing files. The script exits with 1 if a check fails.
 
-## Output
+### Output
 
 | File | Content |
 |---|---|
@@ -35,7 +39,7 @@ runs it on existing files. The script exits with 1 if a check fails.
 There is no Mimi encoder (its weights are gated) and no INT8 `flow_lm_main` (it drops words; `--int8-main`
 builds it for a comparison).
 
-## What changed against the port's exporter
+### What changed against the port's exporter
 
 - pocket-tts 4.x API, and the GELU of the transformer is now the tanh approximation (the port exports the exact GELU).
 - BOS before voice is already in Kyutai's `michael.safetensors`, which is a KV cache and not audio. The
@@ -43,3 +47,62 @@ builds it for a comparison).
 - The Mimi decoder cache has 512 positions (was 250). With 250, calls lost part of the attention context.
   The runtime must decode at most 16 frames per call.
 - Validation also runs whole `generate_audio()` calls of unmodified pocket-tts against the ONNX files.
+
+## Runtime
+
+`pocket_tts.cpp.patch` changes only `pocket_tts.cpp` of PocketTTS.cpp e801e7d. [INTERFACE.md](INTERFACE.md) is its spec.
+
+### Build
+
+It needs CMake, Ninja or Make, a C++17 compiler and, on Linux, `patchelf`. CMake downloads ONNX Runtime,
+SentencePiece and dr_libs.
+
+```bash
+REPO=$PWD   # this repository
+git clone https://github.com/VolgaGerm/PocketTTS.cpp /tmp/PocketTTS.cpp
+cd /tmp/PocketTTS.cpp
+git checkout e801e7d
+git apply $REPO/spike/cpp-engine/2026-10/pocket_tts.cpp.patch
+cmake -S . -B .build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIB=ON
+cmake --build .build -j 8   # -> pocket-tts, libpocket_tts.so, libonnxruntime.so
+```
+
+On Linux, `patchelf` must be on PATH at configure time. Without it, nothing can link `libpocket_tts.so`
+(this is the stock CMake). The patch was built and run on Linux x86-64 only. On macOS,
+`../PocketTTS.cpp-macos-dylib.patch` is a separate CMake change; it was not tried with this patch.
+
+### Run
+
+`$W` is the export folder from above.
+
+```bash
+./pocket-tts --models-dir $W/models --voices-dir $W/voices --tokenizer $W/models/tokenizer.model \
+  "Text to speak." michael out.wav
+```
+
+`--server --port 8080` serves `/health`, `/tts` and `/v1/audio/speech`. The C API is unchanged, plus
+`ptt_set_cache_dir(handle, dir)`. `ptt_create` takes the temperature from the caller: pass 0.3.
+
+`--precision` (also the `precision` argument of `ptt_create`):
+
+| Value | flow_lm_main | flow head | Mimi decoder |
+|---|---|---|---|
+| `mixed` (default), `int8` | FP32 | INT8 | INT8 |
+| `int8-flow` | FP32 | INT8 | FP32 |
+| `fp32` | FP32 | FP32 | FP32 |
+
+Another value is an error. A voice is `<voices-dir>/<name>.kv`, or a path to a `.kv` file. `model.cfg` is not
+read: its values are the built-in defaults. So this build is for the 2026-10 models, not for older exports.
+
+### What changed
+
+- No encoder and no sample audio are needed. `mimi_encoder.onnx` loads only to encode a WAV voice.
+- Defaults of pocket-tts 4.0.1: temperature 0.3, no EOS on the first 6 frames, a frame limit from the token count,
+  5 ms fade-in per chunk, no cross-fade.
+- At most 16 frames per decoder call, also after EOS.
+- Text preparation and 50-token chunks as in `models/text_chunking.py`. Chunk text, token ids and frames after
+  EOS matched pocket-tts 4.0.1 on 435 test inputs (877 chunks).
+- One difference: the flow_lm_main cache holds 1000 positions and does not grow. A sentence, or a part of it
+  between `, ; :`, that is over 150 tokens is also cut between words.
+- `/tts` sends the 200 header with the first audio, so an unknown voice gives HTTP 400.
+- `--cache-dir` sets where voice caches are written.

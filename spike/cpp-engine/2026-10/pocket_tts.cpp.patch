@@ -1,0 +1,816 @@
+diff --git c/pocket_tts.cpp w/pocket_tts.cpp
+index 6b6b48a..cc7470a 100644
+--- c/pocket_tts.cpp
++++ w/pocket_tts.cpp
+@@ -162,8 +162,9 @@ struct TensorI64 {
+ struct Config {
+     std::string models_dir = "models", tokenizer_path = "models/tokenizer.model";
+     std::string voices_dir = "voices";
+-    std::string precision = "int8";
+-    float temperature = 0.7f;
++    std::string cache_dir;  // voice caches; empty = <voices_dir>/.cache
++    std::string precision = "mixed";  // mixed (= int8), int8-flow, fp32
++    float temperature = 0.3f;
+     float eos_threshold = -4.0f;
+     float noise_clamp = 0.0f;
+     int lsd_steps = 1, num_threads = 0, first_chunk_frames = 1, max_chunk_frames = 15;
+@@ -180,6 +181,13 @@ struct AudioData {
+ 
+ using StreamCallback = std::function<bool(const float*, size_t)>;
+ 
++// A voice is either a precomputed state file (.kv) or an encoded audio sample.
++struct Voice {
++    Tensor embedding;        // audio voices only
++    std::string state_file;  // the precomputed state, or the KV cache of the sample
++    std::string audio_file;  // source sample; empty for a precomputed state
++};
++
+ // ════════════════════════════════════════════════════════════════════════════
+ // Utilities
+ // ════════════════════════════════════════════════════════════════════════════
+@@ -248,55 +256,7 @@ static std::vector<float> resample(const std::vector<float>& in, int src, int ds
+     return out;
+ }
+ 
+-// ── Sentence Splitting ──────────────────────────────────────────────────────
+-// Splits on sentence-ending punctuation (. ! ?) followed by whitespace or EOF.
+-// Preserves punctuation with the sentence. Handles common abbreviations.
+-
+-static std::vector<std::string> split_sentences(const std::string& text) {
+-    std::vector<std::string> sentences;
+-    std::string current;
+-    
+-    auto is_abbreviation = [](const std::string& s, size_t dot_pos) -> bool {
+-        if (dot_pos < 2) return false;
+-        size_t start = dot_pos;
+-        while (start > 0 && std::isalpha((unsigned char)s[start - 1])) start--;
+-        std::string word = s.substr(start, dot_pos - start);
+-        for (auto& c : word) c = std::tolower((unsigned char)c);
+-        return word == "mr" || word == "mrs" || word == "ms" || word == "dr" || 
+-               word == "st" || word == "jr" || word == "sr" || word == "vs" ||
+-               word == "etc" || word == "inc" || word == "ltd" || word == "prof" ||
+-               word == "gen" || word == "gov" || word == "sgt" || word == "cpl" ||
+-               word == "pvt" || word == "capt" || word == "lt" || word == "col";
+-    };
+-    
+-    for (size_t i = 0; i < text.size(); ++i) {
+-        current += text[i];
+-        
+-        if ((text[i] == '.' || text[i] == '!' || text[i] == '?')) {
+-            if (text[i] == '.' && i + 1 < text.size() && text[i + 1] == '.') continue;
+-            if (text[i] == '.' && i > 0 && text[i - 1] == '.') continue;
+-            if (text[i] == '.' && is_abbreviation(text, i)) continue;
+-            if (i + 1 >= text.size() || text[i + 1] == ' ' || text[i + 1] == '"' || text[i + 1] == '\'') {
+-                size_t start = current.find_first_not_of(" \t\n\r");
+-                if (start != std::string::npos) {
+-                    sentences.push_back(current.substr(start));
+-                }
+-                current.clear();
+-            }
+-        }
+-    }
+-    
+-    if (!current.empty()) {
+-        size_t start = current.find_first_not_of(" \t\n\r");
+-        if (start != std::string::npos) {
+-            sentences.push_back(current.substr(start));
+-        }
+-    }
+-    
+-    return sentences;
+-}
+-
+-// ── Text preparation (matches Python's prepare_text_prompt) ────────────────
++// ── Text preparation (pocket-tts 4.0.1, models/text_chunking.py) ────────────
+ 
+ static int count_words(const std::string& text) {
+     int count = 0;
+@@ -308,61 +268,80 @@ static int count_words(const std::string& text) {
+     return count;
+ }
+ 
+-// Prepare text for synthesis and compute frames_after_eos.
+-// Returns {prepared_text, eos_extra_frames}.
++// Length of the string in `set` that `s` has at `pos`, else 0.
++static size_t match_at(const std::string& s, size_t pos, const std::vector<std::string>& set) {
++    for (const auto& c : set) if (s.compare(pos, c.size(), c) == 0) return c.size();
++    return 0;
++}
++
++// Remove any of the strings in `set` from the end of `s`, repeatedly.
++static std::string rstrip_any(std::string s, const std::vector<std::string>& set) {
++    for (bool again = true; again;) {
++        again = false;
++        for (const auto& c : set)
++            if (s.size() >= c.size() && s.compare(s.size() - c.size(), c.size(), c) == 0) { s.erase(s.size() - c.size()); again = true; }
++    }
++    return s;
++}
++
++// Returns {prepared_text, frames_after_eos}; the text is empty if there is nothing to say.
+ static std::pair<std::string, int> prepare_text(const std::string& raw, int cfg_eos_extra) {
+-    std::string text = raw;
+-    
+-    // Strip characters the model can't speak
+-    std::string cleaned;
+-    cleaned.reserve(text.size());
+-    for (char c : text) {
+-        if (c == '"' || c == '`') continue;
+-        cleaned += c;
++    static const std::vector<std::string> UNICODE_SPACES = {
++        "\u0085", "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004", "\u2005", "\u2006",
++        "\u2007", "\u2008", "\u2009", "\u200a", "\u2028", "\u2029", "\u202f", "\u205f", "\u3000"};
++    static const std::vector<std::string> CURLY_APOSTROPHES = {"\u2018", "\u2019"};
++    static const std::vector<std::string> TERMINAL = {".", "!", "?", "\u2026"};
++    static const std::vector<std::string> WEAK = {",", ";", ":", "-", "\u2013", "\u2014"};
++    static const std::vector<std::string> CLOSERS = {"\"", "'", "\u201d", "\u2019", ")", "]", "\u00bb", " "};
++
++    // Curly single quotes become ', runs of whitespace become one space.
++    std::string words;
++    for (size_t i = 0; i < raw.size();) {
++        size_t n = match_at(raw, i, UNICODE_SPACES);
++        if (n || std::isspace((unsigned char)raw[i])) {
++            if (!words.empty() && words.back() != ' ') words += ' ';
++            i += n ? n : 1;
++        } else if ((n = match_at(raw, i, CURLY_APOSTROPHES))) {
++            words += '\'';
++            i += n;
++        } else {
++            words += raw[i++];
++        }
++    }
++    if (!words.empty() && words.back() == ' ') words.pop_back();
++
++    // Drop , ; : right after a sentence mark: 'Hi?, she said' -> 'Hi? she said'.
++    std::string text;
++    for (size_t i = 0; i < words.size();) {
++        size_t n = match_at(words, i, TERMINAL);
++        if (!n) { text += words[i++]; continue; }
++        text.append(words, i, n);
++        i += n;
++        size_t j = i < words.size() && words[i] == ' ' ? i + 1 : i;
++        if (j < words.size() && (words[j] == ',' || words[j] == ';' || words[j] == ':')) i = j + 1;
++    }
++
++    int eos_extra = cfg_eos_extra >= 0 ? cfg_eos_extra : (count_words(text) <= 4 ? 5 : 3);
++    if (text.empty()) return {"", eos_extra};
++
++    // Capitalize the first letter (ASCII and Latin-1).
++    unsigned char c0 = text[0], c1 = text.size() > 1 ? text[1] : 0;
++    if (std::islower(c0)) text[0] = std::toupper(c0);
++    else if (c0 == 0xC3 && c1 >= 0xA0 && c1 <= 0xBE && c1 != 0xB7) text[1] = char(c1 - 0x20);
++
++    // Terminal punctuation, looking through closing quotes and brackets.
++    std::string core = rstrip_any(text, CLOSERS);
++    if (!core.empty() && rstrip_any(core, TERMINAL) == core) {
++        if (rstrip_any(core, WEAK) == core) {
++            text += '.';
++        } else {
++            std::string closers = text.substr(core.size());
++            closers.erase(0, closers.find_first_not_of(' '));
++            auto weak = WEAK;
++            weak.push_back(" ");
++            text = rstrip_any(core, weak) + "." + closers;
++        }
+     }
+-    // Strip curly double quotes (UTF-8: " ")
+-    auto stripUtf8 = [](std::string& s, const char* seq) {
+-        size_t len = strlen(seq);
+-        size_t pos;
+-        while ((pos = s.find(seq)) != std::string::npos) s.erase(pos, len);
+-    };
+-    stripUtf8(cleaned, "\xe2\x80\x9c");  // "
+-    stripUtf8(cleaned, "\xe2\x80\x9d");  // "
+-    text = cleaned;
+-    
+-    // Strip apostrophes/quotes from edges only (preserve contractions like don't, it's)
+-    while (!text.empty() && (text.front() == '\'' || text.front() == '`')) text.erase(0, 1);
+-    while (!text.empty() && (text.back() == '\'' || text.back() == '`')) text.pop_back();
+-    // Curly apostrophes at edges (UTF-8: ' ')
+-    while (text.size() >= 3 && text.substr(0, 3) == "\xe2\x80\x98") text.erase(0, 3);
+-    while (text.size() >= 3 && text.substr(0, 3) == "\xe2\x80\x99") text.erase(0, 3);
+-    while (text.size() >= 3 && text.substr(text.size() - 3) == "\xe2\x80\x98") text.erase(text.size() - 3);
+-    while (text.size() >= 3 && text.substr(text.size() - 3) == "\xe2\x80\x99") text.erase(text.size() - 3);
+-    
+-    // Strip leading/trailing whitespace
+-    size_t start = text.find_first_not_of(" \t\n\r");
+-    size_t end = text.find_last_not_of(" \t\n\r");
+-    if (start == std::string::npos) return {"", cfg_eos_extra >= 0 ? cfg_eos_extra : 3};
+-    text = text.substr(start, end - start + 1);
+-    
+-    // Normalize whitespace
+-    for (auto& c : text) { if (c == '\n' || c == '\r') c = ' '; }
+-    
+-    int nwords = count_words(text);
+-    int eos_extra = cfg_eos_extra >= 0 ? cfg_eos_extra : ((nwords <= 4) ? 5 : 3);
+-    
+-    // Capitalize first letter
+-    if (!text.empty() && std::islower((unsigned char)text[0]))
+-        text[0] = std::toupper((unsigned char)text[0]);
+-    
+-    // Ensure ends with punctuation
+-    if (!text.empty() && std::isalnum((unsigned char)text.back()))
+-        text += '.';
+-    
+-    // Pad short text — model doesn't perform well with very few tokens
+-    if (nwords < 5)
+-        text = "        " + text;  // 8 spaces, matching Python
+-    
+     return {text, eos_extra};
+ }
+ 
+@@ -460,6 +439,11 @@ static time_t get_mtime(const std::string& path) {
+     return st.st_mtime;
+ }
+ 
++static bool is_file(const std::string& path) {
++    struct stat st;
++    return stat(path.c_str(), &st) == 0 && (st.st_mode & S_IFMT) == S_IFREG;
++}
++
+ static bool mkdir_p(const std::string& path) {
+     size_t pos = 0;
+     while (pos < path.size()) {
+@@ -473,15 +457,15 @@ static bool mkdir_p(const std::string& path) {
+     return ptt_mkdir(path.c_str()) == 0 || errno == EEXIST;
+ }
+ 
+-// Derive cache file path: voices/.cache/{stem}.{ext}
++// Derive cache file path: {cache_dir}/{stem}.{ext}
+ // ext = "emb" for voice embeddings, "kv" for KV state snapshots
+-static std::string get_cache_path(const std::string& voices_dir, const std::string& voice_path, const char* ext = "emb") {
++static std::string get_cache_path(const std::string& cache_dir, const std::string& voice_path, const char* ext = "emb") {
+     std::string filename = voice_path;
+     size_t slash = voice_path.find_last_of("/\\");
+     if (slash != std::string::npos) filename = voice_path.substr(slash + 1);
+     size_t dot = filename.rfind('.');
+     if (dot != std::string::npos) filename = filename.substr(0, dot);
+-    return voices_dir + "/.cache/" + filename + "." + ext;
++    return cache_dir + "/" + filename + "." + ext;
+ }
+ 
+ static bool is_cache_valid(const std::string& voice_path, const std::string& cache_path) {
+@@ -1101,10 +1085,13 @@ struct StateBufferIO {
+     
+     void restore_from_disk(const DiskSnapshot& ds) {
+         const uint8_t* p = ds.blob.data();
+-        auto read = [&](void* dst, size_t bytes) { memcpy(dst, p, bytes); p += bytes; };
++        const uint8_t* end = p + ds.blob.size();
++        auto check = [](bool ok) { if (!ok) throw std::runtime_error("Voice state does not match the model"); };
++        auto read = [&](void* dst, size_t bytes) { check(bytes <= size_t(end - p)); memcpy(dst, p, bytes); p += bytes; };
+         
+         int32_t cb, ns;
+         read(&cb, 4); read(&ns, 4);
++        check((cb == 0 || cb == 1) && ns == int32_t(names.size()));
+         current_buf = cb;
+         int b = in_buf();
+         
+@@ -1112,10 +1099,12 @@ struct StateBufferIO {
+             int32_t ndims, type;
+             int64_t data_bytes;
+             read(&ndims, 4);
++            check(ndims == int32_t(init_shapes[i].size()));
+             std::vector<int64_t> loaded_shape(ndims);
+             read(loaded_shape.data(), ndims * 8);
+             read(&type, 4);
+             read(&data_bytes, 8);
++            check(type == int32_t(types[i]) && data_bytes >= 0 && data_bytes <= end - p);
+             
+             if (type == ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64) {
+                 size_t count = data_bytes / 8;
+@@ -1385,8 +1374,92 @@ public:
+         proc_.Encode(text, &ids);
+         return ids;
+     }
++    std::string decode(const std::vector<int>& ids) const {
++        std::string text;
++        proc_.Decode(ids, &text);
++        return text;
++    }
++    bool starts_word(int id) const { return proc_.IdToPiece(id).rfind("\u2581", 0) == 0; }
+ };
+ 
++// Port of pocket-tts 4.0.1 split_into_best_sentences: cut the prepared text after sentence-ending
++// tokens, cut sentences over MAX_CHUNK_TOKENS at , ; :, then merge neighbours up to that size.
++static std::vector<std::string> split_chunks(const Tokenizer& tok, const std::string& text) {
++    static constexpr int MAX_CHUNK_TOKENS = 50;
++    // Python keeps a sentence without punctuation whole and grows its KV cache. Ours has 1000
++    // positions (voice + text + frames), so sentences over this size are also cut between words.
++    static constexpr int MAX_SENTENCE_TOKENS = 150;
++    using Segment = std::pair<int, std::string>;  // token count, text
++
++    auto trim = [](const std::string& s) {
++        size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' ');
++        return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
++    };
++    auto marks = [&](const char* s) {
++        auto ids = tok.encode(s);
++        ids.erase(ids.begin());
++        return ids;
++    };
++    auto cut = [&](const std::vector<int>& ids, const std::vector<int>& at, bool keep_decimals) {
++        std::vector<Segment> out;
++        size_t start = 0;
++        auto add = [&](size_t end) {
++            out.push_back({int(end - start), tok.decode({ids.begin() + start, ids.begin() + end})});
++            start = end;
++        };
++        bool after_mark = false;
++        for (size_t i = 0; i < ids.size(); ++i) {
++            bool mark = std::find(at.begin(), at.end(), ids[i]) != at.end();
++            if (after_mark && !mark) {
++                bool decimal = false;
++                if (keep_decimals) {
++                    auto a = tok.decode({ids.begin(), ids.begin() + i});
++                    auto b = tok.decode({ids.begin() + i, ids.end()});
++                    decimal = a.size() >= 2 && a.back() == '.' && std::isdigit((unsigned char)a[a.size() - 2]) &&
++                              !b.empty() && std::isdigit((unsigned char)b[0]);
++                }
++                if (!decimal) add(i);
++            }
++            after_mark = mark;
++        }
++        add(ids.size());
++        return out;
++    };
++
++    std::vector<Segment> segments;
++    auto keep = [&](const Segment& seg) {
++        if (seg.first <= MAX_SENTENCE_TOKENS) { segments.push_back(seg); return; }
++        auto ids = tok.encode(trim(seg.second));
++        for (size_t start = 0, end; start < ids.size(); start = end) {
++            end = std::min(ids.size(), start + MAX_CHUNK_TOKENS);
++            size_t word = end;
++            while (word < ids.size() && word > start && !tok.starts_word(ids[word])) --word;
++            if (word > start) end = word;
++            segments.push_back({int(end - start), tok.decode({ids.begin() + start, ids.begin() + end})});
++        }
++    };
++    const auto sentence_marks = marks(".!...?"), comma_marks = marks(",;:");
++    for (const auto& sentence : cut(tok.encode(text), sentence_marks, true)) {
++        if (sentence.first <= MAX_CHUNK_TOKENS) { segments.push_back(sentence); continue; }
++        auto parts = cut(tok.encode(trim(sentence.second)), comma_marks, false);
++        if (parts.size() > 1) for (const auto& part : parts) keep(part);
++        else keep(sentence);
++    }
++
++    std::vector<std::string> chunks;
++    Segment chunk{0, ""};
++    for (const auto& seg : segments) {
++        if (!chunk.second.empty() && chunk.first + seg.first > MAX_CHUNK_TOKENS) {
++            chunks.push_back(trim(chunk.second));
++            chunk = {0, ""};
++        }
++        chunk.second += (chunk.second.empty() ? "" : " ") + seg.second;
++        chunk.first += seg.first;
++    }
++    if (!trim(chunk.second).empty()) chunks.push_back(trim(chunk.second));
++    return chunks;
++}
++
+ // ════════════════════════════════════════════════════════════════════════════
+ // TTS Engine
+ // ════════════════════════════════════════════════════════════════════════════
+@@ -1394,10 +1467,16 @@ public:
+ class PocketTTS {
+ public:
+     static constexpr int SR = 24000;
++    static constexpr int MAX_DECODE_FRAMES = 16;    // the decoder's 512-position cache is exact up to here
++    static constexpr int MIN_FRAMES_BEFORE_EOS = 6;
++    static constexpr int FADE_IN_SAMPLES = SR / 200;  // 5 ms: a fresh decoder state clicks
+     
+     explicit PocketTTS(const Config& cfg = {}) : cfg_(cfg) {
+         rng::seed(uint64_t(std::chrono::high_resolution_clock::now().time_since_epoch().count()));
+         tok_ = std::make_unique<Tokenizer>(cfg_.tokenizer_path);
++        if (cfg_.cache_dir.empty()) cfg_.cache_dir = cfg_.voices_dir + "/.cache";
++        cfg_.first_chunk_frames = std::clamp(cfg_.first_chunk_frames, 1, MAX_DECODE_FRAMES);
++        cfg_.max_chunk_frames = std::clamp(cfg_.max_chunk_frames, 1, MAX_DECODE_FRAMES);
+         
+         // Thread budget: --threads sets the total. During pipelined streaming,
+         // the AR generator and Mimi decoder run simultaneously, so we split the
+@@ -1436,7 +1515,7 @@ public:
+         
+         auto opts_full = make_opts(threads_full);
+         auto opts_ar = make_opts(threads_ar);
+-        auto opts_enc = make_opts_no_arena(threads_full);
++        enc_opts_ = make_opts_no_arena(threads_full);  // used on first encode
+         auto opts_dec = make_opts_no_arena(threads_dec);
+         
+         if (cfg_.verbose) {
+@@ -1454,13 +1533,17 @@ public:
+         }
+         
+         auto& env = get_ort_env();
+-        std::string sfx = cfg_.precision == "int8" ? "_int8" : "";
++        // flow_lm_main is always FP32: INT8 drops words. Precision picks the flow head and decoder.
++        const bool mixed = cfg_.precision == "mixed" || cfg_.precision == "int8";
++        if (!mixed && cfg_.precision != "int8-flow" && cfg_.precision != "fp32")
++            throw std::runtime_error("Unknown precision: " + cfg_.precision + " (use mixed, int8-flow or fp32)");
++        const std::string flow_sfx = cfg_.precision == "fp32" ? "" : "_int8";
++        const std::string dec_sfx = mixed ? "_int8" : "";
+         
+-        enc_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/mimi_encoder.onnx", opts_enc, "mimi_encoder");
+         txt_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/text_conditioner.onnx", opts_full, "text_conditioner");
+-        main_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/flow_lm_main" + sfx + ".onnx", opts_ar, "flow_lm_main" + sfx);
+-        flow_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/flow_lm_flow" + sfx + ".onnx", opts_ar, "flow_lm_flow" + sfx);
+-        dec_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/mimi_decoder" + sfx + ".onnx", opts_dec, "mimi_decoder" + sfx);
++        main_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/flow_lm_main.onnx", opts_ar, "flow_lm_main");
++        flow_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/flow_lm_flow" + flow_sfx + ".onnx", opts_ar, "flow_lm_flow" + flow_sfx);
++        dec_ = std::make_unique<OrtSession>(env, cfg_.models_dir + "/mimi_decoder" + dec_sfx + ".onnx", opts_dec, "mimi_decoder" + dec_sfx);
+         
+         main_runner_ = std::make_unique<StatefulRunner>(*main_);
+         dec_runner_ = std::make_unique<StatefulRunner>(*dec_);
+@@ -1553,7 +1636,7 @@ public:
+         auto timer = g_prof.time("encode_voice");
+         
+         if (cfg_.voice_cache) {
+-            std::string cache_path = cache::get_cache_path(cfg_.voices_dir, path);
++            std::string cache_path = cache::get_cache_path(cfg_.cache_dir, path);
+             
+             if (cache::is_cache_valid(path, cache_path)) {
+                 auto cache_timer = g_prof.time("encode_voice.cache_load");
+@@ -1570,6 +1653,9 @@ public:
+         
+         auto a = load_audio(path);
+         
++        // Loaded on first use: precomputed voice states need no encoder.
++        if (!enc_) enc_ = std::make_unique<OrtSession>(get_ort_env(), cfg_.models_dir + "/mimi_encoder.onnx", enc_opts_, "mimi_encoder");
++        
+         // Truncate to 30 seconds max — matches Python, prevents OOM on long samples
+         static constexpr size_t MAX_VOICE_SAMPLES = 30 * SR;  // 720000 at 24kHz
+         if (a.samples.size() > MAX_VOICE_SAMPLES) {
+@@ -1596,7 +1682,7 @@ public:
+         if (r.shape.size() < 3) r.reshape({1, r.shape[0], r.shape[1]});
+         
+         if (cfg_.voice_cache) {
+-            std::string cache_path = cache::get_cache_path(cfg_.voices_dir, path);
++            std::string cache_path = cache::get_cache_path(cfg_.cache_dir, path);
+             if (cache::save_embedding(cache_path, r.shape, r.data)) {
+                 if (cfg_.verbose) {
+                     std::cerr << "  Saved embedding cache: " << cache_path << "\n";
+@@ -1609,20 +1695,27 @@ public:
+     
+     // ── Public API ──────────────────────────────────────────────────────────
+     
+-    AudioData generate(const std::string& text, const std::string& voice, int max_frames = 500) {
++    // max_frames caps one text chunk; the estimate from its token count is usually lower.
++    AudioData generate(const std::string& text, const std::string& voice, int max_frames = 1000) {
+         return generate(text, get_voice(voice), max_frames);
+     }
+     
+-    AudioData generate(const std::string& text, const Tensor& voice, int max_frames = 500);
+-    void stream(const std::string& text, const std::string& voice, StreamCallback cb, int max_frames = 500);
+-    void stream(const std::string& text, const Tensor& voice, StreamCallback cb, int max_frames = 500);
++    AudioData generate(const std::string& text, const Voice& voice, int max_frames = 1000);
++    void stream(const std::string& text, const std::string& voice, StreamCallback cb, int max_frames = 1000);
++    void stream(const std::string& text, const Voice& voice, StreamCallback cb, int max_frames = 1000);
+     const Config& config() const { return cfg_; }
+     
++    // Not thread-safe: call before the first stream.
++    void set_cache_dir(const std::string& dir) {
++        cfg_.cache_dir = dir;
++        vcache_.clear();
++    }
++    
+     double warmup() {
+         auto start = std::chrono::high_resolution_clock::now();
+         Tensor dummy_voice({1, 8, 1024});
+         std::fill(dummy_voice.data.begin(), dummy_voice.data.end(), 0.0f);
+-        stream("Hi.", dummy_voice, [](const float*, size_t) { return true; }, 1);
++        stream("Hi.", Voice{dummy_voice, "", ""}, [](const float*, size_t) { return true; }, 1);
+         auto end = std::chrono::high_resolution_clock::now();
+         return std::chrono::duration<double, std::milli>(end - start).count();
+     }
+@@ -1638,38 +1731,38 @@ private:
+     std::unique_ptr<StatefulRunner> dec_runner_;  // reused across stream() calls
+     std::vector<std::pair<float, float>> st_values_;
+     float dt_;
+-    std::unordered_map<std::string, Tensor> vcache_;
++    std::unordered_map<std::string, Voice> vcache_;
++    Ort::SessionOptions enc_opts_;
+     
+     // ── Voice Resolution ────────────────────────────────────────────────────
+     
+-    std::string resolve_voice_path(const std::string& p) const {
+-        if (!p.empty() && p[0] == '/') return p;
+-        return cfg_.voices_dir + "/" + p;
++    // `p` is a voice name ("michael") or a file, looked up in voices_dir first.
++    std::string find_voice_file(const std::string& p) const {
++        std::vector<std::string> candidates;
++        if (p[0] != '/') candidates = {cfg_.voices_dir + "/" + p, cfg_.voices_dir + "/" + p + ".kv"};
++        candidates.push_back(p);
++        candidates.push_back(p + ".kv");
++        for (const auto& c : candidates) if (cache::is_file(c)) return c;
++        throw std::runtime_error("Voice not found: " + p);
+     }
+     
+-    const Tensor& get_voice(const std::string& p) {
+-        voice_kv_path_ = p;
++    const Voice& get_voice(const std::string& p) {
+         auto it = vcache_.find(p);
+         if (it != vcache_.end()) return it->second;
+         
+-        std::string resolved = resolve_voice_path(p);
+-        return vcache_[p] = encode_voice(resolved);
++        std::string file = find_voice_file(p);
++        if (file.size() > 3 && file.compare(file.size() - 3, 3, ".kv") == 0)
++            return vcache_[p] = Voice{Tensor(), file, ""};
++        std::string kv = cfg_.voice_cache ? cache::get_cache_path(cfg_.cache_dir, file, "kv") : "";
++        return vcache_[p] = Voice{encode_voice(file), kv, file};
+     }
+     
+     // ── Tokenization ────────────────────────────────────────────────────────
+     
+     TensorI64 tokenize(const std::string& text) {
+         auto _ = g_prof.time("tokenize");
+-        std::string t = text;
+-        size_t s = t.find_first_not_of(" \t\n\r");
+-        size_t e = t.find_last_not_of(" \t\n\r");
+-        if (s == std::string::npos) throw std::runtime_error("Empty text");
+-        t = t.substr(s, e - s + 1);
+-        if (std::isalnum((unsigned char)t.back())) t += ".";
+-        if (!t.empty() && std::islower((unsigned char)t[0])) t[0] = std::toupper((unsigned char)t[0]);
+-        
+-        auto ids = tok_->encode(t);
+-        if (cfg_.verbose) std::cerr << "  Tokens: " << ids.size() << " from " << t.size() << " chars\n";
++        auto ids = tok_->encode(text);
++        if (cfg_.verbose) std::cerr << "  Tokens: " << ids.size() << " from " << text.size() << " chars\n";
+         TensorI64 r({1, int64_t(ids.size())});
+         for (size_t i = 0; i < ids.size(); ++i) r.data[i] = ids[i];
+         return r;
+@@ -1811,7 +1904,7 @@ private:
+                 eos_logit = outputs[1].GetTensorData<float>()[0];
+             }
+             
+-            if (!eos_ && eos_logit > tts.cfg_.eos_threshold) {
++            if (!eos_ && idx_ >= MIN_FRAMES_BEFORE_EOS && eos_logit > tts.cfg_.eos_threshold) {
+                 eos_ = true;
+                 eos_frame_ = idx_;
+             }
+@@ -1873,8 +1966,7 @@ private:
+     using VoiceKVSnapshot = LatentGen::Snapshot;
+     
+     std::unique_ptr<VoiceKVSnapshot> voice_kv_snap_;
+-    uint64_t voice_kv_hash_ = 0;
+-    std::string voice_kv_path_;
++    std::string voice_kv_key_;
+     
+     static uint64_t voice_hash(const Tensor& v) {
+         uint64_t h = 14695981039346656037ull;
+@@ -1888,39 +1980,38 @@ private:
+         return h;
+     }
+     
+-    LatentGen make_gen(const Tensor& v, const TensorI64& t, int max, int eos_extra) {
+-        uint64_t vh = voice_hash(v);
++    LatentGen make_gen(const Voice& v, const TensorI64& t, int max, int eos_extra) {
++        bool precomputed = v.embedding.numel() == 0;
++        std::string key = precomputed ? v.state_file : std::to_string(voice_hash(v.embedding));
+         
+         // Tier 1: in-memory cache hit
+-        if (voice_kv_snap_ && voice_kv_hash_ == vh) {
++        if (voice_kv_snap_ && voice_kv_key_ == key) {
+             return LatentGen(*this, *voice_kv_snap_, t, max, eos_extra);
+         }
+         
+-        // Tier 2: disk cache hit
+-        if (cfg_.voice_cache && !voice_kv_path_.empty()) {
+-            std::string kv_path = cache::get_cache_path(cfg_.voices_dir, voice_kv_path_, "kv");
+-            std::string resolved = resolve_voice_path(voice_kv_path_);
++        // Tier 2: state file — precomputed, or a disk cache newer than its sample
++        if (precomputed || (!v.state_file.empty() && cache::is_cache_valid(v.audio_file, v.state_file))) {
+             StateBufferIO::DiskSnapshot ds;
+-            if (cache::is_cache_valid(resolved, kv_path) && ds.load_from_disk(kv_path)) {
+-                if (cfg_.verbose) std::cerr << "  Loaded KV cache: " << kv_path << "\n";
++            if (ds.load_from_disk(v.state_file)) {
++                if (cfg_.verbose) std::cerr << "  Loaded KV state: " << v.state_file << "\n";
+                 main_runner_->restore_from_disk(ds);
+                 voice_kv_snap_ = std::make_unique<VoiceKVSnapshot>(main_runner_->take_snapshot());
+-                voice_kv_hash_ = vh;
++                voice_kv_key_ = key;
+                 return LatentGen(*this, *voice_kv_snap_, t, max, eos_extra);
+             }
++            if (precomputed) throw std::runtime_error("Invalid voice state file: " + v.state_file);
+         }
+         
+         // Tier 3: full voice conditioning
+         VoiceKVSnapshot snap;
+-        auto gen = LatentGen(*this, v, t, max, eos_extra, &snap);
++        auto gen = LatentGen(*this, v.embedding, t, max, eos_extra, &snap);
+         voice_kv_snap_ = std::make_unique<VoiceKVSnapshot>(std::move(snap));
+-        voice_kv_hash_ = vh;
++        voice_kv_key_ = key;
+         
+-        if (cfg_.voice_cache && !voice_kv_path_.empty()) {
+-            std::string kv_path = cache::get_cache_path(cfg_.voices_dir, voice_kv_path_, "kv");
++        if (!v.state_file.empty()) {
+             auto ds = main_runner_->snapshot_to_disk(*voice_kv_snap_);
+-            if (ds.save_to_disk(kv_path)) {
+-                if (cfg_.verbose) std::cerr << "  Saved KV cache: " << kv_path << "\n";
++            if (ds.save_to_disk(v.state_file)) {
++                if (cfg_.verbose) std::cerr << "  Saved KV cache: " << v.state_file << "\n";
+             }
+         }
+         
+@@ -1937,70 +2028,31 @@ constexpr int64_t PocketTTS::LatentGen::x_shape_[2];
+ 
+ // ── Out-of-line method definitions ──────────────────────────────────────────
+ 
+-AudioData PocketTTS::generate(const std::string& text, const Tensor& voice, int max_frames) {
++AudioData PocketTTS::generate(const std::string& text, const Voice& voice, int max_frames) {
+     auto _ = g_prof.time("generate_total");
+-    
+-    auto sentences = split_sentences(text);
+-    if (sentences.empty()) sentences.push_back(text);
+-    
+-    if (sentences.size() == 1) {
+-        std::vector<float> samples;
+-        samples.reserve(max_frames * 2000);
+-        stream(sentences[0], voice, [&](const float* s, size_t n) {
+-            samples.insert(samples.end(), s, s + n);
+-            return true;
+-        }, max_frames);
+-        return {std::move(samples), SR};
+-    }
+-    
+-    // Multi-sentence: generate each independently, crossfade at boundaries
+-    static constexpr int XFADE_SAMPLES = 240;  // 10ms at 24kHz
+-    
+-    std::vector<float> all_samples;
+-    
+-    for (size_t i = 0; i < sentences.size(); ++i) {
+-        if (cfg_.verbose) {
+-            std::cerr << "  Sentence " << (i + 1) << "/" << sentences.size() 
+-                      << ": \"" << sentences[i].substr(0, 60) 
+-                      << (sentences[i].size() > 60 ? "..." : "") << "\"\n";
+-        }
+-        
+-        std::vector<float> chunk_samples;
+-        stream(sentences[i], voice, [&](const float* s, size_t n) {
+-            chunk_samples.insert(chunk_samples.end(), s, s + n);
+-            return true;
+-        }, max_frames);
+-        
+-        if (chunk_samples.empty()) continue;
+-        
+-        if (i > 0 && !all_samples.empty()) {
+-            int xfade = std::min(XFADE_SAMPLES, std::min(int(all_samples.size()), int(chunk_samples.size())));
+-            size_t tail_start = all_samples.size() - xfade;
+-            for (int j = 0; j < xfade; ++j) {
+-                float t = float(j) / float(xfade);
+-                all_samples[tail_start + j] = all_samples[tail_start + j] * (1.0f - t) + chunk_samples[j] * t;
+-            }
+-            all_samples.insert(all_samples.end(), chunk_samples.begin() + xfade, chunk_samples.end());
+-        } else {
+-            all_samples.insert(all_samples.end(), chunk_samples.begin(), chunk_samples.end());
+-        }
+-    }
+-    
+-    return {std::move(all_samples), SR};
++    std::vector<float> samples;
++    stream(text, voice, [&](const float* s, size_t n) {
++        samples.insert(samples.end(), s, s + n);
++        return true;
++    }, max_frames);
++    return {std::move(samples), SR};
+ }
+ 
+ void PocketTTS::stream(const std::string& text, const std::string& voice, StreamCallback cb, int max_frames) {
+     stream(text, get_voice(voice), cb, max_frames);
+ }
+ 
+-void PocketTTS::stream(const std::string& text, const Tensor& voice, StreamCallback cb, int max_frames) {
+-    auto sentences = split_sentences(text);
+-    if (sentences.empty()) sentences.push_back(text);
++void PocketTTS::stream(const std::string& text, const Voice& voice, StreamCallback cb, int max_frames) {
++    auto whole = prepare_text(text, cfg_.eos_extra_frames).first;
++    if (whole.empty()) throw std::runtime_error("Empty text");
+     
+-    for (size_t si = 0; si < sentences.size(); ++si) {
+-        auto [prepared, eos_extra] = prepare_text(sentences[si], cfg_.eos_extra_frames);
+-        if (prepared.empty()) continue;
+-        auto gen = make_gen(voice, tokenize(prepared), max_frames, eos_extra);
++    for (const auto& chunk : split_chunks(*tok_, whole)) {
++        auto [prepared, eos_extra] = prepare_text(chunk, cfg_.eos_extra_frames);
++        auto ids = tokenize(prepared);
++        // pocket-tts _estimate_max_gen_len: 3 tokens per second + 2 s, at 12.5 frames per second
++        int max_gen = std::min(max_frames, int(std::ceil((ids.numel() / 3.0 + 2.0) * 12.5)));
++        if (cfg_.verbose) std::cerr << "  Chunk: \"" << prepared << "\"\n";
++        auto gen = make_gen(voice, ids, max_gen, eos_extra);
+         dec_runner_->reset_state();  // zero existing buffers, no reallocation
+         
+         // Pipelined: generator thread produces latent frames into a queue,
+@@ -2046,7 +2098,7 @@ void PocketTTS::stream(const std::string& text, const Tensor& voice, StreamCallb
+                 cv.wait(lock, [&]{ return (int)queue.size() >= want || gen_done || aborted; });
+                 if (aborted) break;
+                 
+-                int take = gen_done ? (int)queue.size() : std::min((int)queue.size(), want);
++                int take = std::min((int)queue.size(), want);  // never over MAX_DECODE_FRAMES
+                 for (int i = 0; i < take; ++i) {
+                     batch.push_back(std::move(queue.front()));
+                     queue.pop_front();
+@@ -2066,7 +2118,12 @@ void PocketTTS::stream(const std::string& text, const Tensor& voice, StreamCallb
+                 size_t n = 1;
+                 for (auto d : shape) n *= d;
+                 
+-                if (!cb(outputs[0].GetTensorData<float>(), n)) {
++                float* pcm = outputs[0].GetTensorMutableData<float>();
++                if (first) {
++                    for (size_t i = 0; i < std::min<size_t>(n, FADE_IN_SAMPLES); ++i) pcm[i] *= float(i) / (FADE_IN_SAMPLES - 1);
++                }
++                
++                if (!cb(pcm, n)) {
+                     std::lock_guard<std::mutex> lock(mtx);
+                     aborted = true;
+                     break;
+@@ -2454,9 +2511,14 @@ private:
+             auto start = std::chrono::high_resolution_clock::now();
+             std::cout << "  Generating: \"" << text << "\" with voice '" << voice << "'\n";
+             
++            // The 200 header goes out with the first audio, so an earlier failure is still an HTTP error.
++            bool header_sent = false;
++            auto send_header = [&]() {
++                if (!header_sent) send_chunked_header(client_fd, "audio/pcm;rate=24000;encoding=float;bits=32");
++                header_sent = true;
++            };
++            
+             try {
+-                send_chunked_header(client_fd, "audio/pcm;rate=24000;encoding=float;bits=32");
+-                
+                 bool first_chunk = true;
+                 bool client_disconnected = false;
+                 size_t total_samples = 0;
+@@ -2470,6 +2532,7 @@ private:
+                             std::cout << "  First chunk latency: " << std::fixed << std::setprecision(0) << latency << "ms\n";
+                             first_chunk = false;
+                         }
++                        send_header();
+                         if (!send_chunk(client_fd, samples, n * sizeof(float))) {
+                             client_disconnected = true;
+                             return false; // triggers stream() abort path
+@@ -2482,6 +2545,7 @@ private:
+                 if (client_disconnected) {
+                     std::cout << "  Client disconnected during stream\n";
+                 } else {
++                    send_header();
+                     send_final_chunk(client_fd);
+                 }
+                 
+@@ -2490,7 +2554,9 @@ private:
+                 double duration = double(total_samples) / PocketTTS::SR;
+                 std::cout << "  Done: " << std::fixed << std::setprecision(2) << duration << "s audio in " << elapsed << "s (RTFx: " << duration/elapsed << "x)\n";
+             } catch (const std::exception& e) {
+-                send_response(client_fd, 400, "application/json", "{\"error\":\"" + std::string(e.what()) + "\"}");
++                std::cout << "  Error: " << e.what() << "\n";
++                // After the header, closing without the final chunk tells the client it failed.
++                if (!header_sent) send_response(client_fd, 400, "application/json", "{\"error\":\"" + std::string(e.what()) + "\"}");
+             }
+         }
+         else if (req.method == "POST" && req.path == "/v1/audio/speech") {
+@@ -2574,6 +2640,11 @@ void* ptt_create(const char* models_dir, const char* voices_dir,
+     }
+ }
+ 
++// Where voice caches are written. Default: <voices_dir>/.cache. Call before the first stream.
++void ptt_set_cache_dir(void* handle, const char* cache_dir) {
++    if (handle && cache_dir) static_cast<pocket_tts::PocketTTS*>(handle)->set_cache_dir(cache_dir);
++}
++
+ double ptt_warmup(void* handle) {
+     if (!handle) return -1;
+     try {
+@@ -2701,19 +2772,22 @@ int main(int argc, char* argv[]) {
+             std::cerr << "Usage: " << argv[0] << " [OPTIONS] TEXT VOICE [OUTPUT]\n"
+                 "       " << argv[0] << " --server [OPTIONS]\n"
+                 "\nOptions:\n"
+-                "  --precision <int8|fp32>  Model precision (default: int8)\n"
+-                "  --temperature <float>    Sampling temperature (default: 0.7)\n"
++                "  --precision <name>       Flow head / decoder models (default: mixed); flow_lm_main is always FP32\n"
++                "                             mixed (or int8): INT8 / INT8, int8-flow: INT8 / FP32, fp32: FP32 / FP32\n"
++                "  --temperature <float>    Sampling temperature (default: 0.3)\n"
+                 "  --lsd-steps <int>        Flow matching steps (default: 1)\n"
+                 "  --threads <int>          Total thread budget (default: 0 = half cores)\n"
+                 "  --models-dir <path>      ONNX models directory (default: models)\n"
+-                "  --voices-dir <path>      Voice samples directory (default: voices)\n"
++                "  --voices-dir <path>      Voice states and samples directory (default: voices)\n"
++                "  --cache-dir <path>       Where voice caches are written (default: <voices-dir>/.cache)\n"
+                 "  --tokenizer <path>       Tokenizer path (default: models/tokenizer.model)\n"
+                 "  --eos-threshold <float>  EOS detection threshold (default: -4.0)\n"
+                 "  --noise-clamp <float>    Noise clamp value (default: 0, disabled)\n"
+                 "  --eos-extra <int>        Extra frames after EOS (default: -1, auto)\n"
+                 "  --first-chunk <int>      Frames in first decode chunk (default: 1)\n"
+-                "  --max-chunk <int>        Max frames per decode chunk (default: 15)\n"
++                "  --max-chunk <int>        Max frames per decode chunk (default: 15, limit: 16)\n"
+                 "  --no-cache               Disable all disk caching (.emb and .kv files)\n"
++                "\nVOICE is a name, a voice state file (.kv) or an audio sample.\n"
+                 "\nOutput:\n"
+                 "  --stdout                 Output raw f32le PCM to stdout (for piping)\n"
+                 "  --verbose                Enable verbose output\n"
+@@ -2729,6 +2803,7 @@ int main(int argc, char* argv[]) {
+         else if (a == "--threads") cfg.num_threads = std::stoi(next());
+         else if (a == "--models-dir") cfg.models_dir = next();
+         else if (a == "--voices-dir") cfg.voices_dir = next();
++        else if (a == "--cache-dir") cfg.cache_dir = next();
+         else if (a == "--tokenizer") cfg.tokenizer_path = next();
+         else if (a == "--eos-threshold") cfg.eos_threshold = std::stof(next());
+         else if (a == "--noise-clamp") cfg.noise_clamp = std::stof(next());
