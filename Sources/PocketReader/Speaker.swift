@@ -12,6 +12,10 @@ final class Speaker: ObservableObject {
     @Published var speed: Float = Settings.speed {
         didSet { applySpeed(); Settings.speed = speed }
     }
+    /// The chunk (sentence or passage) that is playing now, for the menu.
+    @Published private(set) var currentText = ""
+    /// 0…1 through the whole text, by characters of the chunks played so far.
+    @Published private(set) var progress: Double = 0
 
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
@@ -22,6 +26,13 @@ final class Speaker: ObservableObject {
     private var pendingBuffers = 0
     private var producerDone = false
     private var firstAudioLogged = false
+    // Now-playing bookkeeping (view only, does not affect playback).
+    private var chunkTexts: [String] = []
+    private var chunkOffsets: [Int] = []
+    private var totalChars = 0
+    private var queued: [(chunk: Int, frames: Int)] = []
+    private var scheduledFrames: [Int: Int] = [:]
+    private var playedFrames: [Int: Int] = [:]
 
     init() {
         engine.attach(player)
@@ -50,6 +61,7 @@ final class Speaker: ObservableObject {
         state = .loading
         producerDone = false
         firstAudioLogged = false
+        resetNowPlaying(chunks)
         Log.info("speak: \(text.count) chars, \(chunks.count) chunks, voice=\(voice), speed=\(speed)")
         do {
             if !engine.isRunning { try engine.start() }
@@ -103,15 +115,15 @@ final class Speaker: ObservableObject {
             pcm.append(parser.feed([UInt8](block)))
             if pcm.count >= flushBytes {
                 total += pcm.count
-                schedule(pcm, session: mySession, started: started); pcm.removeAll()
+                schedule(pcm, chunk: index, session: mySession, started: started); pcm.removeAll()
             }
         }
-        if !pcm.isEmpty { total += pcm.count; schedule(pcm, session: mySession, started: started) }
+        if !pcm.isEmpty { total += pcm.count; schedule(pcm, chunk: index, session: mySession, started: started) }
         Log.info(String(format: "speak: chunk %d done, %.2f s audio in %.2f s (%d chars)",
                         index, Double(total / 2) / 24_000, Date().timeIntervalSince(t0), text.count))
     }
 
-    private func schedule(_ pcm: Data, session mySession: Int, started: Date) {
+    private func schedule(_ pcm: Data, chunk: Int, session mySession: Int, started: Date) {
         guard session == mySession, pcm.count >= 2 else { return }
         let frames = AVAudioFrameCount(pcm.count / 2)
         guard let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
@@ -122,10 +134,18 @@ final class Speaker: ObservableObject {
             for i in 0..<Int(frames) { out[i] = Float(Int16(littleEndian: s[i])) / 32768 }
         }
         pendingBuffers += 1
+        queued.append((chunk, Int(frames)))
+        scheduledFrames[chunk, default: 0] += Int(frames)
+        if queued.count == 1 { updateNowPlaying() }
         player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.session == mySession else { return }
                 self.pendingBuffers -= 1
+                if !self.queued.isEmpty {
+                    let done = self.queued.removeFirst()
+                    self.playedFrames[done.chunk, default: 0] += done.frames
+                    self.updateNowPlaying(lastChunk: done.chunk)
+                }
                 if self.pendingBuffers == 0, !self.producerDone, self.state == .speaking {
                     Log.info("speak: underrun (playback waits for the server)")
                 }
@@ -137,6 +157,25 @@ final class Speaker: ObservableObject {
             Log.info(String(format: "speak: first audio after %.2f s", Date().timeIntervalSince(started)))
         }
         if state == .loading { state = .speaking }
+    }
+
+    private func resetNowPlaying(_ chunks: [String]) {
+        chunkTexts = chunks
+        var offset = 0
+        chunkOffsets = chunks.map { c in defer { offset += c.count }; return offset }
+        totalChars = max(offset, 1)
+        queued = []; scheduledFrames = [:]; playedFrames = [:]
+        currentText = chunks.first ?? ""
+        progress = 0
+    }
+
+    /// The buffer at the head of the queue is the one playing; progress is measured in characters.
+    private func updateNowPlaying(lastChunk: Int? = nil) {
+        guard let chunk = queued.first?.chunk ?? lastChunk, chunk < chunkTexts.count else { return }
+        let played = Double(playedFrames[chunk] ?? 0) / Double(max(scheduledFrames[chunk] ?? 1, 1))
+        let chars = Double(chunkOffsets[chunk]) + Double(chunkTexts[chunk].count) * played
+        if currentText != chunkTexts[chunk] { currentText = chunkTexts[chunk] }
+        progress = min(chars / Double(totalChars), 1)
     }
 
     private func finishIfDrained(_ mySession: Int) {
@@ -164,6 +203,7 @@ final class Speaker: ObservableObject {
         task?.cancel(); task = nil
         player.stop()
         pendingBuffers = 0
+        queued = []
         if state != .idle { Log.info("speak: stopped") }
         state = .idle
     }
