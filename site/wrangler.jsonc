@@ -1,0 +1,7 @@
+{
+  // Static download page for Pocket Reader, served by Cloudflare Workers (assets only, no code).
+  "name": "pocket-reader-site",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public", "not_found_handling": "404-page" },
+  "routes": [{ "pattern": "pocket-reader.tymofyeyev.com", "custom_domain": true }]
+}
