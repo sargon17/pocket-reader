@@ -1,30 +1,87 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <defs>
-  <linearGradient id="frost" x2="1" y2="0">
-    <stop stop-color="#E9EBEF"/>
-    <stop offset=".26" stop-color="#D6D9DE"/>
-    <stop offset=".75" stop-color="#BABEC4"/>
-    <stop offset="1" stop-color="#DFE1E5"/>
+  <linearGradient id="glass" x2="1" y2="0">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.77"/>
+    <stop offset="0.035" stop-color="#FFFFFF" stop-opacity="0.24"/>
+    <stop offset="0.08" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    <stop offset="0.16" stop-color="#FFFFFF" stop-opacity="0.12"/>
+    <stop offset="0.39" stop-color="#FFFFFF" stop-opacity="0.035"/>
+    <stop offset="0.69" stop-color="#FFFFFF" stop-opacity="0.015"/>
+    <stop offset="0.87" stop-color="#FFFFFF" stop-opacity="0.06"/>
+    <stop offset="0.94" stop-color="#FFFFFF" stop-opacity="0.025"/>
+    <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.66"/>
   </linearGradient>
-  <linearGradient id="light" x2="0" y2="1">
-    <stop stop-color="white"/>
-    <stop offset=".18" stop-color="white" stop-opacity=".08"/>
-    <stop offset=".78" stop-color="white" stop-opacity="0"/>
-    <stop offset="1" stop-color="white" stop-opacity=".68"/>
+  <linearGradient id="rim" x2=".06" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+    <stop offset="0.1" stop-color="#FFFFFF" stop-opacity="0.44"/>
+    <stop offset="0.22" stop-color="#FFFFFF" stop-opacity="0.15"/>
+    <stop offset="0.4" stop-color="#FFFFFF" stop-opacity="0.84"/>
+    <stop offset="0.63" stop-color="#FFFFFF" stop-opacity="0.34"/>
+    <stop offset="0.78" stop-color="#FFFFFF" stop-opacity="0.14"/>
+    <stop offset="1" stop-color="#FFFFFF" stop-opacity="1"/>
+  </linearGradient>
+  <linearGradient id="cap" x2="0" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="1"/>
+    <stop offset="0.32" stop-color="#FFFFFF" stop-opacity="0.86"/>
+    <stop offset="0.68" stop-color="#FFFFFF" stop-opacity="0.27"/>
+    <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
   </linearGradient>
 </defs>
-<g fill="url(#frost)">
-  <rect x="162" y="416" width="108" height="192" rx="54"/>
-  <rect x="310" y="308" width="108" height="408" rx="54"/>
-  <rect x="458" y="204" width="108" height="616" rx="54"/>
-  <rect x="606" y="308" width="108" height="408" rx="54"/>
-  <rect x="754" y="416" width="108" height="192" rx="54"/>
+<g fill="url(#glass)" stroke="url(#rim)" stroke-width="5">
+  <rect x="149" y="404" width="114" height="216" rx="57"/>
+  <rect x="302" y="300" width="114" height="424" rx="57"/>
+  <rect x="455" y="191" width="114" height="642" rx="57"/>
+  <rect x="608" y="300" width="114" height="424" rx="57"/>
+  <rect x="761" y="404" width="114" height="216" rx="57"/>
 </g>
-<g fill="url(#light)" stroke="white" stroke-opacity=".46" stroke-width="3">
-  <rect x="162" y="416" width="108" height="192" rx="54"/>
-  <rect x="310" y="308" width="108" height="408" rx="54"/>
-  <rect x="458" y="204" width="108" height="616" rx="54"/>
-  <rect x="606" y="308" width="108" height="408" rx="54"/>
-  <rect x="754" y="416" width="108" height="192" rx="54"/>
+<g transform="translate(206 404) scale(1 1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(206 620) scale(1 -1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(359 300) scale(1 1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(359 724) scale(1 -1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(512 191) scale(1 1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(512 833) scale(1 -1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(665 300) scale(1 1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(665 724) scale(1 -1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(818 404) scale(1 1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
+</g>
+<g transform="translate(818 620) scale(1 -1)">
+  <path fill="url(#cap)" d="M-56 58 A56 56 0 0 1 56 58 L56 82 Q47 25 0 25 Q-47 25 -56 82Z"/>
+  <path fill="url(#cap)" opacity=".34" d="M-46 60 Q0 -22 46 60 L46 94 H-46Z"/>
+  <path fill="none" stroke="white" stroke-width="3" stroke-linecap="round" d="M-52 38 Q-47 22 -33 13 M42 21 Q51 31 53 43"/>
 </g>
 </svg>

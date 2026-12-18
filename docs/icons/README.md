@@ -1,8 +1,8 @@
 # Pocket Reader icons
 
-The first [glass study](concepts/glass-waves.png) uses five frosted bars on graphite. The solid centres keep the wave visible at small sizes. The menu shows the same wave when idle, a denser wave while speaking, pause bars when paused, three dots while loading and a slashed wave when unavailable.
+The third [glass study](concepts/glass-waves.png) uses five clear glass bars on black. Silver rims and bright ends keep the wave visible at small sizes. The menu shows the same wave when idle, a denser wave while speaking, pause bars when paused, three dots while loading and a slashed wave when unavailable.
 
-Import the two 1024 × 1024 SVGs in `source/` into Icon Composer in numeric order, back to front. Keep the background full bleed. The [PNG](AppIcon.png) includes the macOS inset, mask and shadow for the static ICNS. The build copies `Resources/AppIcon.icns` and the menu templates before signing.
+Import the two 1024 × 1024 SVGs in `source/` into Icon Composer in numeric order, back to front. Keep the background full bleed. The [PNG](AppIcon.png) includes the macOS inset, mask and shadow for the static ICNS. For the 16, 32 and 64 px exports, use rim widths of 16, 14 and 12 on the 1024 canvas. Set both inner glass stops (39% and 69%) to 66%, 34% and 9% opacity respectively before downsampling. The build copies `Resources/AppIcon.icns` and the menu templates before signing.
 
 ## Menu bar
 
