@@ -6,7 +6,7 @@ A macOS menu-bar app. Select text in any app, press **⌥Esc**, and it is read a
 [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) with the **michael** voice. Press ⌥Esc again to stop.
 Speed goes from 1.0× to 2.0× and the pitch stays the same.
 
-![Menu](docs/images/menu.png)
+![Menu](docs/images/panel-reading-dark.png)
 
 ## Install
 
