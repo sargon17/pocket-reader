@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="leaf" x1=".45" y1=".67" x2=".49" y2=".88">
+    <stop offset="0" stop-color="#CFBA98"/>
+    <stop offset="0.31" stop-color="#AD9676"/>
+    <stop offset="0.63" stop-color="#FFE9C7"/>
+    <stop offset="1" stop-color="#FFF5DB"/>
+  </linearGradient>
+</defs>
+<path fill="url(#leaf)" d="M115 304 Q115 270 145 259 Q320 185 512 303 Q705 185 879 259 Q909 270 909 304 V734 Q909 786 856 769 Q676 704 531 776 Q512 785 493 776 Q385 731 322 752 C267 770 221 865 138 884 Q125 887 131 872 Q155 821 151 772 Q115 772 115 734Z"/>
+<defs>
+  <linearGradient id="curl" x2="1" y2="0">
+    <stop offset="0" stop-color="#F9EACC"/>
+    <stop offset="0.28" stop-color="#897555"/>
+    <stop offset="0.75" stop-color="#B6A085"/>
+    <stop offset="1" stop-color="#776348"/>
+  </linearGradient>
+</defs>
+<path fill="url(#curl)" d="M139 733 C139 690 343 626 512 776 C358 713 248 696 153 772 Q139 758 139 733Z"/>
+</svg>
