@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="16" viewBox="0 0 22 16">
-<path transform="translate(-3.85 -6.8) scale(.029)" d="M180 306 Q180 277 209 271 C309 250 402 268 486 321 V738 C420 698 351 682 287 689 L205 766 Q180 787 180 756 Z
-  M538 321 C622 268 715 250 815 271 Q844 277 844 306 V663 Q844 696 811 690 Q666 665 538 738 Z"/>
+  <rect x="2" y="6" width="2" height="4" rx="1"/>
+  <rect x="6" y="3" width="2" height="10" rx="1"/>
+  <rect x="10" y="0.5" width="2" height="15" rx="1"/>
+  <rect x="14" y="4" width="2" height="8" rx="1"/>
+  <rect x="18" y="6" width="2" height="4" rx="1"/>
 </svg>

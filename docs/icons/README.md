@@ -1,6 +1,6 @@
 # Pocket Reader icons
 
-The open book uses two flat shapes. The left page ends in a speech tail. The idle menu template repeats the same mark, and the other states replace the centre gap with a playback symbol.
+Five rounded bars form an ivory waveform on teal. The menu shows the same wave when idle, a denser wave while speaking, pause bars when paused, three dots while loading and a slashed wave when unavailable.
 
 Import the two 1024 × 1024 SVGs in `source/` into Icon Composer in numeric order, back to front. Keep the background full bleed. The [PNG](AppIcon.png) includes the macOS inset, mask and shadow for the static ICNS. The build copies `Resources/AppIcon.icns` and the menu templates before signing.
 
