@@ -33,7 +33,7 @@ runs it on existing files. The script exits with 1 if a check fails.
 |---|---|
 | `models/text_conditioner.onnx`, `flow_lm_main.onnx` | FP32 |
 | `models/flow_lm_flow{,_int8}.onnx`, `mimi_decoder{,_int8}.onnx` | FP32 and INT8 |
-| `models/tokenizer.model`, `models/model.cfg` | tokenizer, generation defaults |
+| `models/tokenizer.model` | tokenizer |
 | `voices/michael.kv` | FlowLM KV state after `[BOS, michael prompt]`, 145 positions, fp16 |
 
 There is no Mimi encoder (its weights are gated) and no INT8 `flow_lm_main` (it drops words; `--int8-main`
@@ -80,23 +80,31 @@ On Linux, `patchelf` must be on PATH at configure time. Without it, nothing can 
   "Text to speak." michael out.wav
 ```
 
-`--server --port 8080` serves `/health`, `/tts` and `/v1/audio/speech`. The C API is unchanged, plus
-`ptt_set_cache_dir(handle, dir)`. `ptt_create` takes the temperature from the caller: pass 0.3.
+`--server --port 8080` serves `/health`, `/tts` and `/v1/audio/speech`. The server takes voice names only
+(`A-Z a-z 0-9 _ -`), looked up in `--voices-dir`. The CLI and the C API also take paths.
+
+The C API has the same functions as e801e7d. `ptt_create` takes the temperature from the caller: pass 0.3.
+`ptt_stream_read` returns -1 when generation failed and 0 only on a clean end. One instance generates one text
+at a time, so a second stream waits. Do not call `ptt_stream_end` while another thread is inside
+`ptt_stream_read` on the same stream.
 
 `--precision` (also the `precision` argument of `ptt_create`):
 
 | Value | flow_lm_main | flow head | Mimi decoder |
 |---|---|---|---|
-| `mixed` (default), `int8` | FP32 | INT8 | INT8 |
-| `int8-flow` | FP32 | INT8 | FP32 |
+| `mixed` (default) | FP32 | INT8 | INT8 |
 | `fp32` | FP32 | FP32 | FP32 |
 
-Another value is an error. A voice is `<voices-dir>/<name>.kv`, or a path to a `.kv` file. `model.cfg` is not
-read: its values are the built-in defaults. So this build is for the 2026-10 models, not for older exports.
+Another value is an error; `int8` says to use `mixed`. A voice is `<voices-dir>/<name>.kv`, or a path to a `.kv`
+file. The generation defaults are built in, so this build is for the 2026-10 models, not for older exports.
 
 ### What changed
 
-- No encoder and no sample audio are needed. `mimi_encoder.onnx` loads only to encode a WAV voice.
+- No encoder and no sample audio are needed. `mimi_encoder.onnx` loads only to encode a WAV voice; without the
+  file, a WAV voice is an error.
+- A `.kv` file is checked in full before it changes any state. Voice, text and frames must fit the 1000
+  positions of flow_lm_main; the frame limit shrinks to what is left.
+- A failed generation is an error to the caller, not a process exit.
 - Defaults of pocket-tts 4.0.1: temperature 0.3, no EOS on the first 6 frames, a frame limit from the token count,
   5 ms fade-in per chunk, no cross-fade.
 - At most 16 frames per decoder call, also after EOS.

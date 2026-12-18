@@ -17,7 +17,6 @@ commit e801e7d, MIT, (c) VolgaGerm) to pocket-tts 4.0.1 and the `english`
     pre-computed FlowLM KV states. `--voice michael` converts the predefined
     voice state (`languages/english/embeddings/michael.safetensors`, already
     conditioned with BOS-before-voice) into the runtime's `.kv` file.
-  * Writes `model.cfg` (temperature 0.3, no short-input padding, ...) for the runtime.
   * The Mimi decoder KV cache is 512 positions (was 250), see MIMI_CACHE_LEN.
   * flow_lm_main stays FP32: INT8 drops words. `--int8-main` still builds it for comparison.
   * Extra validation against unmodified pocket-tts: teacher-forced steps on the michael
@@ -134,7 +133,8 @@ MIMI_CONTEXT = 250       # Mimi transformer attention context window
 # then needs 249 older positions too: the buffer must hold context + 16*F - 1 positions,
 # or the first queries of each frame lose up to 16*F-1 positions of context (measured:
 # 26.6 dB SNR vs stock pocket-tts with 250, 65 dB with >= 266). 512 is exact for calls
-# of up to 16 frames; the patched runtime never decodes more than 15 frames per call.
+# of up to 16 frames (250 + 16*16 - 1 = 505 <= 512); the patched runtime never decodes
+# more than 16 frames per call.
 MIMI_CACHE_LEN = 512
 OPSET = 17
 
@@ -1642,17 +1642,6 @@ def main():
     )
     model.eval()
 
-    # Runtime settings for this model (read by the patched pocket_tts.cpp, CLI flags override).
-    cfg_lines = [
-        f"# pocket-tts {__import__('importlib.metadata').metadata.version('pocket-tts')}, {LANGUAGE}, {HF_REPO}@{HF_REVISION}",
-        f"temperature={temperature}",
-        f"eos_threshold={config.default_eos_threshold}",
-        f"pad_short_inputs={int(bool(config.pad_with_spaces_for_short_inputs))}",
-        f"min_frames_before_eos={TTSModel._MIN_FRAMES_BEFORE_EOS}",
-        f"max_chunk_tokens=50",
-    ]
-    (output_dir / "model.cfg").write_text("\n".join(cfg_lines) + "\n")
-    print(f"  ✓ {output_dir / 'model.cfg'}: " + ", ".join(cfg_lines[1:]))
     voice_files = {}
     for name in args.voice:
         voice_files[name] = fetch(f"languages/{LANGUAGE}/embeddings/{name}.safetensors")
