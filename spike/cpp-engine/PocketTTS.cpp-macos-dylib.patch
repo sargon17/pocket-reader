@@ -1,0 +1,20 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b906194..4b78e2a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -157,10 +157,15 @@ if(BUILD_SHARED_LIB)
+ 
+     # Link against the unversioned .so directly and override the SONAME dependency
+     # so it looks for libonnxruntime.so (what we ship) not libonnxruntime.so.1
++    if(APPLE)
++        target_link_libraries(pocket-tts-lib PRIVATE ${ONNXRUNTIME_LIB} sentencepiece-static)
++        set_target_properties(pocket-tts-lib PROPERTIES BUILD_RPATH "@loader_path" INSTALL_RPATH "@loader_path")
++    else()
+     target_link_libraries(pocket-tts-lib PRIVATE
+         -l:libonnxruntime.so
+         sentencepiece-static
+     )
++    endif()
+     target_link_directories(pocket-tts-lib PRIVATE ${ONNXRUNTIME_ROOT}/lib)
+ 
+     target_include_directories(pocket-tts-lib PRIVATE
