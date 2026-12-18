@@ -27,6 +27,8 @@ uv venv --python 3.11 "$D/venv"
 uv pip install --python "$D/venv/bin/python" "pocket-tts==4.0.1" "tokenizers<1"
 ```
 
+To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Permissions
 
 - **Accessibility** (System Settings › Privacy & Security › Accessibility): needed to read the selection and to send ⌘C.
