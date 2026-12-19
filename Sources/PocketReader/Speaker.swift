@@ -67,7 +67,7 @@ final class Speaker: ObservableObject {
         let source = Source(voice: voice, voiceFile: voiceFile, tts: tts)
         self.source = source
         Log.info("speak: \(text.count) chars, voice=\(voice), speed=\(speed)")
-        play(chunked(text), from: source, skipped: 0)
+        play(chunked(text), from: 0, source: source)
     }
 
     private func chunked(_ text: String) -> [String] {
@@ -78,15 +78,17 @@ final class Speaker: ObservableObject {
     func backOneSentence() {
         guard isActive, let source, !chunkTexts.isEmpty else { return }
         let at = Chunker.sentenceBefore(chunkTexts, chunk: words.position.chunk, offset: words.position.offset)
-        let rest = chunked(String(chunkTexts[at.chunk].dropFirst(at.offset))) + chunkTexts[(at.chunk + 1)...]
+        // Cut the chunk there. What came before stays in the list, so another "back" can reach it.
+        let cut = chunkTexts[at.chunk]
+        let before = chunkTexts[..<at.chunk] + (at.offset > 0 ? [cut.prefix(at.offset).trimmingCharacters(in: .whitespaces)] : [])
         Log.info("speak: back to chunk \(at.chunk), char \(at.offset)")
-        play(rest, from: source, skipped: chunkOffsets[at.chunk] + at.offset)
+        play(before + chunked(String(cut.dropFirst(at.offset))) + chunkTexts[(at.chunk + 1)...], from: before.count, source: source)
     }
 
-    /// `skipped` is how many characters of the text came before `chunks`, for the progress bar.
-    private func play(_ chunks: [String], from source: Source, skipped: Int) {
+    /// Reads `chunks` from index `first` to the end.
+    private func play(_ chunks: [String], from first: Int, source: Source) {
         stop()
-        guard !chunks.isEmpty else { return }
+        guard chunks.indices.contains(first) else { return }
         let (voice, voiceFile, tts) = (source.voice, source.voiceFile, source.tts)
         session += 1
         let mySession = session
@@ -94,7 +96,7 @@ final class Speaker: ObservableObject {
         state = .loading
         producerDone = false
         firstAudioLogged = false
-        resetNowPlaying(chunks, skipped: skipped)
+        resetNowPlaying(chunks, first: first)
         do {
             if !engine.isRunning { try engine.start() }
         } catch {
@@ -106,7 +108,7 @@ final class Speaker: ObservableObject {
         let started = Date()
         task = Task { [weak self] in
             var firstError: Error?
-            for (i, chunk) in chunks.enumerated() {
+            for (i, chunk) in chunks.enumerated().dropFirst(first) {
                 guard let self, !Task.isCancelled, self.session == mySession else { return }
                 // Keep at most ~30 s of audio queued ahead of the playhead.
                 while self.pendingFrames > 30 * 24_000, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
@@ -175,12 +177,13 @@ final class Speaker: ObservableObject {
     }
 
     /// The sample that leaves the speakers now. The last rendered one is up to a render cycle old, and
-    /// still has to pass the time-pitch unit and the output device (Bluetooth adds a lot).
+    /// still has to pass the time-pitch unit (about 85 ms, also when bypassed) and the output device
+    /// (Bluetooth adds a lot).
     private func heardSample() -> Double? {
         guard let (sample, time) = renderedSample() else { return nil }
         let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
         let age = time.isHostTimeValid ? now - AVAudioTime.seconds(forHostTime: time.hostTime) : 0
-        let latency = engine.outputNode.presentationLatency + (timePitch.bypass ? 0 : timePitch.latency)
+        let latency = engine.outputNode.presentationLatency + timePitch.latency
         return sample + (min(age, 0.25) - latency) * 24_000 * Double(speed)
     }
 
@@ -215,15 +218,15 @@ final class Speaker: ObservableObject {
         if state == .loading { state = .speaking }
     }
 
-    private func resetNowPlaying(_ chunks: [String], skipped: Int) {
+    private func resetNowPlaying(_ chunks: [String], first: Int) {
         chunkTexts = chunks
-        words.begin(chunks)
-        var offset = skipped
+        words.begin(chunks, at: first)
+        var offset = 0
         chunkOffsets = chunks.map { c in defer { offset += c.count }; return offset }
         totalChars = max(offset, 1)
         queued = []; scheduledFrames = [:]; playedFrames = [:]
-        currentText = chunks.first ?? ""
-        progress = Double(skipped) / Double(totalChars)
+        currentText = chunks[first]
+        progress = Double(chunkOffsets[first]) / Double(totalChars)
     }
 
     /// The buffer at the head of the queue is the one playing; progress is measured in characters.

@@ -45,23 +45,29 @@ enum Chunker {
     }
 
     /// Where "back one sentence" goes from a character `offset` in `chunks[chunk]`: to the start of this
-    /// sentence, or to the one before it when this one has only just begun.
+    /// sentence, or to the one before it when this one has only just begun. Looks at the whole text,
+    /// because a long sentence spans several chunks.
     static func sentenceBefore(_ chunks: [String], chunk: Int, offset: Int, grace: Int = 25) -> (chunk: Int, offset: Int) {
         guard chunks.indices.contains(chunk) else { return (0, 0) }
-        let starts = sentenceStarts(chunks[chunk])
-        let current = starts.lastIndex { $0 <= offset } ?? 0
-        if offset - starts[current] > grace { return (chunk, starts[current]) }
-        if current > 0 { return (chunk, starts[current - 1]) }
-        return chunk > 0 ? (chunk - 1, sentenceStarts(chunks[chunk - 1]).last!) : (0, 0)
-    }
+        let text = chunks.joined(separator: " ")
+        var chunkStarts: [Int] = []
+        _ = chunks.reduce(0) { chunkStarts.append($0); return $0 + $1.count + 1 }
+        let here = chunkStarts[chunk] + offset
 
-    /// Character offsets of the sentences in `text`; never empty.
-    private static func sentenceStarts(_ text: String) -> [Int] {
         let tokenizer = NLTokenizer(unit: .sentence)
         tokenizer.string = text
-        let starts = tokenizer.tokens(for: text.startIndex..<text.endIndex)
-            .map { text.distance(from: text.startIndex, to: $0.lowerBound) }
-        return starts.isEmpty ? [0] : starts
+        var current = 0, previous = 0 // sentence starts, as character offsets in `text`
+        var index = text.startIndex, at = 0
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            at += text.distance(from: index, to: range.lowerBound)
+            index = range.lowerBound
+            guard at <= here else { return false }
+            (previous, current) = (current, at)
+            return true
+        }
+        let target = here - current > grace ? current : previous
+        let goal = chunkStarts.lastIndex { $0 <= target } ?? 0
+        return (goal, min(target - chunkStarts[goal], chunks[goal].count))
     }
 
     /// Splits one over-long sentence at ; : , — or, as a last resort, at a space.

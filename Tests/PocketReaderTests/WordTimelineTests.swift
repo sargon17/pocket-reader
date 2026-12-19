@@ -54,6 +54,14 @@ final class WordTimelineTests: XCTestCase {
         XCTAssertEqual(back(0, 3), [0, 0])
     }
 
+    func testSentenceBeforeSkipsTheMiddleOfASplitSentence() {
+        let chunks = ["Short one.", "The aligner listens to the audio and the exact text,", "then reports when each word starts and ends.", "Last."]
+        func back(_ c: Int, _ o: Int) -> [Int] { let r = Chunker.sentenceBefore(chunks, chunk: c, offset: o); return [r.chunk, r.offset] }
+        XCTAssertEqual(back(2, 5), [1, 0]) // not the "then…" piece
+        XCTAssertEqual(back(1, 4), [0, 0])
+        XCTAssertEqual(back(3, 0), [1, 0])
+    }
+
     func testSecondChunkLimit() {
         let text = (1...12).map { "Sentence number \($0) has a few more words in it." }.joined(separator: " ")
         let chunks = Chunker.chunks(text, second: 160)

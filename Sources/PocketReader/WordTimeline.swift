@@ -112,10 +112,10 @@ final class WordClock: ObservableObject {
     private var segments: [Segment] = []
     private var timer: Timer?
 
-    func begin(_ chunks: [String]) {
+    func begin(_ chunks: [String], at first: Int = 0) {
         self.chunks = chunks
         tracks = [:]; segments = []
-        position = (0, 0)
+        position = (first, 0)
         word = ""
         updateTimer()
     }

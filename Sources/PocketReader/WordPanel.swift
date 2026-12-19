@@ -70,7 +70,6 @@ struct WordReaderView: View {
         let shape = RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
         ZStack(alignment: .bottom) {
             FocusWord(word: clock.word, width: Self.size.width)
-                .opacity(speaker.state == .paused ? 0.6 : 1)
                 .frame(maxHeight: .infinity)
                 .padding(.bottom, 22)
                 .accessibilityHidden(true) // the same words are being spoken
