@@ -4,11 +4,13 @@
 #   scripts/pr.sh read "some text"       read the given text
 #   scripts/pr.sh pause | stop           pause/resume, or stop
 #   scripts/pr.sh speed 1.5              set the speed (1.0–2.0)
+#   scripts/pr.sh back                   back one sentence
+#   scripts/pr.sh words on|off           word reader panel
 #   scripts/pr.sh login on|off           launch at login
 set -euo pipefail
 cmd="${1:-toggle}"; arg="${2:-}"
 case "$cmd" in
-  read) name=read-text ;; speed) name=set-speed ;; login) name=launch-at-login ;; *) name="$cmd" ;;
+  read) name=read-text ;; speed) name=set-speed ;; login) name=launch-at-login ;; words) name=word-reader ;; *) name="$cmd" ;;
 esac
 exec /usr/bin/swift -e '
 import Foundation

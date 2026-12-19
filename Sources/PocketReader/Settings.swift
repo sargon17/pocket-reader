@@ -17,6 +17,11 @@ enum Settings {
         get { d.string(forKey: "voice") ?? defaultVoice }
         set { d.set(newValue, forKey: "voice") }
     }
+    /// Show the words one at a time while reading.
+    static var wordReader: Bool {
+        get { d.bool(forKey: "wordReader") }
+        set { d.set(newValue, forKey: "wordReader") }
+    }
     /// Where voices download from. Override: `defaults write dev.pocketreader.PocketReader voiceBaseURL -string <url>`.
     static var voiceBaseURL: URL {
         d.string(forKey: "voiceBaseURL").flatMap(URL.init(string:)) ?? URL(string: defaultVoiceBaseURL)!

@@ -35,6 +35,16 @@ Voices download from the release `voices-english_2026-10` of this repository; to
 defaults write dev.pocketreader.PocketReader voiceBaseURL -string "https://example.com/voices/"
 ```
 
+## Word Reader
+
+**⋯ › Word Reader** shows the words one at a time in a floating panel, in step with the voice. One letter of each
+word stays in the same place, so the eyes do not move. Drag the panel anywhere; it remembers the place and never takes
+the keyboard focus. Its buttons go back one sentence, pause and stop.
+
+The first time, it downloads a 205 MB model that finds when each word is spoken (kept in
+`~/Library/Application Support/PocketReader/aligner`). Until it is there, the timing is estimated.
+**⋯ › Remove Word Timing Model** deletes it. The model is for **non-commercial use only** (CC BY-NC 4.0).
+
 ## Permissions
 
 - **Accessibility** (System Settings › Privacy & Security › Accessibility): needed to read the selection and to send ⌘C.
@@ -54,7 +64,8 @@ defaults write dev.pocketreader.PocketReader voiceBaseURL -string "https://examp
 | Engine | the panel shows "Loading engine…" at launch, and **Retry** if it fails |
 | Launch at login | menu toggle (`SMAppService`) |
 
-From the shell (`scripts/pr.sh`): `toggle`, `read "text"`, `pause`, `stop`, `speed 1.5`, `login on|off`.
+From the shell (`scripts/pr.sh`): `toggle`, `read "text"`, `pause`, `stop`, `speed 1.5`, `back`, `words on|off`,
+`login on|off`.
 
 Logs: `~/Library/Logs/PocketReader/app.log` (engine load, voice downloads, grab source, chunk timings,
 first-audio latency, underruns).
@@ -75,6 +86,11 @@ first-audio latency, underruns).
    chunk generates while the current one plays. At most ~30 s of audio is queued ahead.
 6. **Playback** – `AVAudioPlayerNode → AVAudioUnitTimePitch → mixer`. `rate` sets the speed and keeps the pitch;
    the unit is bypassed at 1.0×.
+7. **Word times** (Word Reader on) – when a chunk is complete, `libaudiocpp.dylib` (audio.cpp, Metal) aligns its audio
+   with its text on a separate queue: about 0.5 s for 26 s of speech on the M3 Pro. Numbers and non-Latin words, which
+   the model cannot time, share the gap between their neighbours. The second chunk is capped at 160 characters,
+   so its times are ready before it plays.
+8. **Word on screen** – `WordClock` turns the player's sample time, minus the output latency, into a word 60 times a second.
 
 Measured in the spike on the M3 Pro (2026-10): first audio 40–60 ms after the stream starts.
 
@@ -86,6 +102,10 @@ Measured in the spike on the M3 Pro (2026-10): first audio 40–60 ms after the 
   Swift package builds and tests without it.
 - **Voices as files**: michael in the bundle, the others downloaded on demand and verified (size + SHA-256)
   before they are used.
+- **Forced alignment for the word times**, as T3 Code does: Pocket TTS itself does not report them. The aligner library
+  is built from source with only this one model (6 MB): the release binaries also link eSpeak-ng, which is GPL-3.0.
+- **The aligner model is downloaded, not bundled**: it is 205 MB and non-commercial. If Pocket Reader is ever sold,
+  replace it.
 - **Speed by time-stretch on the client** (`AVAudioUnitTimePitch`, overlap 16). Pocket TTS has no speed
   parameter, and stretching clean 1× speech keeps every word.
 - **One stream at a time**, in order. Generation is CPU-bound, so parallel streams would not be faster.

@@ -5,9 +5,11 @@ import NaturalLanguage
 /// The first piece is short (≤ 100 chars) so audio starts fast. Later pieces pack whole
 /// sentences up to `max` chars: each request has a fixed overhead, and on this Mac short
 /// requests ran ~2× real time but long ones ~5×, which 2× playback needs.
+/// `second` limits the second piece, for the word reader: word times exist only once a piece is complete,
+/// and the second one starts playing soon after the first.
 /// Sentences longer than the limit are split at clause marks or spaces.
 enum Chunker {
-    static func chunks(_ text: String, first maxFirst: Int = 100, max maxLen: Int = 400, min minLen: Int = 40) -> [String] {
+    static func chunks(_ text: String, first maxFirst: Int = 100, second maxSecond: Int = 400, max maxLen: Int = 400, min minLen: Int = 40) -> [String] {
         let clean = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
@@ -26,7 +28,7 @@ enum Chunker {
         var out: [String] = []
         var current = ""
         for sentence in sentences {
-            let limit = out.isEmpty ? maxFirst : maxLen
+            let limit = out.isEmpty ? maxFirst : out.count == 1 ? maxSecond : maxLen
             for piece in split(sentence, limit: limit) {
                 if current.isEmpty {
                     current = piece
@@ -40,6 +42,26 @@ enum Chunker {
         }
         if !current.isEmpty { out.append(current) }
         return out
+    }
+
+    /// Where "back one sentence" goes from a character `offset` in `chunks[chunk]`: to the start of this
+    /// sentence, or to the one before it when this one has only just begun.
+    static func sentenceBefore(_ chunks: [String], chunk: Int, offset: Int, grace: Int = 25) -> (chunk: Int, offset: Int) {
+        guard chunks.indices.contains(chunk) else { return (0, 0) }
+        let starts = sentenceStarts(chunks[chunk])
+        let current = starts.lastIndex { $0 <= offset } ?? 0
+        if offset - starts[current] > grace { return (chunk, starts[current]) }
+        if current > 0 { return (chunk, starts[current - 1]) }
+        return chunk > 0 ? (chunk - 1, sentenceStarts(chunks[chunk - 1]).last!) : (0, 0)
+    }
+
+    /// Character offsets of the sentences in `text`; never empty.
+    private static func sentenceStarts(_ text: String) -> [Int] {
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        let starts = tokenizer.tokens(for: text.startIndex..<text.endIndex)
+            .map { text.distance(from: text.startIndex, to: $0.lowerBound) }
+        return starts.isEmpty ? [0] : starts
     }
 
     /// Splits one over-long sentence at ; : , — or, as a last resort, at a space.

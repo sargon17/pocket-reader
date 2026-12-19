@@ -33,7 +33,7 @@ a ⌘C key event, which the App Store sandbox does not allow.
 ## Build the engine and the models
 
 The app speaks with the C++/ONNX engine inside the app bundle (no Python, no `uv` for users).
-Two build steps feed `scripts/build-app.sh`; it runs both for you, and each skips when nothing changed.
+Three build steps feed `scripts/build-app.sh`; it runs them for you, and each skips when nothing changed.
 
 1. **Engine**, `scripts/build-engine.sh`: builds `third_party/PocketTTS.cpp` (Release, arm64) into
    `build/engine/libpocket_tts.dylib` and `libonnxruntime.1.23.2.dylib`. It needs Xcode's command line tools and
@@ -45,6 +45,9 @@ Two build steps feed `scripts/build-app.sh`; it runs both for you, and each skip
    `models/english_2026-10.sha256` pins them. A different checksum fails the script. The first export takes about
    1 minute. Run it once per machine. `scripts/export-models.sh <voice-id>...` also exports other voices.
    Models are not in git.
+3. **Word aligner**, `scripts/build-aligner.sh`: builds audio.cpp (pinned commit, only the MMS forced aligner) into
+   `build/aligner/libaudiocpp.dylib`. A cold build fetches the source with git and takes about 80 s. Its model is not
+   part of the app: Word Reader downloads it.
 
 The bundle then holds the dylibs in `Contents/Frameworks` and the models and michael in
 `Contents/Resources/Engine`. Everything is signed inside-out (dylibs, then the app) with the hardened runtime and no
