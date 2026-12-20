@@ -71,7 +71,7 @@ final class Speaker: ObservableObject {
     }
 
     private func chunked(_ text: String) -> [String] {
-        align == nil ? Chunker.chunks(text) : Chunker.chunks(text, second: 160)
+        align == nil ? Chunker.chunks(text) : Chunker.chunks(text, early: 160)
     }
 
     /// Reads again from the start of this sentence, or from the one before if this one just began.
