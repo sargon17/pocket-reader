@@ -512,7 +512,9 @@ pub fn show_current_chapter(s: &Page, tx: &mut Tx) {
 
 fn contents_panel(s: &Page, p: &Pal, r: &Reader) -> El {
     let c = &r.contents;
-    let height = if c.chapters.is_empty() { 200.0f32 } else { 460.0 }.min((s.pane.1 - 24.0).max(160.0));
+    // Ends above the control bar, so the last row never sits over the transport.
+    let room = s.pane.1 - (s.header() - 6.0) - BAR_H - 8.0;
+    let height = if c.chapters.is_empty() { 200.0f32 } else { 460.0 }.min(room.max(160.0));
     let numbers = c.numbers.iter().fold(row().grow(1.0).items_start().gap(8.0), |row_, n| {
         row_.child(col().grow(1.0).gap(2.0).child(text(n.value.clone()).font(tnum(20.0, 600.0)).color(p.label).nowrap()).child(text(n.label.clone()).font(SANS(11.0, 400.0)).color(p.secondary).nowrap()))
     });
