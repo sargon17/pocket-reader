@@ -9,14 +9,15 @@ struct ReaderView: View {
     @State private var scrubbing: Double?
     @State private var showsContents = false
     @State private var showsCredits = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(spacing: 0) {
-            text
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) { notice }
-            controls
+        // The text runs under the controls, which sit on a material: no hard line between them.
+        ZStack(alignment: .bottom) {
+            text.frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 0) {
+                notice
+                controls
+            }
         }
         .background(Color(nsColor: .textBackgroundColor))
         .navigationTitle(reader.item.title)
@@ -48,56 +49,68 @@ struct ReaderView: View {
             } else {
                 switch settings.look {
                 case .cover:
-                    PlayingCover(reader: reader, file: library.cover(reader.item.id)).transition(.opacity)
+                    // The cover and the word stay clear of the controls; only the page runs under them.
+                    PlayingCover(reader: reader, file: library.cover(reader.item.id)).padding(.bottom, Self.barHeight)
                 case .word:
                     WordView(word: reader.word.text)
                         .contentShape(Rectangle())
                         .onTapGesture { reader.toggle() }
                         .accessibilityLabel(reader.word.text)
                         .accessibilityAddTraits(.updatesFrequently)
-                        .transition(.opacity)
+                        .padding(.bottom, Self.barHeight)
                 case .page:
                     PageView(reader: reader, word: reader.word, textSize: settings.textSize, follows: reader.followsWord)
-                        .transition(.opacity)
                 }
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: settings.look)
+        // No animation between views: they change from the keyboard (⌘1–3) as often as from the menu.
     }
 
     @ViewBuilder private var notice: some View {
         if let message = reader.message {
             Text(message).font(.callout).multilineTextAlignment(.center)
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(.regularMaterial, in: .rect(cornerRadius: 10))
-                .padding()
+                .padding(.horizontal, 16).padding(.vertical, 9)
+                .background(.regularMaterial, in: .capsule)
+                .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                .padding(.bottom, 12)
                 .onTapGesture { reader.message = nil }
-                .transition(.opacity)
         } else if settings.look == .page, !reader.followsWord {
-            Button("Back to the Word", systemImage: "arrow.up.and.down.text.horizontal") { reader.followsWord = true }
-                .controlSize(.large)
-                .padding()
-                .transition(.opacity)
+            Button { reader.followsWord = true } label: {
+                Label("Back to the Word", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .background(.regularMaterial, in: .capsule)
+                    .overlay { Capsule().strokeBorder(.primary.opacity(0.08), lineWidth: 0.5) }
+                    .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(Glyph())
+            .padding(.bottom, 12)
         }
     }
 
     // MARK: Controls
 
-    /// Left of Play is what you hear, right of it what you see.
+    private static let barHeight: CGFloat = 76
+
+    /// One quiet bar. The transport is in the middle: left of Play is what you hear, right of it what you see.
+    /// Where you are sits on the left, how long is left on the right, next to the speed that changes it.
     private var controls: some View {
-        VStack(spacing: 6) {
-            Slider(value: .init(get: { scrubbing ?? reader.progress }, set: { scrubbing = $0 })) { editing in
-                if !editing, let to = scrubbing { reader.jump(to: Int(to * Double(reader.book.length))); scrubbing = nil }
-            }
-            .controlSize(.small)
-            .accessibilityLabel("Place in the text")
-            HStack(spacing: 0) {
-                Button("Page \(page) of \(reader.pages.count)") { showsContents = true }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-                    .help("Contents and pages")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 14) {
+        VStack(spacing: 10) {
+            Scrubber(value: reader.progress, scrubbing: $scrubbing) { reader.jump(to: Int($0 * Double(reader.book.length))) }
+            ZStack {
+                HStack(spacing: 12) {
+                    Button("Page \(page) of \(reader.pages.count)") { showsContents = true }
+                        .buttonStyle(.plain)
+                        .help("Contents and pages (⌘T)")
+                    Spacer(minLength: 0)
+                    speed
+                    Text(reader.atEnd ? "Finished" : "\(left.readingTime) left")
+                }
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                HStack(spacing: 20) {
                     voice
                     button("Back One Sentence", "backward.end.fill", key: "←") { reader.back() }
                         .contextMenu { chapterButton("Previous Chapter", reader.previousChapter) }
@@ -106,20 +119,12 @@ struct ReaderView: View {
                         .contextMenu { chapterButton("Next Chapter", reader.nextChapter) }
                     look
                 }
-                HStack(spacing: 10) {
-                    speed
-                    Text(reader.atEnd ? "Finished" : "\(left.readingTime) left").foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .font(.callout.monospacedDigit())
-            .lineLimit(1)
         }
         .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 14)
         .background(.bar)
-        .overlay(alignment: .top) { Divider() }
     }
 
     private var page: Int {
@@ -134,28 +139,27 @@ struct ReaderView: View {
         scrubbing.map { settings.seconds(for: Int((1 - $0) * Double(reader.book.length))) } ?? reader.timeLeft
     }
 
+    /// The largest glyph in the bar: hierarchy by size, not by a filled shape.
     private var playButton: some View {
         Button { reader.toggle() } label: {
-            ZStack {
-                Circle().fill(.primary)
-                if reader.isLoading { ProgressView().controlSize(.small).colorInvert() } else {
+            Group {
+                if reader.isLoading { ProgressView().controlSize(.small) } else {
                     Image(systemName: reader.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 17, weight: .semibold)).foregroundStyle(Color(nsColor: .textBackgroundColor))
-                        .contentTransition(.symbolEffect(.replace))
-                        .offset(x: reader.isPlaying ? 0 : 1.5)
+                        .font(.system(size: 24))
+                        .contentTransition(.symbolEffect(.replace.downUp))
                 }
             }
-            .frame(width: 40, height: 40)
-            .contentShape(Circle())
+            .frame(width: 36, height: 36)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressScaleStyle())
+        .buttonStyle(Glyph())
         .help(reader.isPlaying ? "Pause (Space)" : "Play (Space)")
         .accessibilityLabel(reader.isPlaying ? "Pause" : "Play")
     }
 
     private func button(_ label: String, _ symbol: String, key: String, action: @escaping () -> Void) -> some View {
         Button(action: action) { Image(systemName: symbol).font(.system(size: 15)).frame(width: 28, height: 28).contentShape(Rectangle()) }
-            .buttonStyle(.borderless)
+            .buttonStyle(Glyph())
             .help("\(label) (\(key))")
             .accessibilityLabel(label)
     }
@@ -177,8 +181,8 @@ struct ReaderView: View {
         } label: {
             Text(settings.voiceOn ? Self.times(settings.rate) : "\(Int(settings.pace)) wpm")
         }
-        .menuStyle(.button)
-        .controlSize(.small)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .fixedSize()
         .help(settings.voiceOn ? "Speed of the voice" : "Words a minute without the voice")
         .accessibilityLabel(settings.voiceOn ? "Speed \(Self.times(settings.rate))" : "\(Int(settings.pace)) words a minute")
@@ -192,7 +196,7 @@ struct ReaderView: View {
                 .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: 15)).frame(width: 28, height: 28).contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(Glyph(dimmed: !settings.voiceOn))
         .help(settings.voiceOn ? "Turn the Voice Off (M)" : "Turn the Voice On (M)")
         .accessibilityLabel("Voice")
         .accessibilityValue(settings.voiceOn ? "On" : "Off")
@@ -233,6 +237,7 @@ struct ReaderView: View {
         } label: {
             Label("Options", systemImage: "ellipsis.circle")
         }
+        .menuIndicator(.hidden)
         .help("Voice, text size and credits")
     }
 
@@ -336,5 +341,60 @@ struct CreditsView: View {
             .padding(12)
         }
         .frame(width: 560, height: 520)
+    }
+}
+
+/// A bare glyph that answers the press at once: a small scale and fade on mouse-down, back fast on release.
+private struct Glyph: ButtonStyle {
+    var dimmed = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .scaleEffect(configuration.isPressed ? 0.9 : 1)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+/// Where you are in the text: a thin line that thickens under the pointer, and follows it 1:1 while you drag.
+/// The jump happens on release; the page and time labels show the target while you drag.
+private struct Scrubber: View {
+    let value: Double
+    @Binding var scrubbing: Double?
+    let commit: (Double) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shown = scrubbing ?? value, active = hovering || scrubbing != nil
+        GeometryReader { box in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.12))
+                Capsule().fill(.primary.opacity(scrubbing == nil ? 0.5 : 0.8))
+                    .frame(width: max(box.size.width * shown, 0))
+            }
+            .frame(height: active ? 6 : 3)
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { scrubbing = min(max($0.location.x / max(box.size.width, 1), 0), 1) }
+                .onEnded { _ in
+                    if let to = scrubbing { commit(to) }
+                    scrubbing = nil
+                })
+        }
+        .frame(height: 14)
+        .onHover { hovering = $0 }
+        .animation(.spring(response: 0.25, dampingFraction: 1), value: active)
+        .accessibilityElement()
+        .accessibilityLabel("Place in the text")
+        .accessibilityValue("\(Int(shown * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: commit(min(value + 0.01, 1))
+            case .decrement: commit(max(value - 0.01, 0))
+            @unknown default: break
+            }
+        }
     }
 }

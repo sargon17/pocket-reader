@@ -211,26 +211,23 @@ private struct Row: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverView(item: item, file: cover, side: 48).frame(width: 34, height: 48)
+            CoverView(item: item, file: cover, side: 52).frame(width: 36, height: 52)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).fontWeight(.medium).lineLimit(2)
-                Text([item.author, detail].compactMap { $0 }.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text(item.title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
+                if let author = item.author { Text(author).lineLimit(1) }
+                Text(detail).monospacedDigit().foregroundStyle(.tertiary).lineLimit(1)
             }
-            Spacer(minLength: 0)
-            ZStack {
-                Circle().stroke(.quaternary, lineWidth: 2.5)
-                Circle().trim(from: 0, to: item.progress).stroke(.primary, style: .init(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
-            }
-            .frame(width: 18, height: 18)
-            .accessibilityHidden(true)
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
     }
 
+    /// How far, and how long is left. The title is enough for a text not started.
     private var detail: String {
         if item.progress >= 1 { return "Finished" }
         let left = ReadingSettings.shared.seconds(for: item.length - item.position).readingTime
-        return item.position == 0 ? left : "\(Int(item.progress * 100))%, \(left) left"
+        return item.position == 0 ? left : "\(Int(item.progress * 100))% · \(left) left"
     }
 }

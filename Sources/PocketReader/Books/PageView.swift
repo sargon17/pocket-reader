@@ -146,8 +146,9 @@ final class PageScrollView: NSScrollView {
             return
         }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.45
-            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            // Movement on screen: ease in and out, a little under the time between two lines read aloud.
+            context.duration = 0.35
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.2, 1)
             contentView.animator().setBoundsOrigin(target)
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
