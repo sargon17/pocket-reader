@@ -7,6 +7,7 @@
 #   scripts/pr.sh back                   back one sentence
 #   scripts/pr.sh words on|off           word reader panel
 #   scripts/pr.sh login on|off           launch at login
+#   scripts/pr.sh library [file]         show the library window, and add a file to it
 set -euo pipefail
 cmd="${1:-toggle}"; arg="${2:-}"
 case "$cmd" in

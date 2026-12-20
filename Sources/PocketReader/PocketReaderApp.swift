@@ -55,13 +55,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let on = (note.object as? String) == "on"
             MainActor.assumeIsolated { AppState.shared.setLaunchAtLogin(on) }
         }
+        dnc.addObserver(forName: .init("dev.pocketreader.library"), object: nil, queue: .main) { note in
+            let path = note.object as? String ?? ""
+            MainActor.assumeIsolated {
+                LibraryWindow.shared.show()
+                if !path.isEmpty { Books.shared.open([URL(fileURLWithPath: path)]) }
+            }
+        }
         dnc.addObserver(forName: .init("dev.pocketreader.set-speed"), object: nil, queue: .main) { note in
             guard let v = (note.object as? String).flatMap(Float.init) else { return }
             MainActor.assumeIsolated { AppState.shared.speaker.speed = min(max(v, Settings.minSpeed), Settings.maxSpeed) }
         }
     }
 
+    /// Open With, and files dropped on the Dock icon.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated {
+            LibraryWindow.shared.show()
+            Books.shared.open(urls)
+        }
+    }
+
+    /// Opening the app again (Finder, Spotlight, the Dock) shows the library.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainActor.assumeIsolated { LibraryWindow.shared.show() }
+        return false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { Books.shared.close() }
         MainActor.assumeIsolated { AppState.shared.shutdown() }
     }
 }

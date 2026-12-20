@@ -1,0 +1,236 @@
+import AppKit
+import Observation
+import ReaderCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The library window: what is open, what is being added, and what went wrong.
+@Observable @MainActor
+final class Books {
+    static let shared = Books()
+
+    let library = Library.shared
+    var selection: UUID? { didSet { if selection != oldValue { open(selection) } } }
+    private(set) var reader: Reader?
+    private(set) var isImporting = false
+
+    private func open(_ id: UUID?) {
+        reader?.close()
+        reader = id.flatMap(library.item).map { Reader(item: $0, library: library) }
+    }
+
+    /// Stops the book, when the menu bar starts to read a selection.
+    func pause() { reader?.pause() }
+
+    func close() {
+        reader?.close()
+    }
+
+    func open(_ urls: [URL]) {
+        for url in urls { add { try await Importer.read(url) } }
+    }
+
+    func paste() {
+        let board = NSPasteboard.general
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            return open(urls)
+        }
+        let text = board.string(forType: .string) ?? ""
+        add { try Importer.paste(text) }
+    }
+
+    func add(_ read: @escaping @Sendable () async throws -> ImportedText) {
+        isImporting = true
+        Task {
+            defer { isImporting = false }
+            do {
+                let imported = try await Task.detached(operation: read).value
+                let item = try library.add(imported)
+                selection = nil // the same text again gets a new reader, with its new cover and chapters
+                selection = item.id
+            } catch {
+                Log.info("library: import failed: \(error)")
+                LibraryWindow.shared.refuse(error.localizedDescription)
+            }
+        }
+    }
+
+    func delete(_ id: UUID) {
+        if selection == id { selection = nil }
+        library.delete(id)
+    }
+}
+
+/// The window is AppKit, so the menu bar, the Dock, the shortcut and Open With can all show it.
+/// While it is open the app is in the Dock and the ⌘-Tab list, as Mac users expect of a window.
+@MainActor
+final class LibraryWindow: NSObject, NSWindowDelegate {
+    static let shared = LibraryWindow()
+    private var window: NSWindow?
+
+    func show() {
+        if window == nil {
+            let host = NSHostingController(rootView: LibraryView())
+            host.sceneBridgingOptions = [.toolbars, .title]
+            let window = NSWindow(contentViewController: host)
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.toolbarStyle = .unified
+            window.title = "Pocket Reader"
+            window.setContentSize(NSSize(width: 1040, height: 720))
+            window.minSize = NSSize(width: 640, height: 420)
+            window.isReleasedWhenClosed = false
+            window.delegate = self
+            window.setFrameAutosaveName("Library")
+            if !window.setFrameUsingName("Library") { window.center() }
+            self.window = window
+        }
+        NSApp.setActivationPolicy(.regular)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Why a file did not open, as a sheet on the window. Several wait their turn.
+    func refuse(_ reason: String) {
+        refusals.append(reason)
+        if refusals.count == 1 { showRefusal() }
+    }
+    private var refusals: [String] = []
+
+    private func showRefusal() {
+        guard let reason = refusals.first else { return }
+        let alert = NSAlert()
+        alert.messageText = "Can’t open this"
+        alert.informativeText = reason
+        guard let window else { alert.runModal(); return refusalEnded() }
+        alert.beginSheetModal(for: window) { _ in MainActor.assumeIsolated { self.refusalEnded() } }
+    }
+
+    private func refusalEnded() {
+        refusals.removeFirst()
+        showRefusal()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        Books.shared.close()
+        Books.shared.selection = nil
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
+struct LibraryView: View {
+    @State private var books = Books.shared
+    @State private var picksFile = false
+    @State private var deleting: LibraryItem?
+    @State private var isTargeted = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $books.selection) {
+                ForEach(books.library.items) { item in
+                    Row(item: item, cover: books.library.cover(item.id))
+                        .tag(item.id)
+                        .contextMenu { Button("Delete…") { deleting = item } }
+                }
+            }
+            .onDeleteCommand { deleting = books.selection.flatMap(books.library.item) }
+            .overlay { if books.library.items.isEmpty { Text("No texts").foregroundStyle(.tertiary) } }
+            .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 420)
+            .toolbar {
+                ToolbarItemGroup {
+                    Button("Paste", systemImage: "doc.on.clipboard") { books.paste() }
+                        .help("Add the text you copied (⌘V)")
+                    Button("Open File…", systemImage: "plus") { picksFile = true }
+                        .help("Open a PDF, EPUB, text or Markdown file (⌘O)")
+                }
+            }
+        } detail: {
+            if let reader = books.reader {
+                ReaderView(reader: reader, library: books.library).id(reader.item.id)
+            } else {
+                empty
+            }
+        }
+        .overlay { if books.isImporting { ProgressView("Opening…").padding(24).background(.regularMaterial, in: .rect(cornerRadius: 12)) } }
+        .overlay { if isTargeted { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 3).padding(4).allowsHitTesting(false) } }
+        .onDrop(of: [.fileURL, .plainText], isTargeted: $isTargeted, perform: drop)
+        .background {
+            Group {
+                Button("Paste") { books.paste() }.keyboardShortcut("v")
+                Button("Open") { picksFile = true }.keyboardShortcut("o")
+            }
+            .hidden()
+        }
+        .fileImporter(isPresented: $picksFile, allowedContentTypes: Importer.types, allowsMultipleSelection: true) { result in
+            if case .success(let urls) = result { books.open(urls) }
+        }
+        .confirmationDialog("Delete “\(deleting?.title ?? "")” and your place in it?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            presenting: deleting) { item in
+            Button("Delete", role: .destructive) { books.delete(item.id) }
+        }
+        .frame(minWidth: 640, minHeight: 420)
+    }
+
+    private var empty: some View {
+        ContentUnavailableView {
+            Label(books.library.items.isEmpty ? "Nothing to read yet" : "Pick a text", systemImage: "waveform")
+        } description: {
+            Text("Paste a text, or open a PDF, EPUB, text or Markdown file. You can also drop a file here.")
+        } actions: {
+            HStack {
+                Button("Paste Text") { books.paste() }
+                Button("Open File…") { picksFile = true }
+            }
+            .fixedSize()
+        }
+    }
+
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        var handled = false
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                handled = true
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in Books.shared.open([url]) }
+                }
+            } else if provider.canLoadObject(ofClass: String.self) {
+                handled = true
+                _ = provider.loadObject(ofClass: String.self) { text, _ in
+                    guard let text else { return }
+                    Task { @MainActor in Books.shared.add { try Importer.paste(text) } }
+                }
+            }
+        }
+        return handled
+    }
+}
+
+private struct Row: View {
+    let item: LibraryItem
+    let cover: URL
+
+    var body: some View {
+        HStack(spacing: 12) {
+            CoverView(item: item, file: cover, side: 48).frame(width: 34, height: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).fontWeight(.medium).lineLimit(2)
+                Text([item.author, detail].compactMap { $0 }.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            ZStack {
+                Circle().stroke(.quaternary, lineWidth: 2.5)
+                Circle().trim(from: 0, to: item.progress).stroke(.primary, style: .init(lineWidth: 2.5, lineCap: .round)).rotationEffect(.degrees(-90))
+            }
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var detail: String {
+        if item.progress >= 1 { return "Finished" }
+        let left = ReadingSettings.shared.seconds(for: item.length - item.position).readingTime
+        return item.position == 0 ? left : "\(Int(item.progress * 100))%, \(left) left"
+    }
+}

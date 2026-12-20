@@ -19,10 +19,13 @@ Contents:
 | SentencePiece 0.2.1 (Google) | turns text into tokens | Apache-2.0 | https://github.com/google/sentencepiece |
 | audio.cpp (commit ae2820b, ShugoAI LLC, with changes by pingdotgg) | finds when each word is spoken, for Word Reader (`libaudiocpp.dylib`) | Apache-2.0 | https://github.com/pingdotgg/audio.cpp |
 | dr_libs: dr_wav, dr_mp3, dr_flac (David Reid) | audio file support inside the engine | public domain (Unlicense) or MIT-0, your choice | https://github.com/mackron/dr_libs |
+| ZIPFoundation 0.9.21 (Thomas Zoechling) | opens EPUB files, in the library | MIT | https://github.com/weichsel/ZIPFoundation |
 | pocket-tts 4.0.1 (Kyutai) | the model exporter (`tools/export_onnx.py`) is derived from it; it is a build tool and is not in the app | MIT | https://github.com/kyutai-labs/pocket-tts |
 
-The Swift app uses only Apple system frameworks (AppKit, SwiftUI, AVFoundation, Carbon, CryptoKit,
-NaturalLanguage, ServiceManagement and others). It has no Swift package dependencies.
+Besides Apple system frameworks (AppKit, SwiftUI, AVFoundation, PDFKit, MediaPlayer, Carbon, CryptoKit,
+NaturalLanguage, ServiceManagement and others), the Swift app uses one Swift package: ZIPFoundation, through
+`ReaderCore` (the text, EPUB, PDF and Markdown code it shares with the iPhone app). Its licence is MIT,
+"Copyright (c) 2017-2026 Thomas Zoechling"; the MIT text is in section 4.
 
 Notes:
 
