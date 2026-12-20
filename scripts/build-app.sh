@@ -3,7 +3,8 @@
 #
 # The bundle holds the C++/ONNX engine: the two dylibs in Contents/Frameworks, the models and
 # the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
-# and scripts/export-models.sh makes the models (both skip when nothing changed).
+# and scripts/export-models.sh makes the models; scripts/build-aligner.sh builds the word
+# aligner dylib for the word reader (all skip when nothing changed).
 #
 # Development (default): signs with the "Apple Development" identity, so the
 # Accessibility grant survives rebuilds (an ad-hoc signature changes every build
@@ -20,6 +21,7 @@ cd "$(dirname "$0")/.."
 
 [ -f Resources/voices.json ] || { echo "error: Resources/voices.json is missing" >&2; exit 1; }
 scripts/build-engine.sh
+scripts/build-aligner.sh
 ENGINE_MODELS="$(scripts/export-models.sh | tee /dev/stderr | tail -n 1)"
 swift build -c release --arch arm64
 APP="build/Pocket Reader.app"
@@ -39,8 +41,10 @@ cp build/engine/onnxruntime-LICENSE.txt "$LIC/onnxruntime-LICENSE.txt"
 cp build/engine/onnxruntime-ThirdPartyNotices.txt "$LIC/onnxruntime-ThirdPartyNotices.txt"
 cp third_party/PocketTTS.cpp/LICENSE "$LIC/PocketTTS.cpp-LICENSE.txt"
 
+cp build/aligner/audio.cpp-LICENSE.txt build/aligner/audio.cpp-ThirdPartyNotices.txt "$LIC/"
+
 # Engine: dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.
-cp build/engine/libpocket_tts.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
+cp build/aligner/libaudiocpp.dylib build/engine/libpocket_tts.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
 ENGINE="$APP/Contents/Resources/Engine"
 mkdir -p "$ENGINE/models" "$ENGINE/voices"
 for f in flow_lm_main.onnx flow_lm_flow_int8.onnx mimi_decoder_int8.onnx text_conditioner.onnx tokenizer.model; do

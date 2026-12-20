@@ -11,6 +11,9 @@ final class AppState: ObservableObject {
     let engine = SpeechEngine()
     let voices = VoiceStore()
     let speaker = Speaker()
+    let aligner = WordAligner()
+    /// Show the words one at a time while reading.
+    @Published private(set) var wordReader = Settings.wordReader
     @Published var voice: String = Settings.voice { didSet { Settings.voice = voice } }
     @Published private(set) var trusted = TextGrabber.isTrusted
     @Published private(set) var lastMessage = ""
@@ -18,6 +21,7 @@ final class AppState: ObservableObject {
 
     static let shortcutLabel = "⌥Esc"
     private var hotKey: HotKey?
+    private var wordPanel: WordPanelController?
     private var bag = Set<AnyCancellable>()
 
     private init() {
@@ -27,6 +31,7 @@ final class AppState: ObservableObject {
         voices.onError = { [weak self] message in self?.lastMessage = message }
         speaker.onError = { [weak self] message in self?.lastMessage = message }
         speaker.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
+        aligner.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
     }
 
     func start() {
@@ -35,6 +40,8 @@ final class AppState: ObservableObject {
         if hotKey == nil { lastMessage = "Could not register \(Self.shortcutLabel)" }
         if !TextGrabber.isTrusted { TextGrabber.requestTrust() }
         engine.start()
+        wordPanel = WordPanelController(state: self)
+        if wordReader { setWordReader(true) }
         // Pick up the Accessibility grant without a relaunch.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -103,6 +110,30 @@ final class AppState: ObservableObject {
         if voice == id { voice = Settings.defaultVoice }
     }
 
+    /// Turns the word panel on or off. Turning it on downloads the word timing model when it is missing;
+    /// until that is ready, the word times are estimated.
+    func setWordReader(_ on: Bool) {
+        wordReader = on
+        Settings.wordReader = on
+        Log.info("words: word reader \(on ? "on" : "off")")
+        if on {
+            let aligner = aligner
+            speaker.align = { tokens, samples in
+                await aligner.align(tokens, samples: samples, sampleRate: WordClock.sampleRate)
+            }
+            aligner.start()
+        } else {
+            speaker.align = nil
+            aligner.stop()
+        }
+    }
+
+    /// Deletes the word timing model. The word reader needs it, so it turns off too.
+    func deleteWordModel() {
+        setWordReader(false)
+        aligner.deleteModel()
+    }
+
     func setLaunchAtLogin(_ on: Bool) {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
@@ -115,7 +146,9 @@ final class AppState: ObservableObject {
     }
 
     /// At exit the speaker stops; the engine is not torn down, the process end frees it.
+    /// The aligner must be (see `AlignerCore.close`).
     func shutdown() {
         speaker.stop()
+        aligner.shutdown()
     }
 }

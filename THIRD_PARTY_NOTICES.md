@@ -17,6 +17,7 @@ Contents:
 | PocketTTS.cpp (VolgaGerm, commit e801e7d) with our patches | the speech engine (`libpocket_tts.dylib`) | MIT | https://github.com/VolgaGerm/PocketTTS.cpp |
 | ONNX Runtime 1.23.2 (Microsoft) | runs the model files (`libonnxruntime.1.23.2.dylib`) | MIT | https://github.com/microsoft/onnxruntime |
 | SentencePiece 0.2.1 (Google) | turns text into tokens | Apache-2.0 | https://github.com/google/sentencepiece |
+| audio.cpp (commit ae2820b, ShugoAI LLC, with changes by pingdotgg) | finds when each word is spoken, for Word Reader (`libaudiocpp.dylib`) | Apache-2.0 | https://github.com/pingdotgg/audio.cpp |
 | dr_libs: dr_wav, dr_mp3, dr_flac (David Reid) | audio file support inside the engine | public domain (Unlicense) or MIT-0, your choice | https://github.com/mackron/dr_libs |
 | pocket-tts 4.0.1 (Kyutai) | the model exporter (`tools/export_onnx.py`) is derived from it; it is a build tool and is not in the app | MIT | https://github.com/kyutai-labs/pocket-tts |
 
@@ -29,6 +30,9 @@ Notes:
   listed in `third_party/PocketTTS.cpp/PATCHES.md`.
 - ONNX Runtime is the unmodified Microsoft release. Its own bundled list of third-party notices
   (`ThirdPartyNotices.txt`, in the ONNX Runtime release archive) applies to it.
+- audio.cpp is unmodified and built with only its MMS forced aligner, without eSpeak-ng. Its licence, and those of
+  the libraries inside it (ggml, SentencePiece, utf8proc, LZ4, cJSON, libyaml), are in `audio.cpp-LICENSE.txt` and
+  `audio.cpp-ThirdPartyNotices.txt`.
 - SentencePiece is used as a static library inside `libpocket_tts.dylib`, unmodified except for a build-time
   compatibility patch of one header.
 - pocket-tts is licensed MIT by Kyutai. The MIT text is in section 4.
@@ -46,6 +50,12 @@ FP32). Kyutai did not make or endorse these changes, and does not endorse Pocket
 The model card also asks that the model is not used for voice impersonation without consent, for
 disinformation or deception, or for illegal, harmful or abusive content. Pocket Reader only reads text the user
 selects, aloud, in one of the voices listed below.
+
+**MMS-300M forced aligner** (optional, for Word Reader), from Meta's Massively Multilingual Speech project, adapted by
+Mahmoud Ashraf and converted to GGUF by yashsingh1, https://huggingface.co/yashsingh1/mms-forced-aligner-gguf, licensed
+under [Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0)](https://creativecommons.org/licenses/by-nc/4.0/):
+**non-commercial use only**. It is not in the app or this repository. The app downloads it, unchanged, from that page when the
+user turns Word Reader on.
 
 ## 3. Voices
 

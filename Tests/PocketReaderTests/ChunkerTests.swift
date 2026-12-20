@@ -15,6 +15,14 @@ final class ChunkerTests: XCTestCase {
         XCTAssertTrue(c.dropFirst().allSatisfy { $0.count <= 400 })
     }
 
+    func testEarlyLimitCoversTheSecondAndThirdPiece() {
+        let s = Array(repeating: "This sentence has exactly fifty characters in it.", count: 20).joined(separator: " ")
+        let c = Chunker.chunks(s, early: 160)
+        XCTAssertTrue(c[1...2].allSatisfy { $0.count <= 160 })
+        XCTAssertGreaterThan(c[3].count, 160)
+        XCTAssertEqual(c.joined(separator: " "), s)
+    }
+
     func testLongSentenceIsSplitUnderLimit() {
         let long = Array(repeating: "word", count: 200).joined(separator: " ") + "."
         let c = Chunker.chunks(long)

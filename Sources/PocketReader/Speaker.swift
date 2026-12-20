@@ -18,6 +18,10 @@ final class Speaker: ObservableObject {
     @Published private(set) var progress: Double = 0
     /// The voice id of the reading in progress (may differ from the selected one after a fallback).
     @Published private(set) var voice = ""
+    /// Follows the spoken word for the word panel.
+    let words = WordClock()
+    /// Times the words of finished audio. Set while the word reader is on.
+    var align: (([WordTimeline.Token], [Float]) async -> [ClosedRange<Double>]?)?
     /// Called with a message when a reading produced no audio because the engine failed.
     var onError: ((String) -> Void)?
 
@@ -30,6 +34,8 @@ final class Speaker: ObservableObject {
     private var producerDone = false
     private var firstAudioLogged = false
     // Now-playing bookkeeping (view only, does not affect playback).
+    private struct Source { var voice: String; var voiceFile: URL; var tts: SpeechEngine }
+    private var source: Source?
     private var chunkTexts: [String] = []
     private var chunkOffsets: [Int] = []
     private var totalChars = 0
@@ -46,6 +52,7 @@ final class Speaker: ObservableObject {
         applySpeed()
         // Higher overlap gives smoother time-stretching of speech (default 8, range 3–32).
         timePitch.overlap = 16
+        words.playhead = { [weak self] in self?.heardSample() }
     }
 
     var isActive: Bool { state != .idle }
@@ -57,17 +64,39 @@ final class Speaker: ObservableObject {
     }
 
     func speak(_ text: String, voice: String, voiceFile: URL, tts: SpeechEngine) {
+        let source = Source(voice: voice, voiceFile: voiceFile, tts: tts)
+        self.source = source
+        Log.info("speak: \(text.count) chars, voice=\(voice), speed=\(speed)")
+        play(chunked(text), from: 0, source: source)
+    }
+
+    private func chunked(_ text: String) -> [String] {
+        align == nil ? Chunker.chunks(text) : Chunker.chunks(text, early: 160)
+    }
+
+    /// Reads again from the start of this sentence, or from the one before if this one just began.
+    func backOneSentence() {
+        guard isActive, let source, !chunkTexts.isEmpty else { return }
+        let at = Chunker.sentenceBefore(chunkTexts, chunk: words.position.chunk, offset: words.position.offset)
+        // Cut the chunk there. What came before stays in the list, so another "back" can reach it.
+        let cut = chunkTexts[at.chunk]
+        let before = chunkTexts[..<at.chunk] + (at.offset > 0 ? [cut.prefix(at.offset).trimmingCharacters(in: .whitespaces)] : [])
+        Log.info("speak: back to chunk \(at.chunk), char \(at.offset)")
+        play(before + chunked(String(cut.dropFirst(at.offset))) + chunkTexts[(at.chunk + 1)...], from: before.count, source: source)
+    }
+
+    /// Reads `chunks` from index `first` to the end.
+    private func play(_ chunks: [String], from first: Int, source: Source) {
         stop()
-        let chunks = Chunker.chunks(text)
-        guard !chunks.isEmpty else { return }
+        guard chunks.indices.contains(first) else { return }
+        let (voice, voiceFile, tts) = (source.voice, source.voiceFile, source.tts)
         session += 1
         let mySession = session
         self.voice = voice
         state = .loading
         producerDone = false
         firstAudioLogged = false
-        resetNowPlaying(chunks)
-        Log.info("speak: \(text.count) chars, \(chunks.count) chunks, voice=\(voice), speed=\(speed)")
+        resetNowPlaying(chunks, first: first)
         do {
             if !engine.isRunning { try engine.start() }
         } catch {
@@ -79,7 +108,7 @@ final class Speaker: ObservableObject {
         let started = Date()
         task = Task { [weak self] in
             var firstError: Error?
-            for (i, chunk) in chunks.enumerated() {
+            for (i, chunk) in chunks.enumerated().dropFirst(first) {
                 guard let self, !Task.isCancelled, self.session == mySession else { return }
                 // Keep at most ~30 s of audio queued ahead of the playhead.
                 while self.pendingFrames > 30 * 24_000, !Task.isCancelled { try? await Task.sleep(nanoseconds: 100_000_000) }
@@ -106,11 +135,13 @@ final class Speaker: ObservableObject {
     private func stream(_ text: String, index: Int, voiceFile: URL, tts: SpeechEngine, session mySession: Int, started: Date) async throws {
         let t0 = Date()
         var samples = [Float]()
+        var spoken = [Float]() // the whole chunk, for the aligner
         var total = 0
         let flushFrames = 24_000 / 4 // 250 ms: a block this long is queued, so playback does not start dry
         for try await block in tts.stream(text: text, voiceFile: voiceFile) {
             try Task.checkCancellation()
             samples.append(contentsOf: block)
+            if align != nil { spoken.append(contentsOf: block) }
             if samples.count >= flushFrames {
                 total += samples.count
                 schedule(samples, chunk: index, session: mySession, started: started)
@@ -121,6 +152,39 @@ final class Speaker: ObservableObject {
         if !samples.isEmpty { total += samples.count; schedule(samples, chunk: index, session: mySession, started: started) }
         Log.info(String(format: "speak: chunk %d done, %.2f s audio in %.2f s (%d chars)",
                         index, Double(total) / 24_000, Date().timeIntervalSince(t0), text.count))
+        words.setTimes(chunk: index, spans: [], duration: Double(total) / 24_000)
+        if spoken.count == total { alignWords(of: text, index: index, samples: spoken, session: mySession) }
+    }
+
+    /// Replaces the estimated word times of a chunk by measured ones. Runs beside the next chunk's generation.
+    private func alignWords(of text: String, index: Int, samples: [Float], session mySession: Int) {
+        guard let align else { return }
+        Task {
+            let started = Date()
+            let spans = await align(WordTimeline.tokens(text), samples)
+            guard session == mySession, let spans else { return }
+            words.setTimes(chunk: index, spans: spans, duration: Double(samples.count) / 24_000)
+            Log.info(String(format: "words: chunk %d, %d words timed in %.2f s%@", index, spans.count,
+                            Date().timeIntervalSince(started), words.position.chunk == index && index > 0 ? " (already playing)" : ""))
+        }
+    }
+
+    /// The player's own clock: how many samples it has rendered, or nil when it does not play.
+    private func renderedSample() -> (sample: Double, at: AVAudioTime)? {
+        guard player.isPlaying, let node = player.lastRenderTime, node.isSampleTimeValid,
+              let time = player.playerTime(forNodeTime: node) else { return nil }
+        return (Double(time.sampleTime), node)
+    }
+
+    /// The sample that leaves the speakers now. The last rendered one is up to a render cycle old, and
+    /// still has to pass the time-pitch unit (about 85 ms, also when bypassed) and the output device
+    /// (Bluetooth adds a lot).
+    private func heardSample() -> Double? {
+        guard let (sample, time) = renderedSample() else { return nil }
+        let now = AVAudioTime.seconds(forHostTime: mach_absolute_time())
+        let age = time.isHostTimeValid ? now - AVAudioTime.seconds(forHostTime: time.hostTime) : 0
+        let latency = engine.outputNode.presentationLatency + timePitch.latency
+        return sample + (min(age, 0.25) - latency) * 24_000 * Double(speed)
     }
 
     private func schedule(_ samples: [Float], chunk: Int, session mySession: Int, started: Date) {
@@ -131,6 +195,7 @@ final class Speaker: ObservableObject {
         buf.floatChannelData![0].update(from: samples, count: samples.count)
         queued.append((chunk, Int(frames)))
         scheduledFrames[chunk, default: 0] += Int(frames)
+        words.scheduled(chunk: chunk, frames: Int(frames), now: renderedSample()?.sample ?? 0)
         if queued.count == 1 { updateNowPlaying() }
         player.scheduleBuffer(buf, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             Task { @MainActor in
@@ -153,14 +218,15 @@ final class Speaker: ObservableObject {
         if state == .loading { state = .speaking }
     }
 
-    private func resetNowPlaying(_ chunks: [String]) {
+    private func resetNowPlaying(_ chunks: [String], first: Int) {
         chunkTexts = chunks
+        words.begin(chunks, at: first)
         var offset = 0
         chunkOffsets = chunks.map { c in defer { offset += c.count }; return offset }
         totalChars = max(offset, 1)
         queued = []; scheduledFrames = [:]; playedFrames = [:]
-        currentText = chunks.first ?? ""
-        progress = 0
+        currentText = chunks[first]
+        progress = Double(chunkOffsets[first]) / Double(totalChars)
     }
 
     /// The buffer at the head of the queue is the one playing; progress is measured in characters.
@@ -176,6 +242,7 @@ final class Speaker: ObservableObject {
         guard session == mySession, producerDone, queued.isEmpty else { return }
         Log.info("speak: finished")
         player.stop()
+        words.end()
         state = .idle
     }
 
@@ -196,6 +263,7 @@ final class Speaker: ObservableObject {
         session += 1
         task?.cancel(); task = nil
         player.stop()
+        words.end()
         queued = []
         if state != .idle { Log.info("speak: stopped") }
         state = .idle

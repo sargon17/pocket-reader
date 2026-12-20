@@ -41,6 +41,7 @@ struct MenuView: View {
         .animation(stateAnimation, value: state.engine.status)
         .animation(stateAnimation, value: state.trusted)
         .animation(stateAnimation, value: state.voices.isDownloading)
+        .animation(stateAnimation, value: state.aligner.status)
         .animation(stateAnimation, value: state.lastMessage)
         .background {
             // ⌘Q keeps working while the panel is key, as before.
@@ -72,6 +73,19 @@ struct MenuView: View {
             Banner(icon: nil, tint: .secondary, title: "Downloading \(voice.name)…",
                    action: ("Cancel", { state.voices.cancelDownload(voice.id) }))
                 .transition(fade)
+        }
+        switch state.aligner.status {
+        case .downloading(let fraction):
+            Banner(icon: nil, tint: .secondary, title: "Downloading word timing… \(Int(fraction * 100))%",
+                   message: "Until then, word timing is estimated.",
+                   action: ("Cancel", { state.setWordReader(false) }))
+                .transition(fade)
+        case .failed(let reason):
+            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Word timing problem",
+                   message: reason, action: ("Retry", { state.aligner.start() }))
+                .transition(fade)
+        case .off, .loading, .ready:
+            EmptyView()
         }
         if !state.trusted {
             Banner(icon: "hand.raised.fill", tint: .orange, title: "Allow Accessibility access",
@@ -208,6 +222,12 @@ private struct NowPlayingHeader: View {
 private struct MoreMenu: View {
     @EnvironmentObject var state: AppState
 
+    private var wordReaderLabel: String {
+        if state.wordReader || state.aligner.isDownloaded { return "Word Reader" }
+        let size = ByteCountFormatter.string(fromByteCount: Int64(WordAligner.modelBytes), countStyle: .file)
+        return "Word Reader · \(size) download"
+    }
+
     var body: some View {
         Menu {
             Picker("Voice", selection: Binding(get: { state.voice }, set: { state.selectVoice($0) })) {
@@ -221,6 +241,10 @@ private struct MoreMenu: View {
                         Button(voice.name) { state.deleteVoice(voice.id) }
                     }
                 }
+            }
+            Toggle(wordReaderLabel, isOn: Binding(get: { state.wordReader }, set: { state.setWordReader($0) }))
+            if state.aligner.isDownloaded {
+                Button("Remove Word Timing Model") { state.deleteWordModel() }
             }
             Toggle("Launch at Login", isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
             Divider()
@@ -380,7 +404,7 @@ private struct Banner: View {
 /// The app's main colour is monochrome, to match the black-glass app icon and Control Center's
 /// Now Playing: white in Dark Mode, black in Light Mode. Change it here to rebrand the panel.
 /// Plain dynamic colours, not `.primary`: semantic label colours get vibrancy on glass and turn grey.
-private let brandTint = Color(nsColor: NSColor(name: nil) { appearance in
+let brandTint = Color(nsColor: NSColor(name: nil) { appearance in
     appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .white : .black
 })
 /// Glyphs drawn on `brandTint` (the inverse of it).
@@ -390,7 +414,7 @@ private let onBrandTint = Color(nsColor: NSColor(name: nil) { appearance in
 
 /// Corner radius of the panel, close to the macOS 26+ Control Center panel.
 /// Inner shapes are concentric with it: inner radius = panelRadius − 16 pt padding.
-private let panelRadius: CGFloat = 32
+let panelRadius: CGFloat = 32
 
 /// On macOS 26+ the panel is one Liquid Glass surface with a large continuous radius, like
 /// Control Center (the host's own opaque background is hidden in `FitWindowToContent`).
@@ -540,7 +564,7 @@ private struct CircleSurface: ViewModifier {
     }
 }
 
-private struct PressScaleStyle: ButtonStyle {
+struct PressScaleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.9 : 1)

@@ -5,9 +5,11 @@ import NaturalLanguage
 /// The first piece is short (≤ 100 chars) so audio starts fast. Later pieces pack whole
 /// sentences up to `max` chars: each request has a fixed overhead, and on this Mac short
 /// requests ran ~2× real time but long ones ~5×, which 2× playback needs.
+/// `early` limits the second and third piece, for the word reader: word times exist only once a piece
+/// is complete, and after short first sentences at 2× the third one plays within 4 s.
 /// Sentences longer than the limit are split at clause marks or spaces.
 enum Chunker {
-    static func chunks(_ text: String, first maxFirst: Int = 100, max maxLen: Int = 400, min minLen: Int = 40) -> [String] {
+    static func chunks(_ text: String, first maxFirst: Int = 100, early maxEarly: Int = 400, max maxLen: Int = 400, min minLen: Int = 40) -> [String] {
         let clean = text
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
@@ -26,7 +28,7 @@ enum Chunker {
         var out: [String] = []
         var current = ""
         for sentence in sentences {
-            let limit = out.isEmpty ? maxFirst : maxLen
+            let limit = out.isEmpty ? maxFirst : out.count <= 2 ? maxEarly : maxLen
             for piece in split(sentence, limit: limit) {
                 if current.isEmpty {
                     current = piece
@@ -40,6 +42,32 @@ enum Chunker {
         }
         if !current.isEmpty { out.append(current) }
         return out
+    }
+
+    /// Where "back one sentence" goes from a character `offset` in `chunks[chunk]`: to the start of this
+    /// sentence, or to the one before it when this one has only just begun. Looks at the whole text,
+    /// because a long sentence spans several chunks.
+    static func sentenceBefore(_ chunks: [String], chunk: Int, offset: Int, grace: Int = 25) -> (chunk: Int, offset: Int) {
+        guard chunks.indices.contains(chunk) else { return (0, 0) }
+        let text = chunks.joined(separator: " ")
+        var chunkStarts: [Int] = []
+        _ = chunks.reduce(0) { chunkStarts.append($0); return $0 + $1.count + 1 }
+        let here = chunkStarts[chunk] + offset
+
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        var current = 0, previous = 0 // sentence starts, as character offsets in `text`
+        var index = text.startIndex, at = 0
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            at += text.distance(from: index, to: range.lowerBound)
+            index = range.lowerBound
+            guard at <= here else { return false }
+            (previous, current) = (current, at)
+            return true
+        }
+        let target = here - current > grace ? current : previous
+        let goal = chunkStarts.lastIndex { $0 <= target } ?? 0
+        return (goal, min(target - chunkStarts[goal], chunks[goal].count))
     }
 
     /// Splits one over-long sentence at ; : , — or, as a last resort, at a space.

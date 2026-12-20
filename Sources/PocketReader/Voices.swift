@@ -95,17 +95,24 @@ enum VoiceDownloader {
             try? fm.removeItem(at: temp)
             throw VoiceError.http(http.statusCode)
         }
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let staged = directory.appendingPathComponent(".\(voice.file).\(UUID().uuidString).part")
+        try install(temp, as: final, bytes: voice.bytes, sha256: voice.sha256)
+        return final
+    }
+
+    /// Moves a downloaded file next to its final place, checks it there, then puts it in place.
+    static func install(_ temp: URL, as final: URL, bytes: Int, sha256: String) throws {
+        let fm = FileManager.default
+        let directory = final.deletingLastPathComponent()
+        let staged = directory.appendingPathComponent(".\(final.lastPathComponent).\(UUID().uuidString).part")
         defer { try? fm.removeItem(at: staged); try? fm.removeItem(at: temp) }
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         try fm.moveItem(at: temp, to: staged)
-        try verify(staged, bytes: voice.bytes, sha256: voice.sha256)
+        try verify(staged, bytes: bytes, sha256: sha256)
         if fm.fileExists(atPath: final.path) {
             _ = try fm.replaceItemAt(final, withItemAt: staged)
         } else {
             try fm.moveItem(at: staged, to: final)
         }
-        return final
     }
 
     static func verify(_ file: URL, bytes: Int, sha256: String) throws {

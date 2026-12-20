@@ -44,6 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("dev.pocketreader.stop"), object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppState.shared.speaker.stop() }
         }
+        dnc.addObserver(forName: .init("dev.pocketreader.back"), object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { AppState.shared.speaker.backOneSentence() }
+        }
+        dnc.addObserver(forName: .init("dev.pocketreader.word-reader"), object: nil, queue: .main) { note in
+            let on = (note.object as? String) == "on"
+            MainActor.assumeIsolated { AppState.shared.setWordReader(on) }
+        }
         dnc.addObserver(forName: .init("dev.pocketreader.launch-at-login"), object: nil, queue: .main) { note in
             let on = (note.object as? String) == "on"
             MainActor.assumeIsolated { AppState.shared.setLaunchAtLogin(on) }
