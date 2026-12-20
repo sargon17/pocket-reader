@@ -78,7 +78,8 @@ final class WindowView: RuneView {
             json.withUnsafeBytes { pr_ui_set_state(ui, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
         pushPage()
-        window?.title = books.reader?.item.title ?? "Pocket Reader"
+        let title = books.reader?.item.title ?? "Pocket Reader"
+        if window?.title != title { window?.title = title }
         access.update(self, state: state)
     }
 
