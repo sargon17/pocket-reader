@@ -133,6 +133,7 @@ dependencies = [
  "rune-a11y",
  "rune-codecs",
  "rune-core",
+ "rune-cpu-boot",
  "rune-devtools",
  "rune-el",
  "rune-gpu",
@@ -201,6 +202,19 @@ dependencies = [
  "rune-win32",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "rune-cpu-boot"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=0197d11ed457a23d5e61760fb2156a2019433f50#0197d11ed457a23d5e61760fb2156a2019433f50"
+dependencies = [
+ "bytemuck",
+ "procwatch",
+ "rune-core",
+ "rune-image",
+ "rune-paint",
+ "rune-text",
 ]
 
 [[package]]
@@ -306,6 +320,7 @@ dependencies = [
  "rune-a11y",
  "rune-codecs",
  "rune-core",
+ "rune-cpu-boot",
  "rune-el",
  "rune-gpu",
  "rune-image",

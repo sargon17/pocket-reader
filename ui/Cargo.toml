@@ -28,6 +28,7 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e617
     "icons",
     "png",
     "jpeg",
+    "layer-effects",
 ] }
 
 serde = { version = "1", features = ["derive"] }
