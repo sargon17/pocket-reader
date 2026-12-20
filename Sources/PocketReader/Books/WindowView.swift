@@ -16,12 +16,13 @@ final class WindowView: RuneView, WindowPresenter {
     private var lastJSON = Data()
     private var appChanges: AnyCancellable?
 
-    /// What the page was last given.
-    private var pageReader: ObjectIdentifier?
+    /// What the page was last given: the book (Books.generation), the word, the size.
+    private var pageBook: Int?
     private var pageWord: Token?
     private var pageSize = 0.0
-    private var pageFollows: Bool?
     private var sentence = 0..<0
+    /// The title bar Rune was last told about.
+    private var sentTitleBar: (Float, Float)?
 
     private let access = Access()
 
@@ -55,20 +56,21 @@ final class WindowView: RuneView, WindowPresenter {
         if let url = CTFontCopyAttribute(serif as CTFont, kCTFontURLAttribute) as? URL, !pr_page_set_font(ui, url.path) {
             Log.info("rune: could not load \(url.path), the page uses the sans font")
         }
-        titleBarChanged()
         changed()
     }
 
     override func willFrame() {
+        titleBarChanged()
         guard dirty, let ui else { return }
         dirty = false
+        // A new book resets the panels first, so the state below already shows it.
+        controller.react()
         // Whatever this reads is watched: the next change marks the state dirty again.
         let state = withObservationTracking { watchedState() } onChange: { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.changed() } }
         }
-        controller.react()
-        let json = state.json()
-        if json != lastJSON {
+        // The one "don't send it again" check: the same bytes as last time stay here.
+        if let json = state.json(), json != lastJSON {
             lastJSON = json
             json.withUnsafeBytes { pr_ui_set_state(ui, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
         }
@@ -80,21 +82,21 @@ final class WindowView: RuneView, WindowPresenter {
     /// The state, also reading what goes to the page, so all of it is watched.
     private func watchedState() -> WindowState {
         if let reader = books.reader {
-            _ = (reader.word, reader.book.paragraphs.count, reader.followsWord, settings.textSize)
+            _ = (reader.word, reader.book.paragraphs.count, settings.textSize)
         }
-        _ = (settings.voiceOn, settings.look, settings.rate)
+        _ = books.generation
         return controller.state()
     }
 
-    /// The page, while it shows: its text once per book, then the size, the follow mode and the word.
+    /// The page, while it shows: its text once per book, then the size and the word. Whether it follows
+    /// the word comes with the state (`reader.follows`).
     private func pushPage() {
-        guard let ui, let reader = books.reader else { pageReader = nil; return }
+        guard let ui, let reader = books.reader else { pageBook = nil; return }
         guard settings.look == .page, !reader.book.paragraphs.isEmpty else { return }
         let book = reader.book
-        if pageReader != ObjectIdentifier(reader) {
-            pageReader = ObjectIdentifier(reader)
+        if pageBook != books.generation {
+            pageBook = books.generation
             pageWord = nil
-            pageFollows = nil
             sentence = 0..<0
             var text = book.paragraphs.map(\.text).joined(separator: "\n")
             text.withUTF8 { pr_page_set_text(ui, $0.baseAddress, $0.count) }
@@ -102,10 +104,6 @@ final class WindowView: RuneView, WindowPresenter {
         if pageSize != settings.textSize {
             pageSize = settings.textSize
             style()
-        }
-        if pageFollows != reader.followsWord {
-            pageFollows = reader.followsWord
-            pr_page_set_follows(ui, reader.followsWord)
         }
         let word = reader.word
         if pageWord != word {
@@ -137,23 +135,20 @@ final class WindowView: RuneView, WindowPresenter {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        titleBarChanged()
-        changed() // the accessibility frames follow the size
+        changed() // the title bar and the accessibility frames follow the size (willFrame)
     }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        titleBarChanged()
-    }
-
-    /// Where the traffic lights are, so Rune keeps that corner clear.
-    func titleBarChanged() {
+    /// Where the traffic lights are, so Rune keeps that corner clear. Checked before every frame (a resize,
+    /// full screen and the title bar all change it), sent only when it changed.
+    private func titleBarChanged() {
         guard let ui, let window else { return }
         let height = max(window.frame.height - window.contentLayoutRect.height, 0)
         let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
         let width = buttons.filter { !$0.isHidden && $0.superview != nil }.map { $0.convert($0.bounds, to: nil).maxX }.max() ?? 0
-        pr_ui_set_title_bar(ui, Float(height.rounded(.up)), Float(width.rounded(.up)))
-        setNeedsFrame()
+        let bar = (Float(height.rounded(.up)), Float(width.rounded(.up)))
+        if let sent = sentTitleBar, sent == bar { return }
+        sentTitleBar = bar
+        pr_ui_set_title_bar(ui, bar.0, bar.1)
     }
 
     // MARK: Events, keys, menus, panels
@@ -167,14 +162,25 @@ final class WindowView: RuneView, WindowPresenter {
     /// Keys, as in other players and readers. The rest go to Rune.
     override func keyDown(with event: NSEvent) {
         guard !event.modifierFlags.contains(.command), let command = key(event) else { return super.keyDown(with: event) }
-        controller.perform(command)
+        perform(command, event)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command), window?.isKeyWindow == true, window?.attachedSheet == nil,
               let command = key(event) else { return super.performKeyEquivalent(with: event) }
-        controller.perform(command)
+        perform(command, event)
         return true
+    }
+
+    /// A held key repeats only what makes sense to repeat: back, forward and the text size.
+    private func perform(_ command: WindowCommand, _ event: NSEvent) {
+        if event.isARepeat {
+            switch command {
+            case .back, .forward, .textStep: break
+            default: return
+            }
+        }
+        controller.perform(command)
     }
 
     /// Edit > Paste in the menu bar (the menu also takes ⌘V before the view does): add the clipboard as a text.
@@ -185,12 +191,25 @@ final class WindowView: RuneView, WindowPresenter {
                           overlayOpen: controller.overlayOpen)
     }
 
+    /// Menus, panels and alerts run their own event loop: never inside a Rune event (which comes from
+    /// inside pr_ui_frame or an input call), always on the next turn of the main queue.
+    private func later(_ work: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated(work) }
+    }
+
     func showMenu(_ entries: [MenuEntry], at point: CGPoint) {
-        let menu = MenuEntry.menu(entries) { [weak self] command in self?.controller.perform(command) }
-        menu.popUp(positioning: nil, at: point, in: self)
+        later { [weak self] in
+            guard let self, self.ui != nil else { return }
+            let menu = MenuEntry.menu(entries) { [weak self] command in self?.controller.perform(command) }
+            menu.popUp(positioning: nil, at: point, in: self)
+        }
     }
 
     func openFile() {
+        later { [weak self] in self?.showOpenPanel() }
+    }
+
+    private func showOpenPanel() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = Importer.types
         panel.allowsMultipleSelection = true
@@ -202,6 +221,10 @@ final class WindowView: RuneView, WindowPresenter {
     }
 
     func confirmDelete(_ item: LibraryItem) {
+        later { [weak self] in self?.showDeleteAlert(item) }
+    }
+
+    private func showDeleteAlert(_ item: LibraryItem) {
         let alert = NSAlert()
         alert.messageText = "Delete “\(item.title)” and your place in it?"
         alert.addButton(withTitle: "Delete").hasDestructiveAction = true

@@ -14,11 +14,15 @@ final class Books {
     convenience init() { self.init(library: .shared) }
     var selection: UUID? { didSet { if selection != oldValue { open(selection) } } }
     private(set) var reader: Reader?
+    /// Goes up each time `reader` is replaced, so a view can tell a new book from the old one (an object's
+    /// identity can come back after it is freed).
+    private(set) var generation = 0
     private(set) var isImporting = false
 
     private func open(_ id: UUID?) {
         reader?.close()
         reader = id.flatMap(library.item).map { Reader(item: $0, library: library) }
+        generation += 1
     }
 
     /// Stops the book, when the menu bar starts to read a selection.
@@ -117,9 +121,9 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         alert.runModal()
     }
 
-    func windowDidResize(_ notification: Notification) { (window?.contentView as? WindowView)?.titleBarChanged() }
-    func windowDidEnterFullScreen(_ notification: Notification) { (window?.contentView as? WindowView)?.titleBarChanged() }
-    func windowDidExitFullScreen(_ notification: Notification) { (window?.contentView as? WindowView)?.titleBarChanged() }
+    // The title bar can change without a resize: the next frame checks it (WindowView.willFrame).
+    func windowDidEnterFullScreen(_ notification: Notification) { (window?.contentView as? WindowView)?.setNeedsFrame() }
+    func windowDidExitFullScreen(_ notification: Notification) { (window?.contentView as? WindowView)?.setNeedsFrame() }
 
     /// Why a file did not open, as a sheet on the window. Several wait their turn.
     func refuse(_ reason: String) {
@@ -143,6 +147,9 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // Rune goes with the window; the next show() makes a new one.
+        (window?.contentView as? WindowView)?.shutdown()
+        window = nil
         Books.shared.close()
         Books.shared.selection = nil
         NSApp.setActivationPolicy(.accessory)

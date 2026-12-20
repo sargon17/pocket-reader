@@ -17,7 +17,7 @@ final class WindowStateTests: XCTestCase {
     }
 
     private func object(_ state: WindowState) throws -> [String: Any] {
-        try XCTUnwrap(JSONSerialization.jsonObject(with: state.json()) as? [String: Any])
+        try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(state.json())) as? [String: Any])
     }
 
     /// In the user's locale, as SwiftUI showed it: "1,5×" in Italy.

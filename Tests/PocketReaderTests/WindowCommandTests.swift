@@ -10,7 +10,8 @@ final class WindowCommandTests: XCTestCase {
         func event(_ kind: UInt32, _ a: Int64 = 0, _ b: Int64 = 0, text: String? = nil) -> WindowCommand? { WindowCommand.event(kind, a, b, text) }
         XCTAssertEqual(event(PR_EVENT_WORD_CLICKED, 1234), .jump(1234))
         XCTAssertEqual(event(PR_EVENT_SELECT, text: id.uuidString), .select(id))
-        XCTAssertEqual(event(PR_EVENT_SELECT), .select(nil), "no text: nothing selected")
+        XCTAssertNil(event(PR_EVENT_SELECT), "no id: a broken event, not \"select nothing\"")
+        XCTAssertNil(event(PR_EVENT_SELECT, text: "not a uuid"))
         XCTAssertEqual(event(PR_EVENT_PASTE), .paste)
         XCTAssertEqual(event(PR_EVENT_OPEN_FILE), .openFile)
         XCTAssertEqual(event(PR_EVENT_TOGGLE_PLAY), .togglePlay)

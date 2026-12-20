@@ -16,6 +16,7 @@ pub mod page;
 pub mod window;
 pub mod text;
 
+use std::collections::VecDeque;
 use std::ffi::{CString, c_char, c_void};
 use std::sync::Arc;
 use std::time::Instant;
@@ -73,7 +74,12 @@ pub struct PRUi {
     host: LayerHost<Page>,
     ctx: *mut c_void,
     on_event: PREvent,
-    events: Vec<Out>,
+    /// Events waiting for Swift, in order. Only the outermost `pr_*` call hands them over.
+    queue: VecDeque<Out>,
+    /// Events are being handed to Swift: a `pr_*` call Swift makes from its handler only queues.
+    delivering: bool,
+    /// `pr_ui_destroy` came from an event handler: the handle goes when the delivery ends.
+    destroyed: bool,
     press: Option<(f32, f32)>,
     /// A click on a word, sent after the next frame unless a control over the page (the capsules)
     /// took it: Rune runs `on_press` handlers then, not inside `pointer_up`.
@@ -114,7 +120,17 @@ pub unsafe extern "C" fn pr_ui_create(
     state.set_viewport((width, height));
     // SAFETY: the caller hands a live CAMetalLayer and calls on the main thread.
     match unsafe { LayerHost::from_core_animation_layer(layer, &spec, state, (width, height), scale, dark, waker) } {
-        Ok(host) => Box::into_raw(Box::new(PRUi { host, ctx, on_event: event, events: Vec::new(), press: None, click: None, born: Instant::now() })),
+        Ok(host) => Box::into_raw(Box::new(PRUi {
+            host,
+            ctx,
+            on_event: event,
+            queue: VecDeque::new(),
+            delivering: false,
+            destroyed: false,
+            press: None,
+            click: None,
+            born: Instant::now(),
+        })),
         Err(error) => {
             eprintln!("pocket_reader_ui: no Rune surface: {error}");
             std::ptr::null_mut()
@@ -123,31 +139,74 @@ pub unsafe extern "C" fn pr_ui_create(
 }
 
 /// # Safety
-/// `ui` comes from `pr_ui_create` and is not used again.
+/// `ui` comes from `pr_ui_create` and is not used again. Called from an event handler, the handle
+/// goes once the delivery in progress ends, and no event is delivered after this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn pr_ui_destroy(ui: *mut PRUi) {
-    if !ui.is_null() {
-        // SAFETY: made by Box::into_raw in pr_ui_create.
+    if ui.is_null() { return; }
+    debug_assert!(is_main_thread(), "pr_ui_destroy off the main thread");
+    // SAFETY: made by Box::into_raw in pr_ui_create, not freed yet.
+    let handle = unsafe { &mut *ui };
+    if handle.delivering {
+        handle.destroyed = true;
+        handle.queue.clear();
+    } else {
+        // SAFETY: as above; nothing else holds it.
         drop(unsafe { Box::from_raw(ui) });
     }
 }
 
-/// Runs `f` on the handle, then delivers the events it queued with no borrow held, so the Swift
-/// handler may call back in.
+unsafe extern "C" {
+    fn pthread_main_np() -> i32;
+}
+
+fn is_main_thread() -> bool {
+    // SAFETY: a plain libc query with no arguments.
+    unsafe { pthread_main_np() != 0 }
+}
+
+/// Runs `f` on the handle and queues the events it raised. The outermost call then hands the queue
+/// to Swift in order, with no borrow held, so the handler may call back in: those nested calls only
+/// queue. Nothing is delivered once the handle is destroyed.
 fn with<R>(ui: *mut PRUi, f: impl FnOnce(&mut PRUi) -> R) -> Option<R> {
     if ui.is_null() { return None; }
-    // SAFETY: Swift passes the handle pr_ui_create returned, on the main thread.
-    let (out, events, ctx, on_event) = {
-        let ui = unsafe { &mut *ui };
-        let out = f(ui);
-        let mut events = std::mem::take(&mut ui.events);
-        events.append(&mut ui.host.runtime_mut().state.outbox);
-        (out, events, ui.ctx, ui.on_event)
+    debug_assert!(is_main_thread(), "pr_* off the main thread");
+    let out = {
+        // SAFETY: Swift passes the handle pr_ui_create returned, on the main thread, and no other
+        // reference to it is alive here (deliveries below hold none across the callback).
+        let handle = unsafe { &mut *ui };
+        if handle.destroyed { return None; }
+        let out = f(handle);
+        let raised = std::mem::take(&mut handle.host.runtime_mut().state.outbox);
+        handle.queue.extend(raised);
+        if handle.delivering { return Some(out); }
+        handle.delivering = true;
+        out
     };
-    for (kind, a, b, text) in events {
-        // An id with a NUL cannot be a C string; Swift's ids are UUIDs, so it is dropped as NULL.
-        let text = text.and_then(|t| CString::new(t).ok());
+    loop {
+        let (event, ctx, on_event) = {
+            // SAFETY: as above; the handle is only freed below, by this outermost call.
+            let handle = unsafe { &mut *ui };
+            match handle.queue.pop_front() {
+                Some(event) if !handle.destroyed => (event, handle.ctx, handle.on_event),
+                _ => break,
+            }
+        };
+        let (kind, a, b, text) = event;
+        // A text with a NUL cannot be a C string: the event is dropped rather than sent without it.
+        let text = match text.map(CString::new) {
+            Some(Ok(t)) => Some(t),
+            Some(Err(_)) => continue,
+            None => None,
+        };
         on_event(ctx, kind, a, b, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
+    }
+    // SAFETY: as above.
+    let handle = unsafe { &mut *ui };
+    handle.delivering = false;
+    if handle.destroyed {
+        // SAFETY: pr_ui_destroy left the freeing to this call.
+        drop(unsafe { Box::from_raw(ui) });
     }
     Some(out)
 }
@@ -211,13 +270,13 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64) -> u32
             });
         }
         let frame = ui.host.frame();
-        if let Some(offset) = ui.click.take() {
-            if !std::mem::take(&mut ui.host.runtime_mut().state.swallow) {
-                ui.events.push((PR_EVENT_WORD_CLICKED, offset, 0, None));
-            }
+        let s = &mut ui.host.runtime_mut().state;
+        if let Some(offset) = ui.click.take()
+            && !std::mem::take(&mut s.swallow)
+        {
+            s.emit(PR_EVENT_WORD_CLICKED, offset, 0, None);
         }
         // The word's line was measured after layout: glide it to the reading line.
-        let s = &mut ui.host.runtime_mut().state;
         if let Some(m) = s.measured.take() {
             let from = s.glide.map_or(m.offset, |g| g.at(now).0);
             let goal = s.glide.map_or(m.offset, |g| g.to);
@@ -249,10 +308,13 @@ fn page_hit(s: &Page, x: f32, y: f32) -> bool {
     x >= left && y >= s.header() && y < s.viewport.1 - layout::BAR_H
 }
 
-/// A scroll over the page by hand: Swift stops following the word (told once, until it answers).
+/// A scroll over the page by hand (not momentum): the page stops following the word at once, and
+/// Swift is told once (`PR_EVENT_SCROLLED`); "Back to the Word" turns it on again through the state.
 fn hand_scroll(s: &mut Page, x: f32, y: f32, dx: f32, dy: f32) {
-    if (dx != 0.0 || dy != 0.0) && page_hit(s, x, y) && s.model.reader.as_ref().is_some_and(|r| r.follows) && !s.scroll_told {
-        s.scroll_told = true;
+    if (dx == 0.0 && dy == 0.0) || !page_hit(s, x, y) { return; }
+    s.glide = None;
+    if s.follows {
+        s.follows = false;
         s.emit(PR_EVENT_SCROLLED, 0, 0, None);
     }
 }
@@ -279,7 +341,11 @@ pub extern "C" fn pr_ui_pointer_move(ui: *mut PRUi, x: f32, y: f32) {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn pr_ui_pointer_leave(ui: *mut PRUi) {
-    with(ui, |ui| ui.host.runtime_mut().pointer_leave());
+    with(ui, |ui| {
+        let rt = ui.host.runtime_mut();
+        window::end_scrub(&mut rt.state);
+        rt.pointer_leave();
+    });
 }
 
 /// A button went down: 0 primary, 1 secondary.
@@ -350,8 +416,7 @@ pub extern "C" fn pr_ui_scroll(
         };
         ev = ev.at(x, y).phase(gesture).cancelled(cancelled).momentum(momentum).mods(mods(modifiers));
         let rt = ui.host.runtime_mut();
-        rt.state.glide = None;
-        hand_scroll(&mut rt.state, x, y, dx, dy);
+        if !momentum { hand_scroll(&mut rt.state, x, y, dx, dy); }
         rt.wheel_event(ev);
     });
 }
@@ -455,29 +520,10 @@ pub extern "C" fn pr_page_set_word(ui: *mut PRUi, offset: i64, length: i64, sent
         ui.host.runtime_mut().update(|s, tx| {
             let word = (clamp(offset), clamp(length));
             let sentence = (clamp(sentence_start), clamp(sentence_end));
-            if s.shade.word == word && s.shade.sentence == sentence { return tx.live_only(); }
             s.shade.word = word;
             s.shade.sentence = sentence;
             if s.place.is_none() { s.place = Some(Placement::Animated); }
             page::place(s, tx);
-        });
-    });
-}
-
-/// Whether the page keeps the word on the reading line. Scrolling by hand stops it (Swift says
-/// so); "Back to the Word" turns it on again, and the page glides back.
-#[unsafe(no_mangle)]
-pub extern "C" fn pr_page_set_follows(ui: *mut PRUi, follows: bool) {
-    with(ui, |ui| {
-        ui.host.runtime_mut().update(|s, tx| {
-            if s.follows == follows || !follows { tx.live_only(); }
-            if s.follows == follows { return; }
-            s.follows = follows;
-            s.glide = None;
-            if follows {
-                s.place = Some(Placement::Animated);
-                page::place(s, tx);
-            }
         });
     });
 }
@@ -521,13 +567,24 @@ pub unsafe extern "C" fn pr_ui_set_state(ui: *mut PRUi, json: *const u8, len: us
         Err(error) => return eprintln!("pocket_reader_ui: bad state: {error}"),
     };
     with(ui, |ui| {
-        ui.host.runtime_mut().update(move |s, _| {
-            if s.model == model { return; }
-            // Swift answered the hand scroll (or the page follows again): it may be told again.
-            if model.reader.as_ref().is_none_or(|r| !r.follows) { s.scroll_told = false; }
-            s.model = model;
-        });
+        ui.host.runtime_mut().update(move |s, tx| apply_model(s, tx, model));
     });
+}
+
+/// Takes Swift's new state. `reader.follows` is the one source of truth: when Swift changes it
+/// ("Back to the Word", its answer to a hand scroll, another book), the page follows suit.
+fn apply_model(s: &mut Page, tx: &mut rune::Tx, model: model::Model) {
+    let follows = |m: &model::Model| m.reader.as_ref().is_none_or(|r| r.follows);
+    let (was, now) = (follows(&s.model), follows(&model));
+    s.model = model;
+    if was != now && s.follows != now {
+        s.follows = now;
+        s.glide = None;
+        if now {
+            s.place = Some(Placement::Animated);
+            page::place(s, tx);
+        }
+    }
 }
 
 /// Where the view stays clear for the title bar's buttons: its height and the traffic lights' width.

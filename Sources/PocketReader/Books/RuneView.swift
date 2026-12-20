@@ -28,11 +28,6 @@ class RuneView: NSView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    deinit {
-        if let ui { pr_ui_destroy(ui) }
-        Self.views[id] = nil
-    }
-
     override func makeBackingLayer() -> CALayer {
         let layer = CAMetalLayer()
         layer.isOpaque = true
@@ -54,7 +49,7 @@ class RuneView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, ui == nil, let layer = layer as? CAMetalLayer else { return }
+        guard window != nil, ui == nil, Self.views[id] != nil, let layer = layer as? CAMetalLayer else { return }
         let scale = window?.backingScaleFactor ?? 2
         layer.contentsScale = scale
         let size = CGSize(width: max(bounds.width, 1), height: max(bounds.height, 1))
@@ -68,6 +63,7 @@ class RuneView: NSView {
             MainActor.assumeIsolated { RuneView.views[id]?.view?.event(kind, a, b, string) }
         })
         guard ui != nil else { return }
+        sentSize = (size, scale)
         accessibilityChanged()
         let link = displayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
@@ -76,11 +72,17 @@ class RuneView: NSView {
         setNeedsFrame()
     }
 
-    /// Stops the display link, which holds the view: call when the view goes away for good.
+    /// Lets go of Rune for good: stops the display link (which holds the view), destroys the handle and
+    /// forgets the view, so no wake or event reaches it. Call when the window closes; nothing in `deinit`
+    /// touches Rune.
     func shutdown() {
         link?.invalidate()
         link = nil
         wakeTimer?.cancel()
+        wakeTimer = nil
+        if let ui { pr_ui_destroy(ui) }
+        ui = nil
+        Self.views[id] = nil
     }
 
     /// A frame was asked for while one ran (an event Rune sent made Swift change the state).
@@ -123,9 +125,15 @@ class RuneView: NSView {
         resized()
     }
 
+    /// What Rune was last told about the size, so the same size is not sent again.
+    private var sentSize: (CGSize, CGFloat)?
+
     private func resized() {
         guard let ui, bounds.width > 0, bounds.height > 0 else { return }
-        pr_ui_resize(ui, Float(bounds.width), Float(bounds.height), Float(window?.backingScaleFactor ?? 2))
+        let scale = window?.backingScaleFactor ?? 2
+        if let sent = sentSize, sent.0 == bounds.size, sent.1 == scale { return }
+        sentSize = (bounds.size, scale)
+        pr_ui_resize(ui, Float(bounds.width), Float(bounds.height), Float(scale))
         setNeedsFrame()
     }
 

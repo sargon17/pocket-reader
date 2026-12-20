@@ -53,7 +53,9 @@ while dragging, animations. Every label is a ready string from Swift; Rune does 
     "timeLeft": "5 h 10 min left",
     "speed": "1.5×",
     "word": "Elizabeth",
-    "focus": 3,
+    "before": "Eli",
+    "letter": "z",
+    "after": "abeth",
     "cover": "/abs/path/cover.jpg",
     "notice": null,
     "hasPreviousChapter": true,
@@ -71,7 +73,11 @@ while dragging, animations. Every label is a ready string from Swift; Rune does 
 
 - `author`, `cover`, `selection`, `reader`, `notice`, `credits` may be null. `cover` null: Rune draws a
   plain cover with the title (as `CoverView` does for a text without one). Covers are JPEG or PNG files.
-- `look`: "page" | "word" | "cover". `focus`: the index (in characters) of the focus letter of `word`.
+- `look`: "page" | "word" | "cover". `before`, `letter`, `after`: `word` split at its focus letter by
+  Swift (`Words.focusIndex`); Rune only measures them.
+- `follows`: whether the page keeps the word on the reading line, the one source of truth. A hand
+  scroll stops the page following at once and sends PR_EVENT_SCROLLED once; Swift answers `false`.
+  When Swift turns it back on ("Back to the Word", another book), the page glides back.
 - `reader.loaded` false: the text is still opening; show nothing in the text area.
 - `credits`: the credits text (plain, paragraphs separated by blank lines) while the overlay is open.
 - The page text, text size and the word being read come through `pr_page_*`, not this JSON.

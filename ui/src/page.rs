@@ -63,6 +63,8 @@ pub struct Page {
     /// The page's pane: the window right of the sidebar and below the header. The reading line and
     /// the column are measured in it.
     pub pane: (f32, f32),
+    /// Whether the page keeps the word on the reading line: off at once on a hand scroll, and
+    /// otherwise as `model.reader.follows` says when Swift changes it.
     pub follows: bool,
     pub reduce_motion: bool,
     /// Set when the word or the page moved and the word's line has to go back on the reading line.
@@ -86,8 +88,8 @@ pub struct Page {
     pub scrub_hover: bool,
     /// A control took the click that is going on, so it is not a click on a word of the page.
     pub swallow: bool,
-    /// Swift was told the user scrolled by hand and has not yet answered with `follows: false`.
-    pub scroll_told: bool,
+    /// The pointer left the view during a scrub, which then went to its place: ignore the rest of it.
+    pub scrub_ended: bool,
     /// The last pointer position, for a menu whose control has no layout yet.
     pub pointer: (f32, f32),
     /// The spinner's turn in radians, set each frame while the importing overlay shows.
@@ -147,7 +149,7 @@ impl Default for Page {
             scrub: None,
             scrub_hover: false,
             swallow: false,
-            scroll_told: false,
+            scrub_ended: false,
             pointer: (0.0, 0.0),
             spin: Live::new(0.0),
             images_waiting: std::cell::Cell::new(false),
@@ -181,13 +183,14 @@ impl Page {
 
     /// An estimate of a paragraph's height before it is laid out, so the scroller is about right.
     fn estimate(&self, i: usize) -> f32 {
-        let chars = self.book.paragraphs[i].len16 as f32;
+        let chars = self.book.paragraphs.get(i).map_or(0, |p| p.len16) as f32;
         let per_line = (self.column_width() / (self.text_size * 0.47)).max(1.0);
         (chars / per_line).ceil().max(1.0) * self.line_height()
     }
 
     fn row(&self, i: usize) -> El {
-        let p = &self.book.paragraphs[i];
+        // The virtual list asks by index; a stale index (the text just changed) draws nothing.
+        let Some(p) = self.book.paragraphs.get(i) else { return col() };
         let base = self.colors.text;
         let spans: Rc<[ColorSpan]> = self
             .shade

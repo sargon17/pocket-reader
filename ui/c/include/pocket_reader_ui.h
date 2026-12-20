@@ -20,8 +20,10 @@ typedef struct PRColor { float r, g, b, a; } PRColor;
 /// Rune wants a frame. Called from any thread: hop to the main thread before touching the view.
 typedef void (*PRWake)(void *ctx);
 /// The user did something (PR_EVENT_*). Called on the main thread from inside a pr_* call, after
-/// the library let go of the handle, so the handler may call pr_* again. `text` is UTF-8 or NULL and
-/// lives only for the call.
+/// the library let go of the handle, so the handler may call pr_* again: those calls only queue
+/// their events, and the outermost call delivers all of them in order. None comes after
+/// pr_ui_destroy (also when it is called from the handler). `text` is UTF-8 or NULL and lives only
+/// for the call. Don't run a modal loop (menu, panel, alert) in the handler: defer it.
 typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const char *text);
 
 /// Where a native menu opens: `b` of PR_EVENT_MENU packs the point in view points,
@@ -32,7 +34,7 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 // Events. Swift owns the logic: every event asks Swift to act, and Swift answers with new state.
 /// A click on a word of the page: a = the UTF-16 offset of the character clicked.
 #define PR_EVENT_WORD_CLICKED 1u
-/// A library row was clicked: text = its id. NULL text: nothing selected.
+/// A library row was clicked: text = its id.
 #define PR_EVENT_SELECT 2u
 /// "Paste" (toolbar or empty state).
 #define PR_EVENT_PASTE 3u
@@ -46,8 +48,10 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 /// The voice button.
 #define PR_EVENT_VOICE 8u
 /// The scrubber: a = the place, 0...1000000 of the text; b = 0 while dragging, 1 on release (go there).
+/// The pointer leaving the view mid-drag counts as the release.
 #define PR_EVENT_SCRUB 9u
-/// The user scrolled the page by hand: Swift stops following the word.
+/// The user scrolled the page by hand: the page stopped following the word; Swift sets
+/// `reader.follows` to false.
 #define PR_EVENT_SCROLLED 10u
 /// "Back to the Word".
 #define PR_EVENT_BACK_TO_WORD 11u
@@ -147,9 +151,8 @@ void pr_page_set_text(PRUi *ui, const uint8_t *utf8, size_t len);
 void pr_page_set_style(PRUi *ui, float text_size, PRColor text, PRColor accent, PRColor background);
 /// The word being read and its sentence: UTF-16 offset and length, and the sentence's start and
 /// end. While the page follows, the word's line glides to the reading line (42 % from the top).
+/// Whether it follows is `reader.follows` in the state: a hand scroll stops it at once (and sends
+/// PR_EVENT_SCROLLED once); Swift's state turning it on again ("Back to the Word") glides back.
 void pr_page_set_word(PRUi *ui, int64_t offset, int64_t length, int64_t sentence_start, int64_t sentence_end);
-/// Whether the page keeps the word on the reading line. Swift turns it off when the user scrolls
-/// and on with "Back to the Word"; the page then glides back.
-void pr_page_set_follows(PRUi *ui, bool follows);
 
 #endif

@@ -5,7 +5,7 @@ use rune::{App, AppSpec, Env, Runtime};
 
 use crate::layout::{self, BAR_H};
 use crate::page::{Out, Page};
-use crate::{fixtures, hand_scroll, page_hit, window};
+use crate::{apply_model, fixtures, hand_scroll, page_hit, window};
 use crate::events::*;
 
 fn runtime_at(fixture: &str, size: (f32, f32)) -> Runtime<Page> {
@@ -152,16 +152,51 @@ fn the_scrubber_sends_the_place_while_dragging_and_on_release() {
 }
 
 #[test]
-fn a_hand_scroll_over_the_page_is_told_once_and_not_over_the_sidebar_or_the_bar() {
+fn a_hand_scroll_over_the_page_stops_following_at_once_and_is_told_once() {
     let mut rt = runtime("reading");
     let s = &mut rt.state;
     hand_scroll(s, 100.0, 300.0, 0.0, 20.0); // the sidebar
     hand_scroll(s, 600.0, 700.0 - BAR_H / 2.0, 0.0, 20.0); // the control bar
+    assert!(rt.state.follows);
     assert_eq!(events(&mut rt), vec![]);
     let s = &mut rt.state;
     hand_scroll(s, 600.0, 300.0, 0.0, 20.0);
     hand_scroll(s, 600.0, 300.0, 0.0, 20.0);
+    assert!(!rt.state.follows, "the page stops following before Swift answers");
     assert_eq!(events(&mut rt), vec![(PR_EVENT_SCROLLED, 0, 0, None)]);
+}
+
+#[test]
+fn the_page_follows_again_when_swift_says_so_and_not_on_a_stale_state() {
+    let mut rt = runtime("reading");
+    hand_scroll(&mut rt.state, 600.0, 300.0, 0.0, 20.0);
+    // A state Swift built before it took the scroll in still says it follows: no change on its side.
+    rt.update(|s, tx| apply_model(s, tx, fixtures::model("reading", "")));
+    assert!(!rt.state.follows);
+    // Swift's answer, then "Back to the Word".
+    rt.update(|s, tx| apply_model(s, tx, fixtures::model("scrolled", "")));
+    assert!(!rt.state.follows);
+    rt.update(|s, tx| apply_model(s, tx, fixtures::model("reading", "")));
+    assert!(rt.state.follows);
+}
+
+#[test]
+fn the_pointer_leaving_mid_scrub_goes_there_and_ignores_the_rest_of_the_drag() {
+    let mut rt = runtime("reading");
+    let r = rect(&rt, "scrubber");
+    let (x, y) = (r[0] + r[2] * 0.25, r[1] + r[3] / 2.0);
+    rt.pointer_move(x, y);
+    rt.pointer_down(x, y);
+    rt.frame(1.0 / 60.0);
+    events(&mut rt);
+    window::end_scrub(&mut rt.state);
+    let got = events(&mut rt);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0].0, got[0].2), (PR_EVENT_SCRUB, 1));
+    assert!(rt.state.scrub.is_none());
+    rt.pointer_up(x + 40.0, y);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(events(&mut rt), vec![], "the release of an ended scrub sends nothing");
 }
 
 #[test]

@@ -61,7 +61,10 @@ pub struct Reader {
     pub time_left: String,
     pub speed: String,
     pub word: String,
-    pub focus: usize,
+    /// The word split at its focus letter by Swift: the letters before it, it, and after it.
+    pub before: String,
+    pub letter: String,
+    pub after: String,
     pub cover: Option<String>,
     pub notice: Option<String>,
     #[serde(rename = "hasPreviousChapter")]
@@ -110,7 +113,7 @@ mod tests {
           "selection":"A","importing":false,"dropTarget":true,"future":1,
           "empty":{"title":"Nothing","body":"Paste"},
           "reader":{"title":"P","subtitle":"Chapter 3","loaded":true,"look":"word","playing":true,"progress":0.12,
-            "pageLabel":"Page 58 of 489","timeLeft":"5 h","speed":"1.5×","word":"Elizabeth","focus":3,"cover":null,"notice":null,
+            "pageLabel":"Page 58 of 489","timeLeft":"5 h","speed":"1.5×","word":"Elizabeth","before":"Eli","letter":"z","after":"abeth","cover":null,"notice":null,
             "hasPreviousChapter":true,"hasNextChapter":false,"voiceOn":true,"follows":true,"loading":false,
             "contents":{"open":true,"numbers":[{"value":"58","label":"of 489 pages"}],
               "chapters":[{"title":"Chapter 1","page":"3","level":1,"current":true}],"empty":"None"}},
@@ -121,7 +124,7 @@ mod tests {
         assert!(m.drop_target);
         let r = m.reader.unwrap();
         assert_eq!(r.look, Look::Word);
-        assert_eq!(r.focus, 3);
+        assert_eq!((r.before.as_str(), r.letter.as_str(), r.after.as_str()), ("Eli", "z", "abeth"));
         assert!(r.has_previous_chapter && !r.has_next_chapter);
         assert_eq!(r.contents.chapters[0].level, 1);
         assert!(r.notice.is_none());

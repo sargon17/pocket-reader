@@ -44,7 +44,8 @@ enum WindowCommand: Equatable {
     static func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) -> WindowCommand? {
         switch kind {
         case PR_EVENT_WORD_CLICKED: return .jump(Int(a))
-        case PR_EVENT_SELECT: return .select(text.flatMap(UUID.init(uuidString:)))
+        // A row always sends its id: without one the event is broken, not "select nothing".
+        case PR_EVENT_SELECT: return text.flatMap(UUID.init(uuidString:)).map { .select($0) }
         case PR_EVENT_PASTE: return .paste
         case PR_EVENT_OPEN_FILE: return .openFile
         case PR_EVENT_TOGGLE_PLAY: return .togglePlay

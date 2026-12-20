@@ -50,7 +50,10 @@ struct WindowState: Encodable, Equatable {
         var timeLeft: String
         var speed: String
         var word: String
-        var focus: Int
+        /// The word split at its focus letter (Words.focusIndex), as the one-word view shows it.
+        var before: String
+        var letter: String
+        var after: String
         var cover: String?
         var notice: String?
         var hasPreviousChapter: Bool
@@ -66,10 +69,14 @@ struct WindowState: Encodable, Equatable {
     var reader: ReaderState?
     var credits: String?
 
-    func json() -> Data {
+    /// The JSON Rune takes, or nil (logged) when it can't be made: the caller keeps the last good one.
+    func json() -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
-        return (try? encoder.encode(self)) ?? Data("{}".utf8)
+        do { return try encoder.encode(self) } catch {
+            Log.info("rune: the window state did not encode: \(error)")
+            return nil
+        }
     }
 }
 
@@ -88,21 +95,23 @@ extension WindowState {
 
     /// The state of the window, from the library, the open text and the settings.
     static func make(library: Library, selection: UUID?, reader: Reader?, importing: Bool, settings: ReadingSettings,
-                     view: WindowViewState, credits: String) -> WindowState {
-        WindowState(
+                     view: WindowViewState, credits: String, cover: ((LibraryItem) -> String?)? = nil) -> WindowState {
+        let cover = cover ?? { coverFile(library.cover($0.id)) }
+        return WindowState(
             items: library.items.map { item in
                 Item(id: item.id.uuidString, title: item.title, author: item.author, detail: detail(item, settings: settings),
-                     cover: coverPath(library.cover(item.id)))
+                     cover: cover(item))
             },
             selection: selection?.uuidString,
             importing: importing,
             dropTarget: view.dropTarget,
             empty: Empty(title: library.items.isEmpty ? "Nothing to read yet" : "Pick a text", body: emptyBody),
-            reader: reader.map { readerState($0, library: library, settings: settings, view: view) },
+            reader: reader.map { readerState($0, library: library, settings: settings, view: view, cover: cover(library.item($0.item.id) ?? $0.item)) },
             credits: view.creditsOpen ? credits : nil)
     }
 
-    private static func coverPath(_ url: URL) -> String? {
+    /// The cover file's path, when it is there.
+    static func coverFile(_ url: URL) -> String? {
         FileManager.default.fileExists(atPath: url.path) ? url.path : nil
     }
 
@@ -120,11 +129,13 @@ extension WindowState {
 
     static func times(_ rate: Float) -> String { Double(rate).formatted(.number.precision(.fractionLength(0...2))) + "×" }
 
-    private static func readerState(_ reader: Reader, library: Library, settings: ReadingSettings, view: WindowViewState) -> ReaderState {
+    private static func readerState(_ reader: Reader, library: Library, settings: ReadingSettings, view: WindowViewState, cover: String?) -> ReaderState {
         let length = reader.book.length
         let page = reader.pages.number(at: view.scrubbing.map { Int($0 * Double(length)) } ?? (reader.atEnd ? length : reader.word.offset))
         let left = view.scrubbing.map { settings.seconds(for: Int((1 - $0) * Double(length))) } ?? reader.timeLeft
-        let word = reader.word.text
+        let word = reader.word.text, focus = Words.focusIndex(word)
+        // JSON has no NaN or infinity: a length of 0 must not make the state unsendable.
+        let progress = view.scrubbing ?? reader.progress
         return ReaderState(
             title: reader.item.title,
             subtitle: reader.chapter.map { reader.chapters[$0].title } ?? reader.item.author ?? "",
@@ -134,13 +145,15 @@ extension WindowState {
             loading: reader.isLoading,
             follows: reader.followsWord,
             voiceOn: settings.voiceOn,
-            progress: view.scrubbing ?? reader.progress,
+            progress: progress.isFinite ? min(max(progress, 0), 1) : 0,
             pageLabel: "Page \(page) of \(reader.pages.count)",
             timeLeft: reader.atEnd && view.scrubbing == nil ? "Finished" : "\(left.readingTime) left",
             speed: speed(voiceOn: settings.voiceOn, rate: settings.rate, pace: settings.pace),
             word: word,
-            focus: Words.focusIndex(word),
-            cover: coverPath(library.cover(reader.item.id)),
+            before: String(word.prefix(focus)),
+            letter: String(word.dropFirst(focus).prefix(1)),
+            after: String(word.dropFirst(focus + 1)),
+            cover: cover,
             notice: reader.message,
             hasPreviousChapter: reader.previousChapter != nil,
             hasNextChapter: reader.nextChapter != nil,

@@ -83,10 +83,10 @@ final class WindowControllerTests: XCTestCase {
         settings.look = .page
         let reader = try await open()
         controller.perform(.forward)
-        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: controller.state().json()) as? [String: Any])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(controller.state().json())) as? [String: Any])
         let object = try XCTUnwrap(json["reader"] as? [String: Any])
         XCTAssertEqual(Set(object.keys), ["title", "subtitle", "loaded", "look", "playing", "loading", "follows", "voiceOn", "progress",
-                                          "pageLabel", "timeLeft", "speed", "word", "focus", "hasPreviousChapter", "hasNextChapter",
+                                          "pageLabel", "timeLeft", "speed", "word", "before", "letter", "after", "hasPreviousChapter", "hasNextChapter",
                                           "contents"], "cover and notice are left out while null")
         XCTAssertEqual(object["title"] as? String, "Chapter One")
         XCTAssertEqual(object["subtitle"] as? String, "Chapter One")
@@ -101,7 +101,8 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertEqual(object["timeLeft"] as? String, "less than 1 min left")
         XCTAssertEqual(object["speed"] as? String, "250 wpm")
         XCTAssertEqual(object["word"] as? String, "It")
-        XCTAssertEqual(object["focus"] as? Int, 1, "the 2nd letter of a 2-letter word")
+        // The focus is the 2nd letter of a 2-letter word.
+        XCTAssertEqual([object["before"], object["letter"], object["after"]] as? [String], ["I", "t", ""])
         XCTAssertEqual(object["hasPreviousChapter"] as? Bool, true)
         XCTAssertEqual(object["hasNextChapter"] as? Bool, true)
         let contents = try XCTUnwrap(object["contents"] as? [String: Any])

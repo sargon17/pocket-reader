@@ -23,11 +23,14 @@ final class WindowController {
 
     private(set) var local = WindowViewState() { didSet { if local != oldValue { presenter?.changed() } } }
 
-    /// What the reader last reacted to (as ReaderView's onChange did).
-    private var openedReader: ObjectIdentifier?
-    private var lastVoiceOn: Bool?
-    private var lastLook: Look?
+    /// The book (Books.generation) react() last opened.
+    private var openedBook: Int?
+    /// The voice's speed the reader last heard of. It is shared with the menu bar, so it can change
+    /// outside this window; the voice and the look change only here (perform).
     private var lastRate: Float?
+    /// Whether each text's cover file is there, so building the state (once a word) reads no files.
+    /// Checked again when the text is opened again (a new import can bring a cover).
+    private var covers: [UUID: (opened: Date, path: String?)] = [:]
 
     init(books: Books, settings: ReadingSettings, app: AppState) {
         self.books = books
@@ -43,27 +46,29 @@ final class WindowController {
 
     func state() -> WindowState {
         WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
-                         settings: settings, view: local, credits: Credits.text)
+                         settings: settings, view: local, credits: Credits.text, cover: coverPath)
+    }
+
+    private func coverPath(_ item: LibraryItem) -> String? {
+        if let known = covers[item.id], known.opened == item.opened { return known.path }
+        let path = WindowState.coverFile(books.library.cover(item.id))
+        covers[item.id] = (item.opened, path)
+        return path
     }
 
     /// The window title, for ⌘-Tab, Mission Control and VoiceOver.
     var title: String { books.reader?.item.title ?? "Pocket Reader" }
 
-    /// What ReaderView did when its reader appeared or a setting changed. Call after each state change.
+    /// A new book: close the panels and open its text; a new speed from the menu bar: tell the reader.
+    /// Call before building the state.
     func react() {
-        let reader = books.reader
-        let id = reader.map(ObjectIdentifier.init)
-        if id != openedReader {
-            openedReader = id
+        if books.generation != openedBook {
+            openedBook = books.generation
             local.contentsOpen = false
             local.scrubbing = nil
-            if let reader { Task { await reader.open() } }
+            if let reader = books.reader { Task { await reader.open() } }
         }
-        if let last = lastVoiceOn, last != settings.voiceOn { reader?.restart() }
-        if let last = lastLook, last != settings.look { reader?.keepAwake() }
-        if let last = lastRate, last != settings.rate { reader?.rateChanged() }
-        lastVoiceOn = settings.voiceOn
-        lastLook = settings.look
+        if let last = lastRate, last != settings.rate { books.reader?.rateChanged() }
         lastRate = settings.rate
     }
 
@@ -80,7 +85,10 @@ final class WindowController {
         case .togglePlay: reader?.toggle()
         case .back: reader?.back()
         case .forward: reader?.forward()
-        case .toggleVoice: settings.voiceOn.toggle()
+        // The window is the only place the voice and the look change, so the reader hears of it here.
+        case .toggleVoice:
+            settings.voiceOn.toggle()
+            reader?.restart()
         case .scrub(let place, let commit):
             if commit {
                 local.scrubbing = nil
@@ -107,7 +115,11 @@ final class WindowController {
         case .textStep(let step):
             let sizes = ReadingSettings.sizes, i = sizes.lastIndex(notAfter: settings.textSize) { $0 }
             settings.textSize = sizes[min(max(i + step, 0), sizes.count - 1)]
-        case .look(let look): settings.look = look
+        case .look(let look):
+            let voiceOn = settings.voiceOn
+            settings.look = look
+            // The cover turns the voice on (ReadingSettings.look).
+            if settings.voiceOn != voiceOn { reader?.restart() } else { reader?.keepAwake() }
         case .deleteSelection:
             if let item = books.selection.flatMap(books.library.item) { presenter?.confirmDelete(item) }
         case .confirmDelete(let id):

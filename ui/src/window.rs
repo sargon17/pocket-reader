@@ -93,10 +93,19 @@ pub fn view(s: &Page, cx: &mut Cx<Page>) -> El {
 
 // MARK: Pieces
 
+/// A control's press: it takes the click, so the click is not also a click on a word of the page.
+/// Every press handler in the window goes through here.
+fn pressable(el: El, on_press: impl Fn(&mut Page) + 'static) -> El {
+    el.on_press(move |s: &mut Page| {
+        s.swallow = true;
+        on_press(s);
+    })
+}
+
 /// A bare glyph button: no chrome until the pointer is over it.
 #[allow(clippy::too_many_arguments)]
 fn glyph_button(p: &Pal, key: &str, glyph: &'static Icon, size: f32, side: f32, color: Color, label: &str, on_press: impl Fn(&mut Page) + 'static) -> El {
-    col()
+    let button = col()
         .key(key.to_string())
         .role("button")
         .label(label.to_string())
@@ -107,11 +116,8 @@ fn glyph_button(p: &Pal, key: &str, glyph: &'static Icon, size: f32, side: f32, 
         .hover_fill(p.hover)
         .cursor(Cursor::Pointer)
         .press_color(p.secondary)
-        .on_press(move |s: &mut Page| {
-            s.swallow = true;
-            on_press(s);
-        })
-        .child(icon(glyph, size).color(color))
+        .child(icon(glyph, size).color(color));
+    pressable(button, on_press)
 }
 
 /// A press that opens a native menu below the control: the point is its bottom left.
@@ -202,17 +208,13 @@ fn library_row(s: &Page, _cx: &mut Cx<Page>, p: &Pal, item: &Item, selected: boo
         .items_center()
         .radius(8.0)
         .cursor(Cursor::Pointer)
-        .on_press(move |s: &mut Page| {
-            s.swallow = true;
-            s.emit(PR_EVENT_SELECT, 0, 0, Some(id.clone()));
-        })
         .on_secondary_press(move |s: &mut Page, at: PointerPress, _: &mut Tx| {
             s.emit(PR_EVENT_MENU, PR_MENU_ROW, layout::pack_point(at.x, at.y), Some(menu_id.clone()));
         })
         .child(cover(s, p, item.cover.as_deref(), &item.title, item.author.as_deref(), 36.0, 52.0))
         .child(lines);
     r = if selected { r.fill(p.accent) } else { r.hover_fill(p.hover) };
-    r
+    pressable(r, move |s| s.emit(PR_EVENT_SELECT, 0, 0, Some(id.clone())))
 }
 
 // MARK: Detail
@@ -239,7 +241,7 @@ fn detail(s: &Page, cx: &mut Cx<Page>, p: &Pal) -> El {
 fn empty_state(s: &Page, p: &Pal) -> El {
     let e = &s.model.empty;
     let button = |key: &'static str, label: &'static str, kind: u32| {
-        col()
+        let b = col()
             .key(key)
             .role("button")
             .label(label)
@@ -250,8 +252,8 @@ fn empty_state(s: &Page, p: &Pal) -> El {
             .fill(p.control)
             .hover_fill(p.separator)
             .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut Page| s.emit(kind, 0, 0, None))
-            .child(text(label).font(SANS(13.0, 400.0)).color(p.label))
+            .child(text(label).font(SANS(13.0, 400.0)).color(p.label));
+        pressable(b, move |s| s.emit(kind, 0, 0, None))
     };
     col()
         .key("empty")
@@ -279,25 +281,20 @@ fn header_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
 
 fn word_view(s: &Page, p: &Pal, r: &Reader) -> El {
     let (w, _) = s.pane;
-    let chars: Vec<char> = r.word.chars().collect();
-    let focus = r.focus.min(chars.len().saturating_sub(1));
-    let before: String = chars.iter().take(focus).collect();
-    let letter: String = chars.iter().skip(focus).take(1).collect();
-    let after: String = chars.iter().skip(focus + 1).collect();
-    let (size, cell) = layout::word_size(w, before.chars().count(), after.chars().count());
+    let (size, cell) = layout::word_size(w, r.before.chars().count(), r.after.chars().count());
     let x = w * 0.4;
     let font = TextStyle::new(size, 500.0).family(Family::SystemMono);
     let shade = p.label.alpha(p.label.a * 0.6);
     let part = |t: String, width: f32, color: Color| row().w(width).h_full().items_center().child(text(t).font(font).color(color).nowrap());
-    row()
+    let word = row()
         .key("word")
         .pin(Some(0.0), Some(s.header()), Some(0.0), Some(BAR_H))
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut Page| s.emit(PR_EVENT_TOGGLE_PLAY, 0, 0, None))
         .label(r.word.clone())
-        .child(part(before, x - cell / 2.0, shade).justify_end())
-        .child(part(letter, cell, p.label).justify_center())
-        .child(part(after, (w - x - cell / 2.0).max(0.0), shade).justify_start())
+        .child(part(r.before.clone(), x - cell / 2.0, shade).justify_end())
+        .child(part(r.letter.clone(), cell, p.label).justify_center())
+        .child(part(r.after.clone(), (w - x - cell / 2.0).max(0.0), shade).justify_start());
+    pressable(word, |s| s.emit(PR_EVENT_TOGGLE_PLAY, 0, 0, None))
 }
 
 /// The largest box with this aspect ratio inside `w` x `h`.
@@ -319,13 +316,8 @@ fn cover_view(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
         .shadow(12.0, 48.0, Color::BLACK.alpha(shadow))
         .scale(k)
         .scale_motion(Spring::new(0.4, 0.0));
-    col()
-        .key("cover")
-        .pin(Some(0.0), Some(s.header()), Some(0.0), Some(BAR_H))
-        .center()
-        .cursor(Cursor::Pointer)
-        .on_press(|s: &mut Page| s.emit(PR_EVENT_TOGGLE_PLAY, 0, 0, None))
-        .child(c)
+    let view = col().key("cover").pin(Some(0.0), Some(s.header()), Some(0.0), Some(BAR_H)).center().cursor(Cursor::Pointer).child(c);
+    pressable(view, |s| s.emit(PR_EVENT_TOGGLE_PLAY, 0, 0, None))
 }
 
 // MARK: Capsules
@@ -346,34 +338,24 @@ fn capsule(p: &Pal) -> El {
 fn capsules(s: &Page, _cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     let slot = row().key("capsules").pin(Some(0.0), None, Some(0.0), Some(BAR_H + 12.0)).justify_center();
     if let Some(message) = &r.notice {
-        return slot.child(
-            capsule(p)
-                .key("notice")
-                .role("button")
-                .label(message.clone())
-                .max_w((s.pane.0 - 48.0).max(120.0))
-                .cursor(Cursor::Pointer)
-                .on_press(|s: &mut Page| {
-                    s.swallow = true;
-                    s.emit(PR_EVENT_DISMISS_NOTICE, 0, 0, None);
-                })
-                .child(text(message.clone()).font(SANS(13.0, 400.0)).color(p.label).wrap().max_lines(3).align(Align::Center)),
-        );
+        let notice = capsule(p)
+            .key("notice")
+            .role("button")
+            .label(message.clone())
+            .max_w((s.pane.0 - 48.0).max(120.0))
+            .cursor(Cursor::Pointer)
+            .child(text(message.clone()).font(SANS(13.0, 400.0)).color(p.label).wrap().max_lines(3).align(Align::Center));
+        return slot.child(pressable(notice, |s| s.emit(PR_EVENT_DISMISS_NOTICE, 0, 0, None)));
     }
     if r.look == Look::Page && !r.follows {
-        return slot.child(
-            capsule(p)
-                .key("back-to-word")
-                .role("button")
-                .label("Back to the Word")
-                .cursor(Cursor::Pointer)
-                .on_press(|s: &mut Page| {
-                    s.swallow = true;
-                    s.emit(PR_EVENT_BACK_TO_WORD, 0, 0, None);
-                })
-                .child(icon(&g::TO_WORD, 13.0).color(p.label))
-                .child(text("Back to the Word").font(SANS(13.0, 500.0)).color(p.label)),
-        );
+        let back = capsule(p)
+            .key("back-to-word")
+            .role("button")
+            .label("Back to the Word")
+            .cursor(Cursor::Pointer)
+            .child(icon(&g::TO_WORD, 13.0).color(p.label))
+            .child(text("Back to the Word").font(SANS(13.0, 500.0)).color(p.label));
+        return slot.child(pressable(back, |s| s.emit(PR_EVENT_BACK_TO_WORD, 0, 0, None)));
     }
     slot.inert()
 }
@@ -396,16 +378,22 @@ fn scrubber(s: &Page, p: &Pal, progress: f64) -> El {
         .on_hover_change(|s: &mut Page, on: bool, _: &mut Tx| s.scrub_hover = on)
         .on_drag(|s: &mut Page, d: &mut rune::Drag, _: &mut Tx| {
             let f = (d.x / d.w.max(1.0)).clamp(0.0, 1.0) as f64;
-            let place = (f * 1_000_000.0).round() as i64;
             s.swallow = true;
             match d.phase {
-                Phase::Down | Phase::Move => {
+                Phase::Down => {
+                    s.scrub_ended = false;
                     s.scrub = Some(f);
-                    s.emit(PR_EVENT_SCRUB, place, 0, None);
+                    s.emit(PR_EVENT_SCRUB, scrub_place(f), 0, None);
+                }
+                // The drag already ended (the pointer left the view): the rest of it is ignored.
+                _ if s.scrub_ended => {}
+                Phase::Move => {
+                    s.scrub = Some(f);
+                    s.emit(PR_EVENT_SCRUB, scrub_place(f), 0, None);
                 }
                 Phase::Up => {
                     s.scrub = None;
-                    s.emit(PR_EVENT_SCRUB, place, 1, None);
+                    s.emit(PR_EVENT_SCRUB, scrub_place(f), 1, None);
                 }
             }
         })
@@ -419,6 +407,17 @@ fn scrubber(s: &Page, p: &Pal, progress: f64) -> El {
                 .animated_height(thick, Spring::new(0.2, 0.0))
                 .child(el().w_frac(shown).h_full().radius(3.0).fill(fill)),
         )
+}
+
+fn scrub_place(f: f64) -> i64 { (f * 1_000_000.0).round() as i64 }
+
+/// The pointer left the view while the scrubber was dragged (its release may never come): go to
+/// the last place now, as a release would, and ignore the rest of that drag.
+pub fn end_scrub(s: &mut Page) {
+    if let Some(f) = s.scrub.take() {
+        s.scrub_ended = true;
+        s.emit(PR_EVENT_SCRUB, scrub_place(f), 1, None);
+    }
 }
 
 fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
@@ -441,7 +440,7 @@ fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     let transport = row().pin(Some(0.0), Some(0.0), Some(0.0), None).h(PLAY).justify_center().items_center().gap(TRANSPORT_GAP).child(voice).child(back).child(play).child(forward).child(show);
 
     let text_button = |key: &'static str, label: String, on_press: Box<dyn Fn(&mut Page)>| {
-        col()
+        let b = col()
             .key(key)
             .role("button")
             .label(label.clone())
@@ -451,11 +450,8 @@ fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
             .radius(6.0)
             .hover_fill(p.hover)
             .cursor(Cursor::Pointer)
-            .on_press(move |s: &mut Page| {
-                s.swallow = true;
-                on_press(s);
-            })
-            .child(text(label).font(tnum(13.0, 400.0)).color(sec).nowrap())
+            .child(text(label).font(tnum(13.0, 400.0)).color(sec).nowrap());
+        pressable(b, on_press)
     };
     let mut left = row().pin(Some(-6.0), Some(0.0), None, Some(0.0)).items_center();
     if items.page_label {
@@ -484,10 +480,7 @@ fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
 // MARK: Overlays
 
 fn scrim(key: &'static str, color: Color) -> El {
-    el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(color).on_press(|s: &mut Page| {
-        s.swallow = true;
-        s.emit(PR_EVENT_DISMISS, 0, 0, None);
-    })
+    pressable(el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(color), |s| s.emit(PR_EVENT_DISMISS, 0, 0, None))
 }
 
 fn contents_panel(s: &Page, p: &Pal, r: &Reader) -> El {
@@ -503,15 +496,12 @@ fn contents_panel(s: &Page, p: &Pal, r: &Reader) -> El {
         let rows = c.chapters.iter().enumerate().map(|(i, ch)| {
             let weight = if ch.current { 600.0 } else { 400.0 };
             let mut line = row().w_full().px(14.0).py(5.0).gap(10.0).items_center().cursor(Cursor::Pointer).hover_fill(p.hover).key(format!("chapter-{i}"));
-            line = line.on_press(move |s: &mut Page| {
-                s.swallow = true;
-                s.emit(PR_EVENT_CHAPTER, i as i64, 0, None);
-            });
             line = line.child(text(ch.title.clone()).font(SANS(13.0, weight)).color(p.label).truncate().grow(1.0).min_w(0.0).ml(if ch.level > 0 { 16.0 } else { 0.0 }));
             if ch.current {
                 line = line.child(icon(&g::BOOKMARK, 11.0).color(p.label));
             }
-            line.child(text(ch.page.clone()).font(tnum(13.0, 400.0)).color(p.secondary).nowrap())
+            line = line.child(text(ch.page.clone()).font(tnum(13.0, 400.0)).color(p.secondary).nowrap());
+            pressable(line, move |s| s.emit(PR_EVENT_CHAPTER, i as i64, 0, None))
         });
         col().key("chapters").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().w_full().py(4.0).children(rows))
     };
@@ -526,10 +516,10 @@ fn contents_panel(s: &Page, p: &Pal, r: &Reader) -> El {
         .border(0.5, p.separator)
         .shadow(10.0, 40.0, Color::BLACK.alpha(if p.dark { 0.5 } else { 0.22 }))
         .hit()
-        .on_press(|s: &mut Page| s.swallow = true)
         .child(head)
         .child(el().w_full().h(0.5).fill(p.separator))
         .child(body);
+    let panel = pressable(panel, |_| {});
     el().key("contents").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim("contents-scrim", Color::TRANSPARENT)).child(panel)
 }
 
@@ -545,12 +535,9 @@ fn credits_sheet(credits: &str, p: &Pal, w: f32, h: f32) -> El {
         .radius(7.0)
         .fill(p.accent)
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut Page| {
-            // The page under the sheet must not take this click as a word click once the sheet is gone.
-            s.swallow = true;
-            s.emit(PR_EVENT_DISMISS, 0, 0, None);
-        })
         .child(text("Done").font(SANS(13.0, 500.0)).color(Color::WHITE));
+    // The page under the sheet must not take this click as a word click once the sheet is gone.
+    let done = pressable(done, |s| s.emit(PR_EVENT_DISMISS, 0, 0, None));
     let sheet = col()
         .key("credits-sheet")
         .w(560.0f32.min(w - 48.0))
@@ -561,10 +548,10 @@ fn credits_sheet(credits: &str, p: &Pal, w: f32, h: f32) -> El {
         .border(0.5, p.separator)
         .shadow(14.0, 56.0, Color::BLACK.alpha(0.35))
         .hit()
-        .on_press(|s: &mut Page| s.swallow = true)
         .child(col().key("credits-text").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().w_full().padding(20.0).gap(10.0).children(paragraphs)))
         .child(el().w_full().h(0.5).fill(p.separator))
         .child(row().w_full().padding(12.0).justify_end().child(done));
+    let sheet = pressable(sheet, |_| {});
     el().key("credits").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).child(scrim("credits-scrim", p.scrim)).child(col().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().child(sheet))
 }
 
