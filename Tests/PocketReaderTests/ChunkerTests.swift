@@ -20,6 +20,7 @@ final class ChunkerTests: XCTestCase {
         let c = Chunker.chunks(s, early: 160)
         XCTAssertTrue(c[1...2].allSatisfy { $0.count <= 160 })
         XCTAssertGreaterThan(c[3].count, 160)
+        XCTAssertEqual(c.joined(separator: " "), s)
     }
 
     func testLongSentenceIsSplitUnderLimit() {

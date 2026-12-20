@@ -61,14 +61,6 @@ final class WordTimelineTests: XCTestCase {
         XCTAssertEqual(back(1, 4), [0, 0])
         XCTAssertEqual(back(3, 0), [1, 0])
     }
-
-    func testSecondChunkLimit() {
-        let text = (1...12).map { "Sentence number \($0) has a few more words in it." }.joined(separator: " ")
-        let chunks = Chunker.chunks(text, early: 160)
-        XCTAssertLessThanOrEqual(chunks[1].count, 160)
-        XCTAssertGreaterThan(chunks[2].count, 160)
-        XCTAssertEqual(chunks.joined(separator: " "), text)
-    }
 }
 
 @MainActor
