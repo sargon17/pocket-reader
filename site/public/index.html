@@ -557,15 +557,6 @@
       box-shadow: inset 0 0 0 1px var(--line);
     }
     .download-card img { width: 104px; height: 104px; display: block; }
-    .specs {
-      display: grid;
-      grid-template-columns: max-content 1fr;
-      gap: 8px 20px;
-      margin: 18px 0 26px;
-      font-size: 15px;
-    }
-    .specs dt { color: var(--muted); }
-    .specs dd { margin: 0; color: var(--fg-2); }
 
     /* FAQ */
     .faq { max-width: 760px; }
@@ -644,8 +635,6 @@
       .button { font-size: 15px; padding: 12px 18px; }
       .download-card { grid-template-columns: 1fr; }
       .download-card img { width: 76px; height: 76px; }
-      .specs { grid-template-columns: 1fr; gap: 2px 0; }
-      .specs dd { margin-bottom: 10px; }
       .wr-btn { width: 32px; height: 32px; }
       .wr-btn svg { width: 12px; height: 12px; }
     }
@@ -710,7 +699,7 @@
             </a>
             <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">Source on GitHub</a>
           </div>
-          <p class="sub">Free · v0.3.0 · macOS 14 or later · Apple Silicon · ~180&nbsp;MB</p>
+          <p class="sub">Free · For Macs with an Apple chip, macOS 14 or later</p>
           <p class="not-mac">Pocket Reader is for Mac. Open this page on your Mac to download it.</p>
         </div>
 
@@ -768,13 +757,13 @@
           <div class="transcript-box">
             <p class="transcript-text" id="transcript-text"></p>
           </div>
-          <p class="demo-footnote">A real recording from Pocket Reader's own local voice engine (Michael). Highlight the passage above and press <kbd>⌥Esc</kbd>, or click the panel.</p>
+          <p class="demo-footnote">This is Michael, one of the app's voices. Press play, or <kbd>⌥Esc</kbd>.</p>
         </div>
       </section>
 
       <section class="block" id="word-reader" aria-labelledby="wr-heading">
         <h2 id="wr-heading">No more carriage returns for your eyes.</h2>
-        <p class="section-lede">Turn on Word Reader from the menu bar panel's ⋯ menu. One small panel floats above any app and shows each word as the voice says it. One letter in every word stays put, so your eyes can too.</p>
+        <p class="section-lede">Word Reader is a small panel that shows each word as the voice says it. One letter in every word stays put, so your eyes can too.</p>
         <div class="wr-feature">
           <div class="specimen" aria-label="Four words stacked so that the white letter of each one sits on the same vertical line">
             <div class="specimen-axis" aria-hidden="true"></div>
@@ -783,20 +772,20 @@
           </div>
           <ul class="wr-points">
             <li>
-              <h3>Never steals your keyboard.</h3>
-              <p>Floats above any app and never takes keyboard focus from what you are working on. Drag it wherever you like.</p>
+              <h3>In step with the voice.</h3>
+              <p>Speed it up or pause it. The words keep up.</p>
             </li>
             <li>
-              <h3>Typically within 25 ms of the voice.</h3>
-              <p>Measured on an M3 Pro with a 114-word passage: median 11 ms at 1×, 0 ms at 1.5×, 23 ms early at 2×. After a pause, the next word can show early.</p>
+              <h3>Lost the thread? Go back.</h3>
+              <p>One button takes you back a sentence.</p>
             </li>
             <li>
-              <h3>Solid, not glass.</h3>
-              <p>No blur behind the letters. The panel stays opaque so every word reads cleanly over code, slides, or white pages. Three buttons at the bottom: back one sentence, pause, stop.</p>
+              <h3>Stays out of your way.</h3>
+              <p>It floats over any app, and you can keep typing underneath. Drag it wherever you like.</p>
             </li>
             <li>
-              <h3>Off until you ask for it.</h3>
-              <p>Turn Word Reader on in the ⋯ menu. The first time, the app downloads a 205 MB word-timing model that runs locally on your Mac. Remove it anytime from the same menu.</p>
+              <h3>There when you want it.</h3>
+              <p>Turn it on in the app's ⋯ menu. The first time, it needs a 205 MB download.</p>
             </li>
           </ul>
         </div>
@@ -814,35 +803,35 @@
           <li>
             <span class="step-n">2</span>
             <h3>Press <kbd>⌥Esc</kbd>.</h3>
-            <p>The voice starts in 0.1 to 0.2 seconds. Press <kbd>⌥Esc</kbd> again and it stops on the spot.</p>
+            <p>The voice starts right away. Press <kbd>⌥Esc</kbd> again to stop.</p>
           </li>
           <li>
             <span class="step-n">3</span>
             <h3>Listen, or watch the words land.</h3>
-            <p>Set speed from 1.0× to 2.0× with natural pitch, switch voices, or flip on Word Reader in the ⋯ menu.</p>
+            <p>Look away and listen, or follow along in Word Reader.</p>
           </li>
         </ol>
       </section>
 
       <section class="block" id="local" aria-labelledby="local-heading">
         <h2 id="local-heading">Nothing leaves your Mac. Not even a comma.</h2>
-        <p class="section-lede">No account, no cloud, no subscription. A small C++ and ONNX engine inside the app does the work.</p>
+        <p class="section-lede">The voice lives on your Mac, so what you read stays there.</p>
         <div class="grid">
           <div class="card">
-            <h3>Reading needs no internet.</h3>
-            <p>Your text and audio stay on your Mac. The only network use is downloading extra voices or the optional 205 MB word-timing model if you choose them.</p>
+            <h3>Works offline.</h3>
+            <p>On a plane, on a train, with the Wi-Fi off. You only need the internet to download the app and its extras.</p>
           </div>
           <div class="card">
-            <h3>0.1 to 0.2 seconds to first sound.</h3>
-            <p>Runs Kyutai's Pocket TTS directly on Apple Silicon. On an M3 Pro, it generates speech about 9 to 12× faster than real time.</p>
+            <h3>No account.</h3>
+            <p>Nothing to sign up for and nothing to pay. Open it and start listening.</p>
           </div>
           <div class="card">
-            <h3>Michael built in. 18 more on demand.</h3>
-            <p>Nineteen English voices in total. Michael is ready the moment you open the app; the other eighteen download inside the app at 2 to 4 MB each.</p>
+            <h3>19 voices.</h3>
+            <p>Michael is ready when you open the app. Pick from eighteen more English voices in the menu.</p>
           </div>
           <div class="card">
-            <h3>1.0× to 2.0×, natural pitch.</h3>
-            <p>Listen anywhere from 1.0× to 2.0× speed while the pitch stays natural. Word Reader tracks the audio clock directly, so the words stay in step at every speed.</p>
+            <h3>Up to twice as fast.</h3>
+            <p>Go from normal speed to 2×. The voice still sounds natural.</p>
           </div>
         </div>
       </section>
@@ -851,21 +840,14 @@
         <div class="download-card">
           <img src="/assets/icon-512.png" alt="Pocket Reader clear glass sound-wave icon." width="104" height="104" loading="lazy">
           <div>
-            <h2 id="download-heading">Free. Notarized by Apple. ~180&nbsp;MB.</h2>
-            <p class="section-lede" style="margin:0">For Apple Silicon Macs running macOS 14 or later. It opens without security warnings.</p>
-            <dl class="specs">
-              <dt>Version</dt><dd>0.3.0</dd>
-              <dt>Download size</dt><dd>About 180 MB (.dmg)</dd>
-              <dt>Word Reader model</dt><dd>Optional 205 MB download inside the app (removable)</dd>
-              <dt>Requirements</dt><dd>macOS 14 or later, Apple Silicon (M1 or newer)</dd>
-              <dt>Permission</dt><dd>Accessibility (asked on first launch to read selected text)</dd>
-            </dl>
+            <h2 id="download-heading">Free for your Mac.</h2>
+            <p class="section-lede" style="margin:0 0 26px">You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later. The download is about 180&nbsp;MB.</p>
             <div class="cta cta-left">
               <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Download PocketReader-0.3.0.dmg
+                Download for Mac
               </a>
-              <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">View source on GitHub</a>
+              <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">Source on GitHub</a>
             </div>
             <p class="not-mac">Pocket Reader is for Mac. Open this page on your Mac to download it.</p>
           </div>
@@ -873,39 +855,34 @@
       </section>
 
       <section class="block" id="faq" aria-labelledby="faq-heading">
-        <h2 id="faq-heading">Before you grant Accessibility.</h2>
-        <p class="section-lede">Fair questions to ask a Mac app before letting it read your selection.</p>
+        <h2 id="faq-heading">Questions</h2>
         <div class="faq">
           <details>
-            <summary>Why does it ask for Accessibility permission?</summary>
-            <p>Pocket Reader needs Accessibility access to read the text you highlight in other apps. It asks once on first launch, and that is the only permission it requests.</p>
+            <summary>Why does it ask for permission on first launch?</summary>
+            <p>To read the text you highlight in other apps, it needs what macOS calls Accessibility access. It is the only permission it asks for.</p>
           </details>
           <details>
             <summary>How do I turn on Word Reader?</summary>
-            <p>Open the menu bar panel, click the ⋯ menu, and choose Word Reader. It is off by default. The first time you turn it on, the app downloads a 205 MB word-timing model so it can run locally. You can remove that model from the same menu whenever you like.</p>
+            <p>Click Pocket Reader in the menu bar, open the ⋯ menu and choose Word Reader. The first time, it downloads 205 MB, which you can remove from the same menu.</p>
           </details>
           <details>
-            <summary>Does it send my text or audio anywhere?</summary>
-            <p>No. There is no account and no cloud. Both the voice engine and the word-timing model run on your Mac, so reading needs no internet and your text and audio stay on your computer. Downloading optional voices or the word-timing model is the only network use.</p>
-          </details>
-          <details>
-            <summary>How do the extra voices work?</summary>
-            <p>There are 19 English voices in total. Michael is built into the app, so you can start right away. The other 18 download on demand inside the app and take about 2 to 4 MB each.</p>
+            <summary>Does it send my text anywhere?</summary>
+            <p>No. Everything happens on your Mac, and it works without the internet. It only goes online to download extra voices or Word Reader, when you ask for them.</p>
           </details>
           <details>
             <summary>Will it run on my Mac?</summary>
-            <p>Pocket Reader requires macOS 14 or later and an Apple Silicon Mac (M1 or newer). The app download is about 180 MB.</p>
+            <p>Yes, if it has an Apple chip (M1 or newer) and macOS 14 or later. To check, open the Apple menu and choose About This Mac.</p>
           </details>
           <details>
             <summary>Is it really free? Where is the code?</summary>
-            <p>Yes, it is free to download and use, and it is notarized by Apple. The source code is public <a href="https://github.com/sargon17/pocket-reader">on GitHub</a>.</p>
+            <p>Yes, it is free. The source code is public <a href="https://github.com/sargon17/pocket-reader">on GitHub</a>.</p>
           </details>
         </div>
       </section>
     </main>
 
     <footer>
-      <p>Made by <a href="https://tymofyeyev.com">Mykhaylo Tymofyeyev</a> · <a href="https://github.com/sargon17/pocket-reader">Source on GitHub</a> · <a href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">Download v0.3.0</a></p>
+      <p>Made by <a href="https://tymofyeyev.com">Mykhaylo Tymofyeyev</a> · <a href="https://github.com/sargon17/pocket-reader">Source on GitHub</a> · <a href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">Download</a></p>
       <p>Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).</p>
     </footer>
   </div>

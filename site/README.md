@@ -24,4 +24,4 @@ Needs `wrangler login` to the Cloudflare account that holds `tymofyeyev.com`:
 cd site && npx wrangler@latest deploy
 ```
 
-When you release a new version, update the version, download size, and DMG links in `public/index.html`.
+When you release a new version, update the download size and the DMG links in `public/index.html`.

@@ -73,68 +73,66 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 - **Brand**: `Pocket Reader` (with 28×28 app icon)
 - **Links**: `Word Reader` (`#word-reader`) · `How it works` (`#how`) · `Download` (`#download`) · `Source on GitHub` (`https://github.com/sargon17/pocket-reader`)
 
-### Section 1: Hero & Interactive Word Reader Demo
-- **Headline**: `Keep your eyes still. Let your Mac read.`
-- **Support line**: `Highlight anything on your Mac and press ⌥Esc. A local voice reads it aloud while Word Reader shows each word as it is spoken, always in the same spot.`
-- **Primary button**: `Download for Mac` (`https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg`)
-- **Secondary link**: `Source on GitHub` (`https://github.com/sargon17/pocket-reader`)
-- **Sub-label**: `Free · v0.3.0 · macOS 14 or later · Apple Silicon · ~180 MB`
-- **Live Word Reader panel**: 600×190 proportions, `#1c1c1c` solid surface, monospaced word with focus letter fixed at 40% in `#ffffff` and surrounding letters dimmed to `60%`; initial still word derived from `DEMO_WORDS[0]` (`Select`); three real buttons (`Back one sentence`, `Play`/`Pause`, `Stop (⌥Esc)`); companion bar with progress, state (`Ready · Michael` / `Reading · Michael` / `Paused · Michael`), prompt (`Look at the white letter · ⌥Esc` / `Press ⌥Esc to stop`), and `1.00×` to `2.00×` speed control; selectable transcript derived from `DEMO_WORDS`.
-- **Demo footnote**: `A real recording from Pocket Reader's own local voice engine (Michael). Highlight the passage above and press ⌥Esc, or click the panel.`
+Plain words first: say what it does for the reader. Leave out how it is built (engines, models, chips, milliseconds,
+notarization, file names, version numbers). Licences require the credits, so they stay in the footer.
 
-### Section 2: Word Reader (`#word-reader`)
-- **Headline**: `No more carriage returns for your eyes.`
-- **Support line**: `Turn on Word Reader from the menu bar panel's ⋯ menu. One small panel floats above any app and shows each word as the voice says it. One letter in every word stays put, so your eyes can too.`
-- **Visual**: Live HTML alignment specimen (four words stacked on a `40%` vertical hairline: `it`, `text`, `reading`, `highlighted`; caption: `The white letter never moves.`).
-- **Four concrete facts**:
-  - **Never steals your keyboard.** `Floats above any app and never takes keyboard focus from what you are working on. Drag it wherever you like.`
-  - **Typically within 25 ms of the voice.** `Measured on an M3 Pro with a 114-word passage: median 11 ms at 1×, 0 ms at 1.5×, 23 ms early at 2×. After a pause, the next word can show early.`
-  - **Solid, not glass.** `No blur behind the letters. The panel stays opaque so every word reads cleanly over code, slides, or white pages. Three buttons at the bottom: back one sentence, pause, stop.`
-  - **Off until you ask for it.** `Turn Word Reader on in the ⋯ menu. The first time, the app downloads a 205 MB word-timing model that runs locally on your Mac. Remove it anytime from the same menu.`
+### Hero: Keep your eyes still. Let your Mac read.
+  Highlight anything on your Mac and press ⌥Esc. A local voice reads it aloud while Word Reader shows each word as it is spoken, always in the same spot.
+  Free · For Macs with an Apple chip, macOS 14 or later
+  Pocket Reader is for Mac. Open this page on your Mac to download it.
+  This is Michael, one of the app's voices. Press play, or ⌥Esc.
 
-### Section 3: How it works (`#how`)
-- **Headline**: `Three steps. Zero paste-boxes.`
-- **Support line**: `No browser tab, no account, no copy-and-paste. Pocket Reader waits in your menu bar.`
-- **Steps**:
-  1. **Highlight anything.** `An article, a PDF, a draft, a long message. Any app on your Mac.`
-  2. **Press ⌥Esc.** `The voice starts in 0.1 to 0.2 seconds. Press ⌥Esc again and it stops on the spot.`
-  3. **Listen, or watch the words land.** `Set speed from 1.0× to 2.0× with natural pitch, switch voices, or flip on Word Reader in the ⋯ menu.`
+### No more carriage returns for your eyes.
+  Word Reader is a small panel that shows each word as the voice says it. One letter in every word stays put, so your eyes can too.
+  The white letter never moves.
+- **In step with the voice.**
+  Speed it up or pause it. The words keep up.
+- **Lost the thread? Go back.**
+  One button takes you back a sentence.
+- **Stays out of your way.**
+  It floats over any app, and you can keep typing underneath. Drag it wherever you like.
+- **There when you want it.**
+  Turn it on in the app's ⋯ menu. The first time, it needs a 205 MB download.
 
-### Section 4: Local & Private (`#local`)
-- **Headline**: `Nothing leaves your Mac. Not even a comma.`
-- **Support line**: `No account, no cloud, no subscription. A small C++ and ONNX engine inside the app does the work.`
-- **2×2 grid**:
-  - **Reading needs no internet.** `Your text and audio stay on your Mac. The only network use is downloading extra voices or the optional 205 MB word-timing model if you choose them.`
-  - **0.1 to 0.2 seconds to first sound.** `Runs Kyutai's Pocket TTS directly on Apple Silicon. On an M3 Pro, it generates speech about 9 to 12× faster than real time.`
-  - **Michael built in. 18 more on demand.** `Nineteen English voices in total. Michael is ready the moment you open the app; the other eighteen download inside the app at 2 to 4 MB each.`
-  - **1.0× to 2.0×, natural pitch.** `Listen anywhere from 1.0× to 2.0× speed while the pitch stays natural. Word Reader tracks the audio clock directly, so the words stay in step at every speed.`
+### Three steps. Zero paste-boxes.
+  No browser tab, no account, no copy-and-paste. Pocket Reader waits in your menu bar.
+- **Highlight anything.**
+  An article, a PDF, a draft, a long message. Any app on your Mac.
+- **Press ⌥Esc.**
+  The voice starts right away. Press ⌥Esc again to stop.
+- **Listen, or watch the words land.**
+  Look away and listen, or follow along in Word Reader.
 
-### Section 5: Download (`#download`)
-- **Headline**: `Free. Notarized by Apple. ~180 MB.`
-- **Support line**: `For Apple Silicon Macs running macOS 14 or later. It opens without security warnings.`
-- **Specs**:
-  - Version: `0.3.0`
-  - Download size: `About 180 MB (.dmg)`
-  - Word Reader model: `Optional 205 MB download inside the app (removable)`
-  - Requirements: `macOS 14 or later, Apple Silicon (M1 or newer)`
-  - Permission: `Accessibility (asked on first launch to read selected text)`
-- **Primary button**: `Download PocketReader-0.3.0.dmg`
-- **Secondary link**: `View source on GitHub`
+### Nothing leaves your Mac. Not even a comma.
+  The voice lives on your Mac, so what you read stays there.
+- **Works offline.**
+  On a plane, on a train, with the Wi-Fi off. You only need the internet to download the app and its extras.
+- **No account.**
+  Nothing to sign up for and nothing to pay. Open it and start listening.
+- **19 voices.**
+  Michael is ready when you open the app. Pick from eighteen more English voices in the menu.
+- **Up to twice as fast.**
+  Go from normal speed to 2×. The voice still sounds natural.
 
-### Section 6: FAQ (`#faq`)
-- **Headline**: `Before you grant Accessibility.`
-- **Support line**: `Fair questions to ask a Mac app before letting it read your selection.`
-- **Items**:
-  1. `Why does it ask for Accessibility permission?`
-  2. `How do I turn on Word Reader?`
-  3. `Does it send my text or audio anywhere?`
-  4. `How do the extra voices work?`
-  5. `Will it run on my Mac?`
-  6. `Is it really free? Where is the code?`
+### Free for your Mac.
+  You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later. The download is about 180 MB.
+  Pocket Reader is for Mac. Open this page on your Mac to download it.
 
-### Section 7: Footer
-- `Made by Mykhaylo Tymofyeyev · Source on GitHub · Download v0.3.0`
-- `Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).`
+### Questions
+- **Why does it ask for permission on first launch?**
+  To read the text you highlight in other apps, it needs what macOS calls Accessibility access. It is the only permission it asks for.
+- **How do I turn on Word Reader?**
+  Click Pocket Reader in the menu bar, open the ⋯ menu and choose Word Reader. The first time, it downloads 205 MB, which you can remove from the same menu.
+- **Does it send my text anywhere?**
+  No. Everything happens on your Mac, and it works without the internet. It only goes online to download extra voices or Word Reader, when you ask for them.
+- **Will it run on my Mac?**
+  Yes, if it has an Apple chip (M1 or newer) and macOS 14 or later. To check, open the Apple menu and choose About This Mac.
+- **Is it really free? Where is the code?**
+  Yes, it is free. The source code is public on GitHub.
+
+### Footer
+  Made by Mykhaylo Tymofyeyev · Source on GitHub · Download
+  Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).
 
 ---
 
@@ -155,14 +153,13 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 |---|---|---|
 | Top Bar / Hero / Download / FAQ / Footer | "Source on GitHub" / "source code is public on GitHub" (`https://github.com/sargon17/pocket-reader`), no "open source" claim | Public on GitHub; no licence chosen yet. |
 | Hero / How it works | Highlight text in any app, press `⌥Esc` (Option + Escape), speaks aloud; press `⌥Esc` again to stop | Verified app behaviour. |
-| Hero / How it works / Local | First audio arrives in 0.1 to 0.2 seconds; M3 Pro generates ~9 to 12× faster than real time | Verified brief fact list. |
+| Hero / How it works / Local | The voice starts right away (first audio in 0.1 to 0.2 seconds) | Verified brief fact list. |
 | Hero / Download / FAQ | Free; v0.3.0; macOS 14 or later; Apple Silicon (M1 or newer); about 180 MB | Verified v0.3.0 release specs (`PocketReader-0.3.0.dmg`, 180,314,186 bytes). |
 | Hero / Word Reader / FAQ | Word Reader: floating solid 600×190 panel, one word at a time, focus letter held at 40% from the left, other letters dimmed, back one sentence / pause / stop, floats over any app without taking keyboard focus, off until enabled in `⋯` menu | Verified from `WordPanel.swift`, `WordTimeline.swift`, and brief. |
 | Word Reader / Download / FAQ | Optional 205 MB word-timing model fetched on first enable, runs locally, audio and text stay on Mac, removable from same menu | Verified v0.3.0 brief. |
-| Word Reader | Measured on one M3 Pro with one 114-word passage: word typically appears within about 25 ms of the voice (median 11 ms at 1×, 0 ms at 1.5×, 23 ms early at 2×); after a pause next word can show early | Verified v0.3.0 measurement, stated with "typically" and pause caveat. |
 | Local / FAQ | Reading needs no internet; optional voices (18 × 2–4 MB, Michael built in, 19 total) and optional 205 MB word-timing model are the only network use | Verified v0.3.0 brief. |
 | Local / How it works | Playback speed 1.0× to 2.0× with natural pitch; Word Reader follows audio clock at every speed | Verified app behaviour. |
-| Download / FAQ | Notarized by Apple (signed with a Developer ID); only Accessibility permission asked on first launch | Verified app behaviour. |
+| Download / FAQ | Only Accessibility permission asked on first launch | Verified app behaviour. |
 | Footer | Made by Mykhaylo Tymofyeyev (`https://tymofyeyev.com`); Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0); VCTK and free-licence datasets (CC BY 4.0, CC0) | Verified credits list. |
 
 - **Rights check**: Every headline, subhead, body sentence, FAQ answer, and demo script line (`site/demo.txt`) is newly written original text. No third-party poems, quotes, or slogans are used. No competing products are named or imitated. No reading-speed, retention, or focus claims are made.
