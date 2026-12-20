@@ -1562,9 +1562,10 @@ public:
         }
         
         auto& env = get_ort_env();
-        // flow_lm_main is always FP32: INT8 drops words. Precision picks the flow head and decoder.
+        // flow_lm_main is whatever file is there: the app ships it with 8-bit weights in blocks of 32 (plain
+        // INT8 dropped words). Precision picks the flow head and decoder.
         if (cfg_.precision == "int8")
-            throw std::runtime_error("Precision int8 was removed: use mixed (FP32 main model, INT8 flow head and decoder)");
+            throw std::runtime_error("Precision int8 was removed: use mixed (INT8 flow head and decoder)");
         if (cfg_.precision != "mixed" && cfg_.precision != "fp32")
             throw std::runtime_error("Unknown precision: " + cfg_.precision + " (use mixed or fp32)");
         const std::string sfx = cfg_.precision == "fp32" ? "" : "_int8";
@@ -2879,7 +2880,7 @@ int main(int argc, char* argv[]) {
             std::cerr << "Usage: " << argv[0] << " [OPTIONS] TEXT VOICE [OUTPUT]\n"
                 "       " << argv[0] << " --server [OPTIONS]\n"
                 "\nOptions:\n"
-                "  --precision <name>       Flow head / decoder models (default: mixed); flow_lm_main is always FP32\n"
+                "  --precision <name>       Flow head / decoder models (default: mixed); flow_lm_main.onnx is used as it is\n"
                 "                             mixed: INT8 / INT8, fp32: FP32 / FP32\n"
                 "  --temperature <float>    Sampling temperature (default: 0.3)\n"
                 "  --lsd-steps <int>        Flow matching steps (default: 1)\n"

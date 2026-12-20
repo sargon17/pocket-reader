@@ -44,8 +44,8 @@ Notes:
 [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/).
 
 **Changes we made:** we converted the weights to ONNX with `tools/export_onnx.py`, replaced the transformer GELU with
-its tanh approximation, and quantized the flow head and the Mimi decoder to INT8 (the main language model stays
-FP32). Kyutai did not make or endorse these changes, and does not endorse Pocket Reader.
+its tanh approximation, quantized the flow head and the Mimi decoder to INT8, and stored the weights of the main
+language model in 8 bits, in blocks of 32 (`tools/shrink_model.py`). Kyutai did not make or endorse these changes, and does not endorse Pocket Reader.
 
 The model card also asks that the model is not used for voice impersonation without consent, for
 disinformation or deception, or for illegal, harmful or abusive content. Pocket Reader only reads text the user

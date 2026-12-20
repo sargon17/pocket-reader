@@ -78,7 +78,7 @@ final class EngineCore: @unchecked Sendable {
         streamRead = try symbol("ptt_stream_read", as: ReadFn.self)
         streamEnd = try symbol("ptt_stream_end", as: VoidFn.self)
         freeAudio = try symbol("ptt_free_audio", as: FreeFn.self)
-        // "mixed": FP32 flow_lm_main, INT8 flow head and decoder. Temperature 0.3 suits english_2026-10.
+        // "mixed": INT8 flow head and decoder (flow_lm_main has 8-bit block weights). Temperature 0.3 suits english_2026-10.
         guard let h = create(paths.modelsDirectory.path, paths.voicesDirectory.path, paths.tokenizer.path,
                              "mixed", 0.3, 1, 0) else { throw EngineError.createFailed }
         handle = h
