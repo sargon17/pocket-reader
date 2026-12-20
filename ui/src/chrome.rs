@@ -112,6 +112,12 @@ pub fn show_now(s: &mut Page, now: f64) {
     s.chrome.fade = Fade { from: 1.0, to: 1.0, start: now };
 }
 
+/// Hidden at once, as after the timer and the fade (the headless preview's resting scenes).
+pub fn hide_now(s: &mut Page, now: f64) {
+    s.chrome.active_at = now - IDLE;
+    s.chrome.fade = Fade { from: 0.0, to: 0.0, start: now };
+}
+
 /// What `step` found.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Step {

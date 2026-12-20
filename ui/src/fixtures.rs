@@ -19,6 +19,10 @@ fn patches() -> Vec<(&'static str, Value)> {
     vec![
         ("reading", json!({})),
         ("playing", json!({ "reader": { "playing": true } })),
+        // Playing with the header and the bar faded out (the preview hides them for the "rest" scenes).
+        ("rest", json!({ "reader": { "playing": true } })),
+        ("rest-nosidebar", json!({ "sidebarShown": false, "reader": { "playing": true } })),
+        ("nosidebar", json!({ "sidebarShown": false })),
         ("scrolled", json!({ "reader": { "follows": false } })),
         ("loading", json!({ "reader": { "loaded": false, "loading": true } })),
         ("notice", json!({ "reader": { "notice": "This voice isn’t installed. Pick another one in Options." } })),
