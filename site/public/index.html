@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pocket Reader: Free local text-to-speech for Mac</title>
-  <meta name="description" content="Select text in any Mac app and press Option+Escape to hear it read aloud. Free, runs locally on Apple Silicon in 0.1–0.2s, with 19 English voices.">
+  <title>Pocket Reader — Keep your eyes still. Let your Mac read.</title>
+  <meta name="description" content="Highlight text in any Mac app and press Option+Escape. Pocket Reader reads it aloud locally and lands every spoken word on one fixed letter.">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://pocket-reader.tymofyeyev.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://pocket-reader.tymofyeyev.com/">
-  <meta property="og:title" content="Pocket Reader | Now playing: whatever you just highlighted.">
-  <meta property="og:description" content="Select text in any Mac app, press ⌥Esc, and hear it read aloud. Free, and it runs on your Mac.">
+  <meta property="og:title" content="Pocket Reader | Keep your eyes still. Let your Mac read.">
+  <meta property="og:description" content="Highlight anything on your Mac, press ⌥Esc, and hear a local voice while every spoken word lands on one fixed letter.">
   <meta property="og:image" content="https://pocket-reader.tymofyeyev.com/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -20,383 +20,870 @@
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <style>
     :root {
-      --bg: #000;
+      --bg: #000000;
       --fg: #f5f5f7;
       --fg-2: #c7c7cc;
-      --muted: #86868b;
-      --line: rgba(255, 255, 255, 0.08);
-      --glass: rgba(255, 255, 255, 0.045);
-      --glass-hi: rgba(255, 255, 255, 0.10);
-      --panel: #1c1c1e;
+      --muted: #98989f;
+      --line: rgba(255, 255, 255, 0.09);
+      --line-strong: rgba(255, 255, 255, 0.14);
+      --glass: rgba(255, 255, 255, 0.04);
+      --glass-hi: rgba(255, 255, 255, 0.09);
+      --panel-bg: #1c1c1c;
+      --surface: #111113;
       --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
       --radius: 22px;
       --gutter: clamp(16px, 4vw, 40px);
-      --max: 1080px;
+      --max: 1040px;
+      --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     }
-    * { box-sizing: border-box; }
+
+    *, *::before, *::after { box-sizing: border-box; }
     [hidden] { display: none !important; }
-    html { -webkit-text-size-adjust: 100%; }
+    html {
+      -webkit-text-size-adjust: 100%;
+      scroll-behavior: smooth;
+      overflow-x: clip;
+    }
     body {
       margin: 0;
       background: var(--bg);
       color: var(--fg);
-      font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      font: 17px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
+      text-rendering: optimizeLegibility;
+      overflow-x: clip;
     }
     a { color: inherit; }
-    .wrap { max-width: var(--max); margin: 0 auto; padding: 0 var(--gutter); }
+    :focus-visible {
+      outline: 2px solid var(--fg);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+    .wrap {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 var(--gutter);
+    }
 
     /* Top bar */
-    .top { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; }
-    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; }
-    .brand img { width: 28px; height: 28px; }
-    .quiet-link { color: var(--muted); text-decoration: none; font-size: 15px; transition: color 150ms ease; }
+    .top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 20px 0 0;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 16px;
+      letter-spacing: -0.015em;
+      text-decoration: none;
+    }
+    .brand img { width: 28px; height: 28px; display: block; }
+    .top-nav {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .quiet-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 14px;
+      transition: color 150ms ease;
+    }
 
     /* Hero */
     .hero {
       position: relative;
-      display: grid;
-      grid-template-columns: 1.05fr 1fr;
-      gap: clamp(32px, 6vw, 72px);
-      align-items: center;
-      padding: clamp(56px, 10vw, 112px) 0 clamp(64px, 10vw, 120px);
+      text-align: center;
+      padding: clamp(28px, 5vw, 52px) 0 clamp(60px, 8vw, 96px);
     }
-    .hero::before {
-      /* the one accent of light, behind the panel */
-      content: "";
-      position: absolute;
-      right: -10%;
-      top: 8%;
-      width: 70%;
-      aspect-ratio: 1;
-      background: radial-gradient(closest-side, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 70%);
-      pointer-events: none;
-      z-index: -1;
+    .app-icon {
+      width: 60px;
+      height: 60px;
+      display: block;
+      margin: 0 auto 16px;
     }
-    .app-icon { width: 88px; height: 88px; margin-left: -8px; display: block; }
     h1 {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-      font-size: clamp(40px, 6.2vw, 68px);
-      line-height: 1.02;
-      letter-spacing: -0.035em;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+      font-size: clamp(36px, 5.4vw, 60px);
+      line-height: 1.05;
+      letter-spacing: -0.036em;
       font-weight: 700;
-      margin: 20px 0 18px;
+      margin: 0 auto 14px;
+      max-width: 17ch;
       text-wrap: balance;
     }
-    .lede { font-size: clamp(18px, 2vw, 20px); color: var(--fg-2); margin: 0 0 30px; max-width: 30em; text-wrap: pretty; }
+    .lede {
+      font-size: clamp(17px, 2vw, 19px);
+      line-height: 1.48;
+      color: var(--fg-2);
+      margin: 0 auto 24px;
+      max-width: 38em;
+      text-wrap: balance;
+    }
     kbd {
-      font: 600 0.88em/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      font: 600 0.85em/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
       display: inline-block;
-      padding: 0.22em 0.45em;
+      padding: 0.24em 0.48em;
       border-radius: 6px;
       background: var(--glass-hi);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12), 0 1px 0 rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 1px 0 rgba(255, 255, 255, 0.06);
       color: var(--fg);
       white-space: nowrap;
+      vertical-align: 0.03em;
     }
-    .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; }
+    .cta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 14px 22px;
+    }
+    .cta-left { justify-content: flex-start; }
     .button {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 10px;
-      height: 52px;
-      padding: 0 26px;
+      min-height: 48px;
+      padding: 12px 24px;
       border-radius: 999px;
       background: var(--fg);
-      color: #000;
+      color: #000000;
       font-weight: 600;
-      font-size: 17px;
+      font-size: 16px;
+      line-height: 1.25;
+      letter-spacing: -0.01em;
       text-decoration: none;
-      transition: transform 160ms var(--ease-out), background-color 150ms ease;
+      transition: transform 140ms var(--ease-out), background-color 150ms ease;
       -webkit-tap-highlight-color: transparent;
     }
     .button:active { transform: scale(0.97); }
-    .button svg { width: 18px; height: 18px; }
-    .sub { color: var(--muted); font-size: 14px; margin-top: 14px; }
-    .not-mac { display: none; color: var(--fg-2); font-size: 15px; margin-top: 10px; }
+    .button svg { width: 17px; height: 17px; flex: none; }
+    .sub {
+      color: var(--muted);
+      font-size: 14px;
+      margin: 12px 0 0;
+      text-wrap: balance;
+    }
+    .not-mac {
+      display: none;
+      color: var(--fg-2);
+      font-size: 14px;
+      margin: 8px 0 0;
+    }
     .is-not-mac .not-mac { display: block; }
 
-    /* Demo */
-    .demo { display: grid; gap: 18px; }
-    .try {
-      border-radius: var(--radius);
-      padding: 18px 20px;
+    /* Interactive Word Reader Centrepiece */
+    .demo-stage {
+      position: relative;
+      width: 100%;
+      max-width: 600px;
+      margin: clamp(28px, 4.5vw, 40px) auto 0;
+      text-align: left;
+    }
+    .demo-stage::before {
+      /* The one accent of light, anchored directly behind the 600x190 panel */
+      content: "";
+      position: absolute;
+      left: 50%;
+      top: 95px;
+      transform: translate(-50%, -50%);
+      width: min(860px, 100vw);
+      height: 440px;
+      background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 36%, rgba(255, 255, 255, 0) 70%);
+      pointer-events: none;
+      z-index: -1;
+    }
+
+    /* Faithful 600x190 Word Reader Panel (matches WordPanel.swift) */
+    .wr-panel {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 600 / 190;
+      border-radius: clamp(18px, 5.333%, 32px);
+      background: var(--panel-bg);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+        0 32px 90px -24px rgba(0, 0, 0, 0.95),
+        0 10px 30px -10px rgba(0, 0, 0, 0.7);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .wr-word-area {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      /* Matches WordPanel.swift: .padding(.bottom, 22) at 190pt height */
+      margin-bottom: 11.58%;
+    }
+    .wr-word {
+      position: absolute;
+      inset: 0;
+      font-family: var(--mono);
+      font-weight: 500;
+      line-height: 1;
+      font-variant-ligatures: none;
+      font-feature-settings: "liga" 0, "calt" 0;
+      user-select: none;
+      pointer-events: none;
+    }
+    .wr-before,
+    .wr-focus,
+    .wr-after {
+      position: absolute;
+      top: 50%;
+      white-space: pre;
+      line-height: 1;
+    }
+    .wr-before {
+      right: calc(60% + 0.5ch);
+      transform: translateY(-50%);
+      color: rgba(255, 255, 255, 0.6);
+      text-align: right;
+    }
+    .wr-focus {
+      left: 40%;
+      width: 1ch;
+      transform: translate(-50%, -50%);
+      color: #ffffff;
+      text-align: center;
+    }
+    .wr-after {
+      left: calc(40% + 0.5ch);
+      transform: translateY(-50%);
+      color: rgba(255, 255, 255, 0.6);
+      text-align: left;
+    }
+
+    /* Bottom-centered 3 buttons inside panel (matches WordPanel.swift) */
+    .wr-controls {
+      position: absolute;
+      left: 50%;
+      bottom: clamp(4px, 4.2%, 8px);
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: clamp(8px, 3%, 18px);
+      z-index: 2;
+    }
+    .wr-btn {
+      appearance: none;
+      border: 0;
+      padding: 0;
+      margin: 0;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.56);
+      cursor: pointer;
+      transition: transform 140ms var(--ease-out), color 150ms ease, background-color 150ms ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .wr-btn:active { transform: scale(0.92); }
+    .wr-btn svg { width: 14px; height: 14px; display: block; }
+    .wr-panel:not(.is-playing) .wr-btn-play {
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    /* Companion strip directly below the 600px panel */
+    .demo-bar {
+      margin-top: 12px;
+      border-radius: 16px;
+      background: var(--glass);
+      box-shadow: inset 0 0 0 1px var(--line);
+      overflow: hidden;
+    }
+    .progress-track {
+      height: 2px;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--fg);
+      transform-origin: left center;
+      transform: scaleX(0);
+    }
+    .demo-bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+    }
+    .demo-status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      font-size: 14px;
+      color: var(--fg-2);
+    }
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex: none;
+      transition: background-color 150ms ease;
+    }
+    .is-playing + .demo-bar .status-dot { background: var(--fg); }
+    .status-label {
+      font-weight: 500;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .status-hint {
+      color: var(--muted);
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .speed-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+      flex: none;
+    }
+    .speed-btn {
+      appearance: none;
+      border: 0;
+      padding: 0;
+      width: 30px;
+      height: 30px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: transparent;
+      color: var(--fg);
+      cursor: pointer;
+      transition: transform 140ms var(--ease-out), opacity 150ms ease, background-color 150ms ease;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .speed-btn:active { transform: scale(0.92); }
+    .speed-btn:disabled { opacity: 0.32; cursor: default; }
+    .speed-btn svg { width: 13px; height: 13px; }
+    .speed-group output {
+      min-width: 3.4em;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--fg);
+    }
+
+    /* Selectable transcript derived from DEMO_WORDS */
+    .transcript-box {
+      margin-top: 12px;
+      padding: 14px 16px;
+      border-radius: 16px;
       background: var(--glass);
       box-shadow: inset 0 0 0 1px var(--line);
     }
-    .try-label { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
-    .try-text { margin: 0; font-size: 18px; color: var(--fg); user-select: text; }
-    .try-text::selection { background: rgba(255, 255, 255, 0.28); }
-
-    .panel {
-      border-radius: 30px;
-      padding: 22px 22px 18px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.025)), var(--panel);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.09), 0 30px 80px -20px rgba(0, 0, 0, 0.9);
+    .transcript-text {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.55;
+      color: var(--muted);
+      user-select: text;
     }
-    .np { display: flex; gap: 16px; align-items: flex-start; }
-    .tile {
-      flex: none;
-      width: 56px; height: 56px;
-      border-radius: 15px;
-      background: #f5f5f7;
-      display: grid; place-items: center;
+    .transcript-text::selection,
+    .transcript-text span::selection {
+      background: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
     }
-    .bars { display: flex; align-items: center; gap: 3px; height: 26px; }
-    .bars i {
-      display: block; width: 3px; border-radius: 2px; background: #1c1c1e;
-      height: var(--h);
-      transform-origin: center;
-      transition: transform 200ms var(--ease-out);
+    .transcript-word {
+      transition: color 120ms ease;
     }
-    .playing .bars i { animation: wave 900ms ease-in-out infinite alternate; animation-delay: var(--d); }
-    @keyframes wave { from { transform: scaleY(0.45); } to { transform: scaleY(1); } }
-    .np-text { min-width: 0; flex: 1; }
-    .np-state { font-size: 14px; color: var(--muted); font-weight: 600; margin: 2px 0 3px; }
-    .np-sentence { font-size: 18px; font-weight: 600; line-height: 1.3; margin: 0; letter-spacing: -0.01em; }
-    .track { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); margin: 22px 0 18px; overflow: hidden; }
-    .fill { height: 100%; background: var(--fg); border-radius: 3px; transform-origin: left; transform: scaleX(0); }
-    .controls { display: flex; align-items: center; justify-content: space-between; }
-    .speed {
-      display: flex; align-items: center; gap: 6px;
-      height: 44px; padding: 0 6px; border-radius: 999px;
-      background: rgba(255, 255, 255, 0.06);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    .transcript-word.is-current {
+      color: var(--fg);
     }
-    .speed output { min-width: 3.6em; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-    .icon-btn {
-      appearance: none; border: 0; padding: 0; margin: 0;
-      width: 36px; height: 36px; border-radius: 999px;
-      display: grid; place-items: center;
-      background: transparent; color: var(--fg);
-      cursor: pointer;
-      transition: transform 160ms var(--ease-out), opacity 150ms ease;
-      -webkit-tap-highlight-color: transparent;
+    .demo-footnote {
+      margin: 10px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
     }
-    .icon-btn:active { transform: scale(0.94); }
-    .icon-btn:disabled { opacity: 0.35; cursor: default; }
-    .icon-btn svg { width: 16px; height: 16px; }
-    .transport { display: flex; gap: 12px; align-items: center; }
-    .round { width: 48px; height: 48px; background: rgba(255, 255, 255, 0.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
-    .round.primary { width: 60px; height: 60px; background: var(--fg); color: #000; box-shadow: none; }
-    .round.primary svg { width: 22px; height: 22px; }
-    .demo-note { font-size: 13px; color: var(--muted); margin: 0; text-align: center; }
 
     /* Sections */
-    section.block { padding: clamp(56px, 9vw, 104px) 0; border-top: 1px solid var(--line); }
-    h2 {
-      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif;
-      font-size: clamp(30px, 4vw, 44px);
-      letter-spacing: -0.03em; line-height: 1.08; font-weight: 700;
-      margin: 0 0 12px; text-wrap: balance;
+    section.block {
+      padding: clamp(56px, 8vw, 96px) 0;
+      border-top: 1px solid var(--line);
     }
-    .section-lede { color: var(--fg-2); font-size: 19px; margin: 0 0 44px; max-width: 34em; }
-    .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    h2 {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
+      font-size: clamp(30px, 4.2vw, 44px);
+      letter-spacing: -0.032em;
+      line-height: 1.08;
+      font-weight: 700;
+      margin: 0 0 12px;
+      text-wrap: balance;
+    }
+    .section-lede {
+      color: var(--fg-2);
+      font-size: clamp(17px, 2vw, 19px);
+      line-height: 1.5;
+      margin: 0 0 40px;
+      max-width: 38em;
+      text-wrap: pretty;
+    }
+
+    /* Word Reader deep dive */
+    .wr-feature {
+      display: grid;
+      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+      gap: clamp(24px, 5vw, 56px);
+      align-items: start;
+    }
+    .specimen {
+      position: relative;
+      border-radius: 26px;
+      background: var(--panel-bg);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      padding: 40px 0 26px;
+      overflow: hidden;
+    }
+    .specimen-axis {
+      position: absolute;
+      left: 40%;
+      top: 0;
+      bottom: 46px;
+      width: 1px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.22) 18%, rgba(255, 255, 255, 0.22) 82%, rgba(255, 255, 255, 0.04) 100%);
+      pointer-events: none;
+    }
+    .specimen-tag {
+      position: absolute;
+      left: 40%;
+      top: 14px;
+      transform: translateX(-50%);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+      background: var(--panel-bg);
+      padding: 0 6px;
+    }
+    .specimen-rows {
+      display: grid;
+      gap: 10px;
+    }
+    .specimen-row {
+      position: relative;
+      height: clamp(38px, 5vw, 48px);
+      font-family: var(--mono);
+      font-size: clamp(22px, 3vw, 32px);
+      font-weight: 500;
+      font-variant-ligatures: none;
+      font-feature-settings: "liga" 0, "calt" 0;
+    }
+    .specimen-caption {
+      margin: 22px 20px 0;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 13px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .wr-points {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 24px;
+    }
+    .wr-points h3 {
+      font-size: 18px;
+      letter-spacing: -0.015em;
+      margin: 0 0 6px;
+      line-height: 1.3;
+      color: var(--fg);
+    }
+    .wr-points p {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--fg-2);
+    }
+
+    /* Steps & Cards */
+    .steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
     .steps li, .card {
       border-radius: var(--radius);
       padding: 26px 24px;
       background: var(--glass);
       box-shadow: inset 0 0 0 1px var(--line);
     }
-    .step-n { font-size: 13px; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .steps h3, .card h3 { font-size: 19px; letter-spacing: -0.015em; margin: 10px 0 8px; line-height: 1.25; }
-    .steps p, .card p { margin: 0; color: var(--fg-2); font-size: 16px; }
-    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+    .step-n {
+      font-size: 13px;
+      color: var(--muted);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .steps h3, .card h3 {
+      font-size: 18px;
+      letter-spacing: -0.015em;
+      margin: 10px 0 8px;
+      line-height: 1.28;
+    }
+    .steps p, .card p {
+      margin: 0;
+      color: var(--fg-2);
+      font-size: 16px;
+      line-height: 1.52;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
+    }
 
+    /* Download card */
     .download-card {
-      display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center;
-      border-radius: 28px; padding: clamp(24px, 4vw, 40px);
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 28px;
+      align-items: center;
+      border-radius: 28px;
+      padding: clamp(24px, 4vw, 40px);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
       box-shadow: inset 0 0 0 1px var(--line);
     }
-    .download-card img { width: 112px; height: 112px; }
-    .specs { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 18px 0 26px; font-size: 15px; }
+    .download-card img { width: 104px; height: 104px; display: block; }
+    .specs {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: 8px 20px;
+      margin: 18px 0 26px;
+      font-size: 15px;
+    }
     .specs dt { color: var(--muted); }
     .specs dd { margin: 0; color: var(--fg-2); }
 
+    /* FAQ */
     .faq { max-width: 760px; }
     .faq details { border-bottom: 1px solid var(--line); }
     .faq summary {
-      list-style: none; cursor: pointer;
-      display: flex; justify-content: space-between; align-items: center; gap: 16px;
-      padding: 20px 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      padding: 20px 0;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
     .faq summary::-webkit-details-marker { display: none; }
     .faq summary::after {
-      content: ""; flex: none; width: 10px; height: 10px;
-      border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+      content: "";
+      flex: none;
+      width: 9px;
+      height: 9px;
+      border-right: 2px solid var(--muted);
+      border-bottom: 2px solid var(--muted);
       transform: translateY(-3px) rotate(45deg);
       transition: transform 200ms var(--ease-out);
     }
     .faq details[open] summary::after { transform: translateY(2px) rotate(-135deg); }
-    .faq details p { margin: 0 0 22px; color: var(--fg-2); max-width: 40em; }
-
-    footer { border-top: 1px solid var(--line); padding: 36px 0 calc(44px + env(safe-area-inset-bottom)); color: var(--muted); font-size: 14px; }
-    footer p { margin: 0 0 8px; }
-    footer a { color: var(--fg-2); }
-
-    /* Hover only where hover exists */
-    @media (hover: hover) and (pointer: fine) {
-      .button:hover { background: #fff; }
-      .quiet-link:hover { color: var(--fg); }
-      .icon-btn:not(:disabled):hover { opacity: 0.8; }
+    .faq details p {
+      margin: 0 0 22px;
+      color: var(--fg-2);
+      max-width: 42em;
+      font-size: 16px;
+      line-height: 1.55;
     }
 
-    /* Load-in: once, short, staggered */
-    .rise { animation: rise 480ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
-    @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--line);
+      padding: 36px 0 calc(44px + env(safe-area-inset-bottom));
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    footer p { margin: 0 0 8px; }
+    footer a { color: var(--fg-2); text-decoration: none; }
 
+    /* Hover only on devices with true hover */
+    @media (hover: hover) and (pointer: fine) {
+      .button:hover { background: #ffffff; }
+      .quiet-link:hover, footer a:hover { color: var(--fg); }
+      .wr-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.08); }
+      .speed-btn:not(:disabled):hover { background: rgba(255, 255, 255, 0.1); }
+    }
+
+    /* One-shot subtle entrance */
+    .rise {
+      animation: rise 420ms var(--ease-out) both;
+      animation-delay: calc(var(--i, 0) * 50ms);
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(8px); }
+    }
+
+    /* Responsive */
     @media (max-width: 860px) {
-      .hero { grid-template-columns: 1fr; }
-      .hero::before { right: -30%; top: 45%; width: 120%; }
+      .wr-feature { grid-template-columns: 1fr; }
       .steps { grid-template-columns: 1fr; }
       .grid { grid-template-columns: 1fr; }
     }
-    @media (max-width: 520px) {
-      .download-card { grid-template-columns: 1fr; }
-      .download-card img { width: 80px; height: 80px; }
-      .panel { padding: 18px 16px 14px; border-radius: 26px; }
-      .round.primary { width: 54px; height: 54px; }
-      .round { width: 44px; height: 44px; }
+    @media (max-width: 640px) {
+      .top-nav .nav-section { display: none; }
+      .status-hint { display: none; }
     }
+    @media (max-width: 520px) {
+      .button { font-size: 15px; padding: 12px 18px; }
+      .download-card { grid-template-columns: 1fr; }
+      .download-card img { width: 76px; height: 76px; }
+      .specs { grid-template-columns: 1fr; gap: 2px 0; }
+      .specs dd { margin-bottom: 10px; }
+      .wr-btn { width: 32px; height: 32px; }
+      .wr-btn svg { width: 12px; height: 12px; }
+    }
+
+    /* Reduced motion */
     @media (prefers-reduced-motion: reduce) {
-      .rise { animation: fade 300ms ease both; }
+      html { scroll-behavior: auto; }
+      .rise { animation: fade 220ms ease both; }
       @keyframes fade { from { opacity: 0; } }
-      .playing .bars i { animation: none; }
+      .button:active, .wr-btn:active, .speed-btn:active { transform: none; }
+      .faq summary::after { transition: none; }
+    }
+
+    /* Reduced transparency */
+    @media (prefers-reduced-transparency: reduce) {
+      :root {
+        --glass: #121214;
+        --glass-hi: #242428;
+        --line: #2c2c30;
+      }
+      .download-card { background: #121214; }
+    }
+
+    /* Higher contrast */
+    @media (prefers-contrast: more) {
+      :root {
+        --fg: #ffffff;
+        --fg-2: #e5e5ea;
+        --muted: #b5b5bd;
+        --line: rgba(255, 255, 255, 0.28);
+      }
+      .wr-panel, .specimen {
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+      }
     }
   </style>
 </head>
 <body>
   <div class="wrap">
     <header class="top rise">
-      <a class="brand" href="/"><img src="/assets/icon-256.png" alt="Pocket Reader icon: a clear glass sound wave on black." width="28" height="28">Pocket Reader</a>
-      <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">Source on GitHub</a>
+      <a class="brand" href="/">
+        <img src="/assets/icon-256.png" alt="Pocket Reader icon: a clear glass sound wave on black." width="28" height="28">
+        Pocket Reader
+      </a>
+      <nav class="top-nav" aria-label="Primary">
+        <a class="quiet-link nav-section" href="#word-reader">Word Reader</a>
+        <a class="quiet-link nav-section" href="#how">How it works</a>
+        <a class="quiet-link nav-section" href="#download">Download</a>
+        <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">Source on GitHub</a>
+      </nav>
     </header>
 
     <main>
-      <section class="hero">
-        <div>
-          <img class="app-icon rise" style="--i:1" src="/assets/icon-512.png" alt="" width="88" height="88">
-          <h1 class="rise" style="--i:2">Now playing: whatever you just highlighted.</h1>
-          <p class="lede rise" style="--i:3">Select text in any app and press <kbd>⌥Esc</kbd>. Pocket Reader starts speaking in 0.1 to 0.2 seconds, right on your Mac.</p>
-          <div class="rise" style="--i:4">
-            <div class="cta">
-              <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.2.0/PocketReader-0.2.0.dmg">
-                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Download for Mac
-              </a>
-              <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">Source on GitHub</a>
-            </div>
-            <p class="sub">Free · v0.2.0 · macOS 14 or later · Apple Silicon · ~178 MB</p>
-            <p class="not-mac">Pocket Reader is for Mac. Open this page on your Mac to download it.</p>
+      <section class="hero" aria-labelledby="hero-title">
+        <img class="app-icon rise" style="--i:1" src="/assets/icon-512.png" alt="" width="60" height="60">
+        <h1 class="rise" id="hero-title" style="--i:2">Keep your eyes still. Let your Mac read.</h1>
+        <p class="lede rise" style="--i:3">Highlight anything on your Mac and press <kbd>⌥Esc</kbd>. Pocket Reader speaks it aloud locally and lands every word on one fixed letter, in step with the voice.</p>
+        <div class="rise" style="--i:4">
+          <div class="cta">
+            <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Download for Mac
+            </a>
+            <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">Source on GitHub</a>
           </div>
+          <p class="sub">Free · v0.3.0 · macOS 14 or later · Apple Silicon · ~180&nbsp;MB</p>
+          <p class="not-mac">Pocket Reader is for Mac. Open this page on your Mac to download it.</p>
         </div>
 
-        <div class="demo rise" style="--i:3">
-          <div class="try">
-            <p class="try-label">Try it here: select this line and press <kbd>⌥Esc</kbd>, or press play.</p>
-            <p class="try-text" id="demo-text">Select this sentence and press Option Escape. Pocket Reader reads it out loud, right on your Mac.</p>
-          </div>
-          <div class="panel" id="panel" aria-label="Pocket Reader's Now Playing panel, playing a recording">
-            <div class="np">
-              <div class="tile" aria-hidden="true">
-                <div class="bars">
-                  <i style="--h:9px;--d:0ms"></i><i style="--h:16px;--d:-300ms"></i><i style="--h:24px;--d:-600ms"></i><i style="--h:16px;--d:-150ms"></i><i style="--h:9px;--d:-450ms"></i>
-                </div>
-              </div>
-              <div class="np-text">
-                <p class="np-state" id="np-state">Ready · Michael</p>
-                <p class="np-sentence" id="np-sentence">Select this sentence and press Option Escape.</p>
+        <div class="demo-stage rise" style="--i:5" aria-label="Interactive Word Reader demo">
+          <div class="wr-panel" id="wr-panel" role="region" aria-label="Word Reader panel">
+            <div class="wr-word-area">
+              <div class="wr-word" id="wr-word" aria-hidden="true">
+                <span class="wr-before" id="wr-before"></span><span class="wr-focus" id="wr-focus"></span><span class="wr-after" id="wr-after"></span>
               </div>
             </div>
-            <div class="track" aria-hidden="true"><div class="fill" id="fill"></div></div>
-            <div class="controls">
-              <div class="speed" role="group" aria-label="Playback speed">
-                <button class="icon-btn" id="slower" aria-label="Slower" disabled>
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                </button>
-                <output id="rate" aria-live="polite">1.00×</output>
-                <button class="icon-btn" id="faster" aria-label="Faster">
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M8 3v10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                </button>
+            <div class="wr-controls" role="group" aria-label="Word Reader playback controls">
+              <button class="wr-btn" id="btn-back" type="button" aria-label="Back one sentence" title="Back one sentence">
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <rect x="2.25" y="3" width="2" height="10" rx="0.8"/>
+                  <path d="M13 3.4a.8.8 0 0 0-1.22-.68L5.3 7.32a.8.8 0 0 0 0 1.36l6.48 4.6A.8.8 0 0 0 13 12.6V3.4Z"/>
+                </svg>
+              </button>
+              <button class="wr-btn wr-btn-play" id="btn-play" type="button" aria-label="Play" title="Play">
+                <svg id="icon-play" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M4.2 2.9a.85.85 0 0 1 1.3-.72l8.1 5.1a.85.85 0 0 1 0 1.44l-8.1 5.1a.85.85 0 0 1-1.3-.72V2.9Z"/>
+                </svg>
+                <svg id="icon-pause" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" hidden>
+                  <rect x="3.5" y="2.5" width="3.2" height="11" rx="1"/>
+                  <rect x="9.3" y="2.5" width="3.2" height="11" rx="1"/>
+                </svg>
+              </button>
+              <button class="wr-btn" id="btn-stop" type="button" aria-label="Stop" title="Stop (⌥Esc)">
+                <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <rect x="3" y="3" width="10" height="10" rx="2"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="demo-bar">
+            <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>
+            <div class="demo-bar-row">
+              <div class="demo-status">
+                <span class="status-dot" aria-hidden="true"></span>
+                <span class="status-label" id="status-label">Ready · Michael</span>
+                <span class="status-hint" id="status-hint">Look at the white letter · <kbd>⌥Esc</kbd></span>
               </div>
-              <div class="transport">
-                <button class="icon-btn round" id="stop" aria-label="Stop">
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2" fill="currentColor"/></svg>
+              <div class="speed-group" role="group" aria-label="Playback speed">
+                <button class="speed-btn" id="btn-slower" type="button" aria-label="Slower" disabled>
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 </button>
-                <button class="icon-btn round primary" id="play" aria-label="Play">
-                  <svg id="icon-play" viewBox="0 0 22 22" aria-hidden="true"><path d="M7 4.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 7 4.5Z" fill="currentColor"/></svg>
-                  <svg id="icon-pause" viewBox="0 0 22 22" aria-hidden="true" hidden><rect x="5" y="4" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="13" y="4" width="4" height="14" rx="1.5" fill="currentColor"/></svg>
+                <output id="rate-output" aria-live="polite">1.00×</output>
+                <button class="speed-btn" id="btn-faster" type="button" aria-label="Faster">
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8h9M8 3.5v9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 </button>
               </div>
             </div>
           </div>
-          <p class="demo-note">A real recording, made by the app's own voice engine with Michael.</p>
+
+          <div class="transcript-box">
+            <p class="transcript-text" id="transcript-text"></p>
+          </div>
+          <p class="demo-footnote">A real recording from Pocket Reader's own local voice engine (Michael). Highlight the passage above and press <kbd>⌥Esc</kbd>, or click the panel.</p>
         </div>
       </section>
 
-      <section class="block" aria-labelledby="how">
-        <h2 id="how">One shortcut. Nothing else in the way.</h2>
-        <p class="section-lede">Pocket Reader stays in your menu bar until you need it.</p>
+      <section class="block" id="word-reader" aria-labelledby="wr-heading">
+        <h2 id="wr-heading">No more carriage returns for your eyes.</h2>
+        <p class="section-lede">Turn on Word Reader from the menu bar panel's ⋯ menu. One solid panel floats above any app and lands every spoken word on the exact same spot.</p>
+        <div class="wr-feature">
+          <div class="specimen" aria-label="Alignment diagram showing four words with one highlighted letter aligned at 40 percent of the panel width">
+            <div class="specimen-axis" aria-hidden="true"></div>
+            <span class="specimen-tag" aria-hidden="true">40%</span>
+            <div class="specimen-rows" id="specimen-rows" aria-hidden="true"></div>
+            <p class="specimen-caption">600 × 190 pt. Focus letter nailed at 40% from the left.</p>
+          </div>
+          <ul class="wr-points">
+            <li>
+              <h3>Never steals your keyboard.</h3>
+              <p>Floats above any app and never takes keyboard focus from what you are working on. Drag it anywhere; it remembers where you put it.</p>
+            </li>
+            <li>
+              <h3>Typically within 25 ms of the voice.</h3>
+              <p>Measured on an M3 Pro with a 114-word passage: median 11 ms at 1×, 0 ms at 1.5×, 23 ms early at 2×. After a pause, the next word can show early.</p>
+            </li>
+            <li>
+              <h3>Solid, not glass.</h3>
+              <p>No blur behind the letters. The panel stays opaque so every word reads cleanly over code, slides, or white pages. Three buttons at the bottom: back one sentence, pause, stop.</p>
+            </li>
+            <li>
+              <h3>Off until you ask for it.</h3>
+              <p>Turn Word Reader on in the ⋯ menu. The first time, the app downloads a 205 MB word-timing model that runs locally on your Mac. Remove it anytime from the same menu.</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="block" id="how" aria-labelledby="how-heading">
+        <h2 id="how-heading">Three steps. Zero paste-boxes.</h2>
+        <p class="section-lede">No browser tab, no account, no copy-and-paste. Pocket Reader waits in your menu bar.</p>
         <ol class="steps">
           <li>
             <span class="step-n">1</span>
-            <h3>Select any text.</h3>
-            <p>Highlight the text you want to hear, in any app on your Mac.</p>
+            <h3>Highlight anything.</h3>
+            <p>An article, a PDF, a draft, a long message. Any app on your Mac.</p>
           </li>
           <li>
             <span class="step-n">2</span>
-            <h3>Press <kbd>⌥Esc</kbd> (Option + Escape).</h3>
-            <p>Audio starts in about 0.1 to 0.2 seconds. Press <kbd>⌥Esc</kbd> again to stop.</p>
+            <h3>Press <kbd>⌥Esc</kbd>.</h3>
+            <p>The voice starts in 0.1 to 0.2 seconds. Press <kbd>⌥Esc</kbd> again and it stops on the spot.</p>
           </li>
           <li>
             <span class="step-n">3</span>
-            <h3>Control it from the menu bar.</h3>
-            <p>A small Now Playing panel shows the sentence being read and your progress, with controls to pause or resume. You can switch voices there or set playback speed from 1.0× to 2.0× with natural pitch.</p>
+            <h3>Listen, or watch the words land.</h3>
+            <p>Set speed from 1.0× to 2.0× with natural pitch, switch voices, or flip on Word Reader in the ⋯ menu.</p>
           </li>
         </ol>
       </section>
 
-      <section class="block" aria-labelledby="local">
-        <h2 id="local">Built to run locally.</h2>
-        <p class="section-lede">No account, no cloud. Everything runs inside a small C++ and ONNX engine on your Mac.</p>
+      <section class="block" id="local" aria-labelledby="local-heading">
+        <h2 id="local-heading">Nothing leaves this Mac. Not even a comma.</h2>
+        <p class="section-lede">No account, no cloud, no subscription. A small C++ and ONNX engine inside the app does the work.</p>
         <div class="grid">
           <div class="card">
-            <h3>Stays on your Mac</h3>
-            <p>Reading needs no internet. The text you select never leaves your Mac, and you never have to sign in.</p>
+            <h3>Reading needs no internet.</h3>
+            <p>Your text and audio stay on your Mac. The only network use is downloading extra voices or the optional 205 MB word-timing model if you choose them.</p>
           </div>
           <div class="card">
-            <h3>Fast on Apple Silicon</h3>
-            <p>Pocket Reader runs Kyutai's Pocket TTS model directly on your Mac. On an M3 Pro, it generates speech about 9 to 12× faster than real time, so the first audio arrives in 0.1 to 0.2 seconds.</p>
+            <h3>0.1 to 0.2 seconds to first sound.</h3>
+            <p>Runs Kyutai's Pocket TTS directly on Apple Silicon. On an M3 Pro, it generates speech about 9 to 12× faster than real time.</p>
           </div>
           <div class="card">
-            <h3>19 English voices</h3>
-            <p>Michael comes built in, ready as soon as you open the app. Eighteen more English voices download on demand inside the app at 2 to 4 MB each.</p>
+            <h3>Michael built in. 18 more on demand.</h3>
+            <p>Nineteen English voices in total. Michael is ready the moment you open the app; the other eighteen download inside the app at 2 to 4 MB each.</p>
           </div>
           <div class="card">
-            <h3>1.0× to 2.0× playback</h3>
-            <p>Listen anywhere from 1.0× to 2.0× speed, and the pitch stays natural.</p>
+            <h3>1.0× to 2.0×, natural pitch.</h3>
+            <p>Listen anywhere from 1.0× to 2.0× speed while the pitch stays natural. Word Reader tracks the audio clock directly, so the words stay in step at every speed.</p>
           </div>
         </div>
       </section>
 
-      <section class="block" aria-labelledby="download">
+      <section class="block" id="download" aria-labelledby="download-heading">
         <div class="download-card">
-          <img src="/assets/icon-512.png" alt="Pocket Reader clear glass sound-wave icon." width="112" height="112" loading="lazy">
+          <img src="/assets/icon-512.png" alt="Pocket Reader clear glass sound-wave icon." width="104" height="104" loading="lazy">
           <div>
-            <h2 id="download">Download Pocket Reader</h2>
-            <p class="section-lede" style="margin:0">Free for Apple Silicon Macs running macOS 14 or later. Signed and notarized by Apple, so it opens without warnings.</p>
+            <h2 id="download-heading">Free. Signed by Apple. ~180&nbsp;MB.</h2>
+            <p class="section-lede" style="margin:0">For Apple Silicon Macs running macOS 14 or later. Notarized by Apple, so it opens without Gatekeeper warnings.</p>
             <dl class="specs">
-              <dt>Version</dt><dd>0.2.0</dd>
-              <dt>Download size</dt><dd>About 178 MB (.dmg)</dd>
+              <dt>Version</dt><dd>0.3.0</dd>
+              <dt>Download size</dt><dd>About 180 MB (.dmg)</dd>
+              <dt>Word Reader model</dt><dd>Optional 205 MB download inside the app (removable)</dd>
               <dt>Requirements</dt><dd>macOS 14 or later, Apple Silicon (M1 or newer)</dd>
               <dt>Permission</dt><dd>Accessibility (asked on first launch to read selected text)</dd>
             </dl>
-            <div class="cta">
-              <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.2.0/PocketReader-0.2.0.dmg">
+            <div class="cta cta-left">
+              <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Download PocketReader-0.2.0.dmg
+                Download PocketReader-0.3.0.dmg
               </a>
               <a class="quiet-link" href="https://github.com/sargon17/pocket-reader">View source on GitHub</a>
             </div>
@@ -405,17 +892,21 @@
         </div>
       </section>
 
-      <section class="block" aria-labelledby="faq">
-        <h2 id="faq">Questions</h2>
-        <p class="section-lede">A few practical details before you install.</p>
+      <section class="block" id="faq" aria-labelledby="faq-heading">
+        <h2 id="faq-heading">Before you grant Accessibility.</h2>
+        <p class="section-lede">Fair questions to ask a Mac app before letting it read your selection.</p>
         <div class="faq">
           <details>
             <summary>Why does it ask for Accessibility permission?</summary>
             <p>Pocket Reader needs Accessibility access to read the text you highlight in other apps. It asks once on first launch, and that is the only permission it requests.</p>
           </details>
           <details>
-            <summary>Does it send my text anywhere?</summary>
-            <p>No. There is no account and no cloud. The voice engine runs on your Mac, so reading needs no internet and your text never leaves your computer.</p>
+            <summary>How do I turn on Word Reader?</summary>
+            <p>Open the menu bar panel, click the ⋯ menu, and choose Word Reader. It is off by default. The first time you turn it on, the app downloads a 205 MB word-timing model so it can run locally. You can remove that model from the same menu whenever you like.</p>
+          </details>
+          <details>
+            <summary>Does it send my text or audio anywhere?</summary>
+            <p>No. There is no account and no cloud. Both the voice engine and the word-timing model run on your Mac, so reading needs no internet and your text and audio stay on your computer. Downloading optional voices or the word-timing model is the only network use.</p>
           </details>
           <details>
             <summary>How do the extra voices work?</summary>
@@ -423,7 +914,7 @@
           </details>
           <details>
             <summary>Will it run on my Mac?</summary>
-            <p>Pocket Reader requires macOS 14 or later and an Apple Silicon Mac (M1 or newer). The download is about 178 MB.</p>
+            <p>Pocket Reader requires macOS 14 or later and an Apple Silicon Mac (M1 or newer). The app download is about 180 MB.</p>
           </details>
           <details>
             <summary>Is it really free? Where is the code?</summary>
@@ -434,67 +925,332 @@
     </main>
 
     <footer>
-      <p>Made by <a href="https://tymofyeyev.com">Mykhaylo Tymofyeyev</a> · <a href="https://github.com/sargon17/pocket-reader">Source on GitHub</a> · <a href="https://github.com/sargon17/pocket-reader/releases/download/v0.2.0/PocketReader-0.2.0.dmg">Download v0.2.0</a></p>
-      <p>Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, and ONNX Runtime. Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).</p>
+      <p>Made by <a href="https://tymofyeyev.com">Mykhaylo Tymofyeyev</a> · <a href="https://github.com/sargon17/pocket-reader">Source on GitHub</a> · <a href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">Download v0.3.0</a></p>
+      <p>Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).</p>
     </footer>
   </div>
 
   <script>
     (() => {
-      // iPhone user agents say "like Mac OS X", and iPads say "Macintosh" but have touch.
+      // =========================================================================
+      // DEMO TIMINGS — To swap the demo, replace /assets/demo.m4a and this array.
+      // Each entry is [word, startSeconds] from Pocket Reader's aligner.
+      // Sentences, selectable text, initial word, and progress derive from this.
+      // =========================================================================
+      const DEMO_WORDS = [
+        ["Select", 0.1], ["this", 0.42], ["sentence", 0.6], ["and", 1.08],
+        ["press", 1.2], ["Option", 1.56], ["Escape.", 1.86], ["Pocket", 3.1],
+        ["Reader", 3.44], ["reads", 3.72], ["it", 3.96], ["out", 4.08],
+        ["loud,", 4.26], ["right", 4.66], ["on", 4.86], ["your", 4.96],
+        ["Mac.", 5.08]
+      ];
+
+      // Platform detection: iPhone UAs include "like Mac OS X", iPads report Macintosh with touch.
       const ua = navigator.userAgent;
       if (!/Macintosh/.test(ua) || /iPhone|iPad|Android/.test(ua) || navigator.maxTouchPoints > 1) {
         document.documentElement.classList.add("is-not-mac");
       }
 
+      // Direct port of WordTimeline.focusIndex(_:) from Sources/PocketReader/WordTimeline.swift.
+      function focusIndex(word) {
+        const chars = Array.from(word);
+        const isAlnum = (c) => /[\p{L}\p{N}]/u.test(c);
+        const first = chars.findIndex(isAlnum);
+        if (first === -1) return 0;
+        let last = chars.length - 1;
+        while (last > first && !isAlnum(chars[last])) last--;
+        const len = last - first + 1;
+        const skip = len < 2 ? 0 : len < 6 ? 1 : len < 10 ? 2 : len < 14 ? 3 : 4;
+        return first + skip;
+      }
+
+      function splitWord(word) {
+        const chars = Array.from(word);
+        const idx = focusIndex(word);
+        return {
+          before: chars.slice(0, idx).join(""),
+          focus: chars[idx] || "",
+          after: chars.slice(idx + 1).join("")
+        };
+      }
+
+      // Derive character offsets and sentence start indices directly from DEMO_WORDS.
+      const charOffsets = [];
+      const sentenceStarts = [0];
+      let offset = 0;
+      for (let i = 0; i < DEMO_WORDS.length; i++) {
+        const w = DEMO_WORDS[i][0];
+        charOffsets.push(offset);
+        offset += w.length + 1;
+        if (/[.!?…]["”’)\]]*$/.test(w) && i + 1 < DEMO_WORDS.length) {
+          sentenceStarts.push(i + 1);
+        }
+      }
+
+      // Measure actual monospace glyph advance ratio (fallback/floor at 0.62 from WordPanel.swift).
+      function measureMonoRatio() {
+        const probe = document.createElement("span");
+        probe.textContent = "MMMMMMMMMM";
+        probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;font:500 100px/1 " +
+          getComputedStyle(document.documentElement).getPropertyValue("--mono");
+        document.body.appendChild(probe);
+        const w = probe.getBoundingClientRect().width / 1000;
+        probe.remove();
+        return Math.max(0.62, w || 0.62);
+      }
+      const monoRatio = measureMonoRatio();
+
       const $ = (id) => document.getElementById(id);
-      const audio = new Audio("/assets/demo.m4a");
+      const panel = $("wr-panel");
+      const wrWord = $("wr-word");
+      const wrBefore = $("wr-before");
+      const wrFocus = $("wr-focus");
+      const wrAfter = $("wr-after");
+      const btnBack = $("btn-back");
+      const btnPlay = $("btn-play");
+      const btnStop = $("btn-stop");
+      const iconPlay = $("icon-play");
+      const iconPause = $("icon-pause");
+      const progressFill = $("progress-fill");
+      const statusLabel = $("status-label");
+      const statusHint = $("status-hint");
+      const btnSlower = $("btn-slower");
+      const btnFaster = $("btn-faster");
+      const rateOutput = $("rate-output");
+      const transcriptText = $("transcript-text");
+
+      // Render selectable transcript from DEMO_WORDS.
+      const wordSpans = DEMO_WORDS.map(([word], i) => {
+        const span = document.createElement("span");
+        span.className = "transcript-word";
+        span.textContent = word;
+        transcriptText.appendChild(span);
+        if (i < DEMO_WORDS.length - 1) {
+          transcriptText.appendChild(document.createTextNode(" "));
+        }
+        return span;
+      });
+
+      // Render alignment specimen rows in the Word Reader section.
+      const specimenRows = $("specimen-rows");
+      ["it", "text", "reading", "highlighted"].forEach((sample) => {
+        const parts = splitWord(sample);
+        const row = document.createElement("div");
+        row.className = "specimen-row";
+        const b = document.createElement("span");
+        b.className = "wr-before";
+        b.textContent = parts.before;
+        const f = document.createElement("span");
+        f.className = "wr-focus";
+        f.textContent = parts.focus;
+        const a = document.createElement("span");
+        a.className = "wr-after";
+        a.textContent = parts.after;
+        row.append(b, f, a);
+        specimenRows.appendChild(row);
+      });
+
+      let currentWordText = "";
+      let activeWordIndex = -1;
+
+      function renderWord(word) {
+        currentWordText = word;
+        const { before, focus, after } = splitWord(word);
+        const width = panel.clientWidth || 600;
+        const scale = width / 600;
+        const baseSize = 52 * scale;
+        const margin = 28 * scale;
+        const x = width * 0.4;
+        const maxLeft = (x - margin) / (monoRatio * (Array.from(before).length + 0.5));
+        const maxRight = (width - x - margin) / (monoRatio * (Array.from(after).length + 0.5));
+        const size = Math.max(12, Math.min(baseSize, maxLeft, maxRight));
+
+        wrWord.style.fontSize = size + "px";
+        wrBefore.textContent = before;
+        wrFocus.textContent = focus;
+        wrAfter.textContent = after;
+      }
+
+      // Re-fit word on viewport/panel resize so focus letter stays locked at 40%.
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => {
+          if (currentWordText) renderWord(currentWordText);
+        }).observe(panel);
+      } else {
+        window.addEventListener("resize", () => {
+          if (currentWordText) renderWord(currentWordText);
+        });
+      }
+
+      // Same word lookup as WordClock.tick(): last word whose start <= time.
+      function wordIndexAt(time) {
+        let idx = 0;
+        for (let i = 0; i < DEMO_WORDS.length; i++) {
+          if (DEMO_WORDS[i][1] <= time) idx = i;
+          else break;
+        }
+        return idx;
+      }
+
+      function setActiveWord(idx, highlightTranscript) {
+        if (idx !== activeWordIndex || currentWordText !== DEMO_WORDS[idx][0]) {
+          if (activeWordIndex >= 0 && wordSpans[activeWordIndex]) {
+            wordSpans[activeWordIndex].classList.remove("is-current");
+          }
+          activeWordIndex = idx;
+          renderWord(DEMO_WORDS[idx][0]);
+        }
+        if (highlightTranscript) {
+          wordSpans[idx].classList.add("is-current");
+        } else {
+          wordSpans.forEach((s) => s.classList.remove("is-current"));
+        }
+      }
+
+      const audio = new Audio();
       audio.preload = "auto";
       audio.preservesPitch = true;
-      const panel = $("panel"), fill = $("fill"), state = $("np-state");
-      const play = $("play"), stop = $("stop"), slower = $("slower"), faster = $("faster"), rate = $("rate");
-      const iconPlay = $("icon-play"), iconPause = $("icon-pause");
+      // Load into a local Blob URL so seeking ("Back one sentence") is instant even on servers without Range support.
+      const audioReady = fetch("/assets/demo.m4a")
+        .then((res) => (res.ok ? res.blob() : Promise.reject()))
+        .then((blob) => { audio.src = URL.createObjectURL(blob); })
+        .catch(() => { audio.src = "/assets/demo.m4a"; });
+
       const rates = [1, 1.25, 1.5, 1.75, 2];
-      const sentence = $("np-sentence"), SPLIT = 2.75;
-      const SENTENCES = ["Select this sentence and press Option Escape.", "Pocket Reader reads it out loud, right on your Mac."];
-      let r = 0, raf = 0;
+      let rateIdx = 0;
+      let raf = 0;
 
-      const render = () => {
+      function updateUI() {
         const playing = !audio.paused && !audio.ended;
-        panel.classList.toggle("playing", playing);
-        iconPlay.toggleAttribute("hidden", playing); iconPause.toggleAttribute("hidden", !playing);
-        play.setAttribute("aria-label", playing ? "Pause" : "Play");
-        state.textContent = (playing ? "Reading" : audio.currentTime > 0 && !audio.ended ? "Paused" : "Ready") + " · Michael";
-        rate.textContent = rates[r].toFixed(2) + "×";
-        slower.disabled = r === 0; faster.disabled = r === rates.length - 1;
-      };
-      const tick = () => {
-        const p = audio.duration ? audio.currentTime / audio.duration : 0;
-        fill.style.transform = `scaleX(${p})`;
-        // Like the app, the panel shows the sentence being read.
-        const s = audio.currentTime < SPLIT ? 0 : 1;
-        if (sentence.dataset.i != s) { sentence.dataset.i = s; sentence.textContent = SENTENCES[s]; }
-        if (!audio.paused) raf = requestAnimationFrame(tick);
-      };
-      const toggle = () => { audio.paused ? audio.play() : audio.pause(); };
+        const pausedMid = !playing && audio.currentTime > 0 && !audio.ended;
+        panel.classList.toggle("is-playing", playing);
+        iconPlay.toggleAttribute("hidden", playing);
+        iconPause.toggleAttribute("hidden", !playing);
+        btnPlay.setAttribute("aria-label", playing ? "Pause" : pausedMid ? "Resume" : "Play");
+        btnPlay.title = playing ? "Pause" : pausedMid ? "Resume" : "Play";
+        statusLabel.textContent = (playing ? "Reading" : pausedMid ? "Paused" : "Ready") + " · Michael";
+        statusHint.innerHTML = playing ? "Press <kbd>⌥Esc</kbd> to stop" : "Look at the white letter · <kbd>⌥Esc</kbd>";
+        rateOutput.textContent = rates[rateIdx].toFixed(2) + "×";
+        btnSlower.disabled = rateIdx === 0;
+        btnFaster.disabled = rateIdx === rates.length - 1;
+      }
 
-      audio.addEventListener("play", () => { render(); cancelAnimationFrame(raf); tick(); });
-      audio.addEventListener("pause", render);
-      audio.addEventListener("ended", () => { audio.currentTime = 0; tick(); render(); });
-      play.addEventListener("click", toggle);
-      stop.addEventListener("click", () => { audio.pause(); audio.currentTime = 0; tick(); render(); });
-      slower.addEventListener("click", () => { r = Math.max(0, r - 1); audio.playbackRate = rates[r]; render(); });
-      faster.addEventListener("click", () => { r = Math.min(rates.length - 1, r + 1); audio.playbackRate = rates[r]; render(); });
+      function syncFrame() {
+        const playing = !audio.paused && !audio.ended;
+        const active = playing || (audio.currentTime > 0 && !audio.ended);
+        const progress = audio.duration ? Math.min(1, Math.max(0, audio.currentTime / audio.duration)) : 0;
+        progressFill.style.transform = `scaleX(${progress})`;
+        const idx = active ? wordIndexAt(audio.currentTime) : 0;
+        setActiveWord(idx, active);
+        if (playing) raf = requestAnimationFrame(syncFrame);
+      }
 
-      // The real shortcut works here too: ⌥Esc plays or stops the recording.
+      function playOrPause() {
+        if (audio.paused || audio.ended) {
+          audioReady.then(() => {
+            if (audio.ended) audio.currentTime = 0;
+            audio.playbackRate = rates[rateIdx];
+            audio.play().catch(() => {});
+          });
+        } else {
+          audio.pause();
+        }
+      }
+
+      function stopPlayback() {
+        cancelAnimationFrame(raf);
+        audio.pause();
+        audio.currentTime = 0;
+        syncFrame();
+        updateUI();
+      }
+
+      // Direct port of Chunker.sentenceBefore (grace = 25 characters).
+      function backOneSentence() {
+        const GRACE = 25;
+        const wi = wordIndexAt(audio.currentTime);
+        let si = 0;
+        for (let i = 0; i < sentenceStarts.length; i++) {
+          if (sentenceStarts[i] <= wi) si = i;
+          else break;
+        }
+        const intoSentence = charOffsets[wi] - charOffsets[sentenceStarts[si]];
+        const targetSentence = intoSentence > GRACE ? si : Math.max(0, si - 1);
+        const targetWord = sentenceStarts[targetSentence];
+        const targetTime = targetSentence === 0 ? 0 : DEMO_WORDS[targetWord][1];
+        audio.currentTime = targetTime;
+        syncFrame();
+        updateUI();
+      }
+
+      audio.addEventListener("play", () => {
+        updateUI();
+        cancelAnimationFrame(raf);
+        syncFrame();
+      });
+      audio.addEventListener("pause", () => {
+        cancelAnimationFrame(raf);
+        syncFrame();
+        updateUI();
+      });
+      audio.addEventListener("ended", () => {
+        cancelAnimationFrame(raf);
+        audio.currentTime = 0;
+        syncFrame();
+        updateUI();
+      });
+      audio.addEventListener("timeupdate", () => {
+        if (!audio.paused) syncFrame();
+      });
+      audio.addEventListener("seeked", syncFrame);
+
+      btnPlay.addEventListener("click", (e) => {
+        e.stopPropagation();
+        playOrPause();
+      });
+      btnStop.addEventListener("click", (e) => {
+        e.stopPropagation();
+        stopPlayback();
+      });
+      btnBack.addEventListener("click", (e) => {
+        e.stopPropagation();
+        backOneSentence();
+      });
+      panel.addEventListener("click", (e) => {
+        if (e.target.closest("button")) return;
+        playOrPause();
+      });
+
+      btnSlower.addEventListener("click", () => {
+        rateIdx = Math.max(0, rateIdx - 1);
+        audio.playbackRate = rates[rateIdx];
+        updateUI();
+      });
+      btnFaster.addEventListener("click", () => {
+        rateIdx = Math.min(rates.length - 1, rateIdx + 1);
+        audio.playbackRate = rates[rateIdx];
+        updateUI();
+      });
+
+      // Global shortcut matches the app: ⌥Esc starts or stops playback instantly.
       document.addEventListener("keydown", (e) => {
         if (e.altKey && e.key === "Escape") {
           e.preventDefault();
-          if (audio.paused) audio.play();
-          else { audio.pause(); audio.currentTime = 0; tick(); render(); }
+          if (audio.paused || audio.ended) {
+            audioReady.then(() => {
+              if (audio.ended) audio.currentTime = 0;
+              audio.playbackRate = rates[rateIdx];
+              audio.play().catch(() => {});
+            });
+          } else {
+            stopPlayback();
+          }
         }
       });
-      render();
+
+      // Initial still state before play: meaningful word from DEMO_WORDS[0], no autoplay.
+      setActiveWord(0, false);
+      updateUI();
     })();
   </script>
 </body>
