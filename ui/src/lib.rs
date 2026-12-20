@@ -87,10 +87,6 @@ struct SendPtr(*mut c_void);
 unsafe impl Send for SendPtr {}
 unsafe impl Sync for SendPtr {}
 
-/// Whether the Rust library is linked (the stub, ui/c/stub.c, says no).
-#[unsafe(no_mangle)]
-pub extern "C" fn pr_ui_available() -> bool { true }
-
 /// Attaches Rune to `layer` (a `CAMetalLayer *` that outlives the returned handle). `ctx` is
 /// passed back to `wake` and `event` as is. Returns null when the GPU surface cannot be made.
 ///
@@ -195,9 +191,9 @@ pub extern "C" fn pr_ui_set_appearance(ui: *mut PRUi, dark: bool, reduce_motion:
 /// seconds until Rune wants a frame again without input, or a negative number for never.
 ///
 /// # Safety
-/// `wake_after` and `cpu_us` are null or point to a writable `f64` / `u64`.
+/// `wake_after` is null or points to a writable `f64`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us: *mut u64) -> u32 {
+pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64) -> u32 {
     with(ui, |ui| {
         let now = Instant::now();
         let rt = ui.host.runtime_mut();
@@ -208,7 +204,6 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us
         }
         if let Some(glide) = rt.state.glide {
             let (y, landed) = glide.at(now);
-            if std::env::var_os("PR_DEBUG").is_some() { eprintln!("pr: glide to {y} landed {landed}"); }
             rt.update(|s, tx| {
                 tx.live_only();
                 tx.scroll_to_instant(page::PAGE, 0.0, y);
@@ -221,17 +216,9 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us
                 ui.events.push((PR_EVENT_WORD_CLICKED, offset, 0, None));
             }
         }
-        if std::env::var_os("PR_DEBUG").is_some() {
-            ui.host.runtime_mut().update(|_, tx| {
-                tx.live_only();
-                tx.read_scroll_offset(page::PAGE, |_: &mut Page, pos, _| eprintln!("pr: scroll {:?}", pos.map(|p| (p.offset[1], p.max[1]))));
-            });
-            eprintln!("pr: frame drew {} animating {}", frame.drew, frame.animating);
-        }
         // The word's line was measured after layout: glide it to the reading line.
         let s = &mut ui.host.runtime_mut().state;
         if let Some(m) = s.measured.take() {
-            if std::env::var_os("PR_DEBUG").is_some() { eprintln!("pr: measured {m:?} glide {:?} follows {}", s.glide, s.follows); }
             let from = s.glide.map_or(m.offset, |g| g.at(now).0);
             let goal = s.glide.map_or(m.offset, |g| g.to);
             if s.follows && (m.target - goal).abs() > 2.0 {
@@ -247,10 +234,6 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us
         if !wake_after.is_null() {
             // SAFETY: Swift passes a valid pointer or null.
             unsafe { *wake_after = frame.wake_after_secs.unwrap_or(-1.0) };
-        }
-        if !cpu_us.is_null() {
-            // SAFETY: as above.
-            unsafe { *cpu_us = frame.cpu_us };
         }
         (if frame.drew { PR_FRAME_DREW } else { 0 }) | (if animating { PR_FRAME_ANIMATING } else { 0 })
     })

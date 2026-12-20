@@ -43,7 +43,7 @@ final class WindowController {
 
     func state() -> WindowState {
         WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
-                         settings: settings, view: local, credits: CreditsView.text)
+                         settings: settings, view: local, credits: Credits.text)
     }
 
     /// The window title, for ⌘-Tab, Mission Control and VoiceOver.

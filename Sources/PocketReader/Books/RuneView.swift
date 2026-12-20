@@ -10,7 +10,6 @@ class RuneView: NSView {
     private var link: CADisplayLink?
     private var wakeTimer: DispatchWorkItem?
     private let id: Int
-    let frames = FrameStats()
 
     private static var nextID = 1
     private static var views: [Int: Weak] = [:]
@@ -78,7 +77,7 @@ class RuneView: NSView {
     }
 
     /// Stops the display link, which holds the view: call when the view goes away for good.
-    func stop() {
+    func shutdown() {
         link?.invalidate()
         link = nil
         wakeTimer?.cancel()
@@ -98,14 +97,11 @@ class RuneView: NSView {
         wantsFrame = false
         willFrame()
         guard let ui else { return }
-        var wake = -1.0, cpu: UInt64 = 0
-        let start = CACurrentMediaTime()
-        let flags = pr_ui_frame(ui, &wake, &cpu)
-        frames.record(at: start, work: CACurrentMediaTime() - start, cpu: Double(cpu) / 1e6, drew: flags & PR_FRAME_DREW != 0)
+        var wake = -1.0
+        let flags = pr_ui_frame(ui, &wake)
         // Not paused when the frame's own events asked for another: the new state would wait for the next input.
         guard flags & PR_FRAME_ANIMATING == 0, !wantsFrame else { return }
         link.isPaused = true
-        frames.rest()
         wakeTimer?.cancel()
         if wake >= 0 {
             let work = DispatchWorkItem { [weak self] in self?.setNeedsFrame() }
@@ -214,59 +210,5 @@ class RuneView: NSView {
         case PR_CURSOR_TEXT: NSCursor.iBeam.set()
         default: NSCursor.arrow.set()
         }
-    }
-}
-
-/// How long frames take, for the spike's measurements. Logs a summary after each stretch of frames;
-/// with PR_FRAME_LOG set, also every frame to that file (seconds: start, interval, work, Rune's CPU).
-@MainActor
-final class FrameStats {
-    private var last: CFTimeInterval?
-    private var intervals: [Double] = []
-    private var work: [Double] = []
-    private var cpu: [Double] = []
-    private var since: CFTimeInterval = 0
-    private static let file: FileHandle? = ProcessInfo.processInfo.environment["PR_FRAME_LOG"].flatMap {
-        FileManager.default.createFile(atPath: $0, contents: nil)
-        return FileHandle(forWritingAtPath: $0)
-    }
-    /// Set by the page when it gets its text: the first frame after it is reported.
-    var firstFrameSince: CFTimeInterval?
-
-    func record(at start: CFTimeInterval, work seconds: Double, cpu cpuSeconds: Double, drew: Bool) {
-        if let firstFrameSince, drew {
-            Log.info("rune: first frame \(Int((start + seconds - firstFrameSince) * 1000)) ms after the text")
-            self.firstFrameSince = nil
-        }
-        let interval = last.map { start - $0 } ?? 0
-        if last != nil { intervals.append(interval) }
-        if since == 0 { since = start }
-        last = start
-        work.append(seconds)
-        cpu.append(cpuSeconds)
-        Self.file?.write("\(start),\(interval),\(seconds),\(cpuSeconds),\(drew ? 1 : 0)\n".data(using: .utf8)!)
-        if start - since > 10 { report() }
-    }
-
-    /// Time spent handing Rune a new word (outside the frame).
-    func recordPush(_ seconds: Double) {
-        Self.file?.write("push,\(CACurrentMediaTime()),\(seconds)\n".data(using: .utf8)!)
-    }
-
-    /// The display link stopped: the next frame starts a new stretch.
-    func rest() {
-        last = nil
-        if work.count > 30 { report() }
-    }
-
-    private func report() {
-        func ms(_ v: [Double], _ q: Double) -> String {
-            guard !v.isEmpty else { return "-" }
-            let s = v.sorted()
-            return String(format: "%.2f", s[min(Int(Double(s.count - 1) * q), s.count - 1)] * 1000)
-        }
-        Log.info("rune: \(work.count) frames; interval p50 \(ms(intervals, 0.5)) p99 \(ms(intervals, 0.99)) max \(ms(intervals, 1)) ms; "
-            + "work p50 \(ms(work, 0.5)) p99 \(ms(work, 0.99)) max \(ms(work, 1)) ms; rune cpu p50 \(ms(cpu, 0.5)) max \(ms(cpu, 1)) ms")
-        intervals.removeAll(); work.removeAll(); cpu.removeAll(); since = 0
     }
 }

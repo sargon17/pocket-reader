@@ -166,3 +166,18 @@ extension WindowState {
             empty: "No chapters in this text.")
     }
 }
+
+/// The makers of the voices and the software, for the credits overlay. The licence of the voices asks for this.
+enum Credits {
+    static let text = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md", subdirectory: "Licenses")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map { Markdown.text($0).replacingOccurrences(of: "\n", with: "\n\n") }
+        ?? "The credits are in THIRD_PARTY_NOTICES.md, next to the app's source."
+}
+
+extension Double {
+    /// "2 h 10 min", "4 min", "less than 1 min".
+    var readingTime: String {
+        let minutes = Int((self / 60).rounded())
+        return minutes < 1 ? "less than 1 min" : minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+}

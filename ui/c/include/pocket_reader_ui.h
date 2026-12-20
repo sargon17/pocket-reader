@@ -97,12 +97,9 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 
 // MARK: The view
 
-/// Whether the Rust library is linked (false in the stub, ui/c/stub.c).
-bool pr_ui_available(void);
-
 /// Attaches Rune to `layer` (a CAMetalLayer that outlives the handle), `width` x `height` points at
 /// `scale`. `ctx` goes back to `wake` and `event` as is. NULL when no GPU surface could be made, or
-/// when the app was built without the Rust library (the stub): the caller then draws natively.
+/// when the app was built without the Rust library (the stub, ui/c/stub.c).
 PRUi *pr_ui_create(void *layer, float width, float height, float scale, bool dark, void *ctx, PRWake wake, PREvent event);
 void pr_ui_destroy(PRUi *ui);
 
@@ -112,9 +109,8 @@ void pr_ui_resize(PRUi *ui, float width, float height, float scale);
 void pr_ui_set_appearance(PRUi *ui, bool dark, bool reduce_motion, bool high_contrast);
 /// Steps and draws one frame: call from the display link. Returns PR_FRAME_* flags; keep the
 /// display link running while PR_FRAME_ANIMATING is set. `wake_after` (or NULL) gets the seconds
-/// until a frame is wanted again without input (negative: none); `cpu_us` (or NULL) the CPU time
-/// Rune spent on the frame.
-uint32_t pr_ui_frame(PRUi *ui, double *wake_after, uint64_t *cpu_us);
+/// until a frame is wanted again without input (negative: none).
+uint32_t pr_ui_frame(PRUi *ui, double *wake_after);
 
 void pr_ui_pointer_move(PRUi *ui, float x, float y);
 void pr_ui_pointer_leave(PRUi *ui);

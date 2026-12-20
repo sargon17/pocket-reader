@@ -96,7 +96,6 @@ final class WindowView: RuneView, WindowPresenter {
             pageWord = nil
             pageFollows = nil
             sentence = 0..<0
-            frames.firstFrameSince = CACurrentMediaTime()
             var text = book.paragraphs.map(\.text).joined(separator: "\n")
             text.withUTF8 { pr_page_set_text(ui, $0.baseAddress, $0.count) }
         }
@@ -309,5 +308,13 @@ final class WindowView: RuneView, WindowPresenter {
             MainActor.assumeIsolated(press)
             return true
         }
+    }
+}
+
+extension NSColor {
+    /// The word being read. Dark enough on white (5.2:1) and light enough on black (10:1). As on the iPhone.
+    static let spoken = NSColor(name: "spoken") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 1, green: 0.62, blue: 0.04, alpha: 1) : NSColor(srgbRed: 0.76, green: 0.25, blue: 0.05, alpha: 1)
     }
 }

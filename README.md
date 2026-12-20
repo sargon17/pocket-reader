@@ -22,12 +22,11 @@ open "build/Pocket Reader.app"  # or copy it to /Applications first
 
 `swift build` and `swift test` work without the engine; the app then shows an engine error in the menu.
 
-The library window's page is drawn with [Rune](https://github.com/anomalyco/rune) (Rust, `ui/`), behind the C
+The library window is drawn with [Rune](https://github.com/anomalyco/rune) (Rust, `ui/`), behind the C
 interface in `ui/c/include/pocket_reader_ui.h`. `scripts/build-ui.sh` (run by `build-app.sh`, skips work when
 `ui/` did not change) builds it into `build/ui/libpocket_reader_ui.a`, and `Package.swift` links it when it is
-there. Without it, `swift build` and `swift test` link a stub (`ui/c/stub.c`) and the page is drawn with AppKit;
-`-runePage NO` as a launch argument does the same with the library. SwiftPM caches the manifest's choice, so
-after `build/ui` appears or goes away, build with `swift build --manifest-cache none` (`build-app.sh` does). `cargo test --release --manifest-path ui/Cargo.toml` runs the Rust tests, and
+there. Without it, `swift build` and `swift test` link a stub (`ui/c/stub.c`) and the library window can't open.
+SwiftPM caches the manifest's choice, so after `build/ui` appears or goes away, build with `swift build --manifest-cache none` (`build-app.sh` does). `cargo test --release --manifest-path ui/Cargo.toml` runs the Rust tests, and
 `ui/preview` renders the page headlessly to PNG (see its `main.rs`).
 To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](docs/RELEASING.md).
 

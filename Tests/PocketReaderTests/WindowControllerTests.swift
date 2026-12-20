@@ -170,7 +170,7 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertFalse(controller.local.contentsOpen)
 
         controller.perform(.credits)
-        XCTAssertEqual(controller.state().credits, CreditsView.text)
+        XCTAssertEqual(controller.state().credits, Credits.text)
         controller.perform(.dismiss)
         XCTAssertNil(controller.state().credits)
 

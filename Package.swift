@@ -3,7 +3,7 @@ import Foundation
 import PackageDescription
 
 // The library and reader window draw with Rune (ui/, Rust). scripts/build-ui.sh builds it into
-// build/ui; without it the app links a stub (ui/c/stub.c) and draws the page with AppKit, so
+// build/ui; without it the app links a stub (ui/c/stub.c) whose window can't open, so
 // `swift build` and `swift test` need no Rust.
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().path
 let uiLibrary = "\(root)/build/ui"

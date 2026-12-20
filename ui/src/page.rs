@@ -257,7 +257,6 @@ pub fn place(s: &mut Page, tx: &mut Tx) {
             }
             // Not laid out (far away): jump there.
             _ => {
-                if std::env::var_os("PR_DEBUG").is_some() { eprintln!("pr: word not laid out: {:?} {:?}", batch.viewport_rect, batch.highlights); }
                 s.glide = None;
                 tx.scroll_key_center_at(format!("p{i}/{WORD}"), line);
             }
@@ -352,12 +351,6 @@ mod tests {
         let p = rt.state.book.paragraphs[100].start16;
         word_at(&mut rt, p, Placement::Instant);
         for _ in 0..3 { rt.frame(1.0 / 60.0); }
-        if std::env::var("PR_CLICK_FIRST").is_ok() {
-            rt.pointer_move(400.0, 300.0);
-            rt.pointer_down(400.0, 300.0);
-            rt.pointer_up(400.0, 300.0);
-            rt.frame(1.0 / 60.0);
-        }
         let p = rt.state.book.paragraphs[103].start16;
         word_at(&mut rt, p, Placement::Animated);
         let m = rt.state.measured.take().expect("measured");
