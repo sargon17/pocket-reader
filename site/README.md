@@ -14,7 +14,7 @@ Only two things need to change:
 1. Replace `public/assets/demo.m4a` with the new recording.
 2. Update the `DEMO_WORDS` array (`[word, startSeconds]` pairs from Pocket Reader's aligner) in `public/index.html`.
 
-Everything else — the selectable passage, sentence boundaries for "Back one sentence", the initial still word, and the progress bar — is derived automatically from `DEMO_WORDS` and the audio duration.
+The first word and the sentences for "Back one sentence" come from `DEMO_WORDS`.
 
 ## Deploy
 
