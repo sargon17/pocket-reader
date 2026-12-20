@@ -70,18 +70,18 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
 
     func show() {
         if window == nil {
-            let host = NSHostingController(rootView: LibraryView())
-            host.sceneBridgingOptions = [.toolbars, .title]
-            let window = NSWindow(contentViewController: host)
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-            window.toolbarStyle = .unified
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 720),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.title = "Pocket Reader"
-            window.setContentSize(NSSize(width: 1040, height: 720))
-            window.minSize = NSSize(width: 640, height: 420)
             window.isReleasedWhenClosed = false
             window.delegate = self
+            if !runeContent(in: window) { swiftUIContent(in: window) }
             window.setFrameAutosaveName("Library")
             if !window.setFrameUsingName("Library") { window.center() }
+            let min = window.contentMinSize, size = window.contentRect(forFrameRect: window.frame).size
+            if size.width < min.width || size.height < min.height {
+                window.setContentSize(NSSize(width: max(size.width, min.width), height: max(size.height, min.height)))
+            }
             self.window = window
         }
         NSApp.setActivationPolicy(.regular)
@@ -92,6 +92,39 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+
+    /// Rune draws the whole window (WindowView): a transparent title bar over it, the title only for ⌘-Tab,
+    /// Mission Control and VoiceOver, the traffic lights in Rune's top left corner. False when Rune is not
+    /// there (built without the Rust library, `runePage NO`, or no GPU surface).
+    private func runeContent(in window: NSWindow) -> Bool {
+        guard RunePage.isOn else { return false }
+        let view = WindowView(frame: NSRect(x: 0, y: 0, width: 1040, height: 720))
+        window.contentView = view
+        guard view.ui != nil else {
+            view.stop()
+            Log.info("rune: no GPU surface, the window uses SwiftUI")
+            return false
+        }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.contentMinSize = NSSize(width: 720, height: 480)
+        window.makeFirstResponder(view)
+        return true
+    }
+
+    /// The SwiftUI window of #17, while it is still here.
+    private func swiftUIContent(in window: NSWindow) {
+        let host = NSHostingController(rootView: LibraryView())
+        host.sceneBridgingOptions = [.toolbars, .title]
+        window.contentViewController = host
+        window.toolbarStyle = .unified
+        window.setContentSize(NSSize(width: 1040, height: 720))
+        window.contentMinSize = NSSize(width: 640, height: 420)
+    }
+
+    func windowDidResize(_ notification: Notification) { (window?.contentView as? WindowView)?.titleBarChanged() }
+    func windowDidEnterFullScreen(_ notification: Notification) { (window?.contentView as? WindowView)?.titleBarChanged() }
+    func windowDidExitFullScreen(_ notification: Notification) { (window?.contentView as? WindowView)?.titleBarChanged() }
 
     /// Why a file did not open, as a sheet on the window. Several wait their turn.
     func refuse(_ reason: String) {

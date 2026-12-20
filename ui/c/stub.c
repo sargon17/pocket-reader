@@ -22,4 +22,7 @@ void pr_page_set_text(PRUi *ui, const uint8_t *utf8, size_t len) {}
 void pr_page_set_style(PRUi *ui, float text_size, PRColor text, PRColor accent, PRColor background) {}
 void pr_page_set_word(PRUi *ui, int64_t offset, int64_t length, int64_t sentence_start, int64_t sentence_end) {}
 void pr_page_set_follows(PRUi *ui, bool follows) {}
+void pr_ui_set_state(PRUi *ui, const uint8_t *json, size_t len) {}
+void pr_ui_set_title_bar(PRUi *ui, float height, float traffic_lights_width) {}
 #endif
+

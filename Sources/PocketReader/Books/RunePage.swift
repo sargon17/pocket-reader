@@ -131,7 +131,7 @@ final class RunePageView: RuneView {
         return PRColor(r: Float(c.redComponent), g: Float(c.greenComponent), b: Float(c.blueComponent), a: Float(c.alphaComponent))
     }
 
-    override func event(_ kind: UInt32, _ a: Int64, _ b: Int64) {
+    override func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) {
         if kind == PR_EVENT_WORD_CLICKED, a >= 0, Int(a) < book.length { reader.jump(to: Int(a)) }
     }
 

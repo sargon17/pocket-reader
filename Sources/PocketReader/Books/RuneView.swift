@@ -46,8 +46,10 @@ class RuneView: NSView {
 
     /// Rune is ready: push what it shows.
     func attached() {}
-    /// Something the user did, from Rune (`PR_EVENT_*`).
-    func event(_ kind: UInt32, _ a: Int64, _ b: Int64) {}
+    /// Something the user did, from Rune (`PR_EVENT_*`). `text` is the event's string, if any.
+    func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) {}
+    /// Right before Rune steps a frame: the place to send state that changed since the last one.
+    func willFrame() {}
 
     // MARK: Life
 
@@ -61,9 +63,10 @@ class RuneView: NSView {
         ui = pr_ui_create(Unmanaged.passUnretained(layer).toOpaque(), Float(size.width), Float(size.height), Float(scale), isDark, ctx, { ctx in
             let id = Int(bitPattern: ctx)
             DispatchQueue.main.async { MainActor.assumeIsolated { RuneView.views[id]?.view?.setNeedsFrame() } }
-        }, { ctx, kind, a, b in
+        }, { ctx, kind, a, b, text in
             let id = Int(bitPattern: ctx)
-            MainActor.assumeIsolated { RuneView.views[id]?.view?.event(kind, a, b) }
+            let string = text.map { String(cString: $0) }
+            MainActor.assumeIsolated { RuneView.views[id]?.view?.event(kind, a, b, string) }
         })
         guard ui != nil else { return }
         accessibilityChanged()
@@ -87,6 +90,8 @@ class RuneView: NSView {
     }
 
     @objc private func tick(_ link: CADisplayLink) {
+        guard ui != nil else { return }
+        willFrame()
         guard let ui else { return }
         var wake = -1.0, cpu: UInt64 = 0
         let start = CACurrentMediaTime()
@@ -201,7 +206,7 @@ class RuneView: NSView {
         switch pr_ui_cursor(ui) {
         case PR_CURSOR_POINTER: NSCursor.pointingHand.set()
         case PR_CURSOR_TEXT: NSCursor.iBeam.set()
-        default: break
+        default: NSCursor.arrow.set()
         }
     }
 }

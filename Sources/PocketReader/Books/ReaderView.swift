@@ -330,13 +330,14 @@ private struct PlayingCover: View {
 /// The makers of the voices and the software. The licence of the voices asks for this.
 struct CreditsView: View {
     @Environment(\.dismiss) private var dismiss
-    private let text = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md", subdirectory: "Licenses")
+    /// Also the text of the Rune window's credits overlay.
+    static let text = Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: "md", subdirectory: "Licenses")
         .flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map { Markdown.text($0).replacingOccurrences(of: "\n", with: "\n\n") }
         ?? "The credits are in THIRD_PARTY_NOTICES.md, next to the app's source."
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView { Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(20) }
+            ScrollView { Text(Self.text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(20) }
             Divider()
             HStack {
                 Spacer()
