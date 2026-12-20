@@ -4,8 +4,9 @@
 use rune::{App, AppSpec, Env, Runtime};
 
 use crate::layout::{self, BAR_H};
+use crate::page;
 use crate::page::{Out, Page};
-use crate::{apply_model, fixtures, hand_scroll, page_hit, window};
+use crate::{apply_model, before_frame, chrome, fixtures, hand_scroll, page_hit, window};
 use crate::*;
 
 fn runtime_at(fixture: &str, size: (f32, f32)) -> Runtime<Page> {
@@ -267,7 +268,7 @@ fn the_header_defines_match_the_rust_constants() {
     let rust: Vec<(&str, i64)> = table![
         PR_EVENT_WORD_CLICKED, PR_EVENT_SELECT, PR_EVENT_PASTE, PR_EVENT_OPEN_FILE, PR_EVENT_TOGGLE_PLAY, PR_EVENT_BACK,
         PR_EVENT_FORWARD, PR_EVENT_VOICE, PR_EVENT_SCRUB, PR_EVENT_SCROLLED, PR_EVENT_BACK_TO_WORD, PR_EVENT_MENU,
-        PR_EVENT_CONTENTS, PR_EVENT_CHAPTER, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE,
+        PR_EVENT_CONTENTS, PR_EVENT_CHAPTER, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE, PR_EVENT_TOGGLE_SIDEBAR,
         PR_MENU_SPEED, PR_MENU_SHOW, PR_MENU_OPTIONS, PR_MENU_ROW, PR_MENU_BACK, PR_MENU_FORWARD,
         PR_FRAME_DREW, PR_FRAME_ANIMATING, PR_MOD_SHIFT, PR_MOD_CONTROL, PR_MOD_OPTION, PR_MOD_COMMAND,
         PR_PHASE_NONE, PR_PHASE_BEGAN, PR_PHASE_CHANGED, PR_PHASE_ENDED, PR_PHASE_CANCELLED,
@@ -301,4 +302,211 @@ fn the_contents_panel_opens_on_the_current_chapter() {
     let panel = rect(&rt, "chapters");
     let row = rect(&rt, "chapter-50");
     assert!(row[1] >= panel[1] && row[1] + row[3] <= panel[1] + panel[3], "the current chapter {row:?} shows in the list {panel:?}");
+}
+
+// MARK: Focus while listening
+
+/// Frames for `secs` on the runtime's virtual clock, each one as `pr_ui_frame` runs it.
+fn run(rt: &mut Runtime<Page>, secs: f64) {
+    let frames = (secs * 60.0).round().max(1.0) as usize;
+    for _ in 0..frames {
+        let now = rt.clock() + 1.0 / 60.0;
+        before_frame(rt, now);
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+fn opacity(rt: &Runtime<Page>, key: &str) -> f32 {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is not drawn")).opacity
+}
+
+/// The pointer moves to (`x`, `y`) as `pr_ui_pointer_move` moves it.
+fn move_to(rt: &mut Runtime<Page>, x: f32, y: f32) {
+    let now = rt.clock();
+    chrome::pointer_moved(&mut rt.state, x, y, now);
+    rt.pointer_move(x, y);
+}
+
+fn set_state(rt: &mut Runtime<Page>, model: crate::model::Model) {
+    let now = rt.clock();
+    rt.update(move |s, tx| {
+        s.now = now;
+        apply_model(s, tx, model);
+    });
+}
+
+#[test]
+fn while_playing_the_chrome_fades_after_two_idle_seconds() {
+    let mut rt = runtime("playing");
+    move_to(&mut rt, 600.0, 300.0);
+    run(&mut rt, 1.9);
+    assert_eq!(opacity(&rt, "bar"), 1.0, "not before two seconds");
+    assert_eq!(opacity(&rt, "header"), 1.0);
+    run(&mut rt, 0.2);
+    let mid = opacity(&rt, "bar");
+    assert!(mid < 1.0 && mid > 0.0, "fading: {mid}");
+    run(&mut rt, 0.4);
+    assert_eq!(opacity(&rt, "bar"), 0.0);
+    assert_eq!(opacity(&rt, "header"), 0.0);
+    assert_eq!(opacity(&rt, "progress-line"), 1.0, "the progress line stays");
+    // The window rests: no frames until something happens.
+    let now = rt.clock();
+    let focus = before_frame(&mut rt, now);
+    assert!(!focus.animating && focus.due.is_none(), "{focus:?}");
+}
+
+#[test]
+fn the_timer_asks_for_a_frame_when_it_runs_out() {
+    let mut rt = runtime("playing");
+    move_to(&mut rt, 600.0, 300.0);
+    let at = rt.clock();
+    let focus = before_frame(&mut rt, at);
+    assert_eq!(focus.due, Some(at + chrome::IDLE));
+}
+
+#[test]
+fn paused_the_chrome_stays() {
+    let mut rt = runtime("reading");
+    run(&mut rt, 5.0);
+    assert_eq!(opacity(&rt, "bar"), 1.0);
+    assert_eq!(opacity(&rt, "progress-line"), 0.0);
+}
+
+#[test]
+fn contents_credits_chrome_held_capsules_and_a_scrub_hold_the_chrome() {
+    let held = |patch: &dyn Fn(&mut crate::model::Model)| {
+        let mut rt = runtime("playing");
+        let mut model = fixtures::model("playing", "");
+        patch(&mut model);
+        set_state(&mut rt, model);
+        run(&mut rt, 4.0);
+        opacity(&rt, "bar")
+    };
+    assert_eq!(held(&|m| m.reader.as_mut().unwrap().contents.open = true), 1.0, "contents");
+    assert_eq!(held(&|m| m.credits = Some("Credits".into())), 1.0, "credits");
+    assert_eq!(held(&|m| m.chrome_held = true), 1.0, "a menu, a panel or a sheet (chromeHeld)");
+    assert_eq!(held(&|m| m.reader.as_mut().unwrap().notice = Some("A notice".into())), 1.0, "a notice");
+    assert_eq!(held(&|m| m.reader.as_mut().unwrap().follows = false), 1.0, "Back to the Word");
+    assert_eq!(held(&|_| {}), 0.0, "nothing holds it");
+    let mut rt = runtime("playing");
+    rt.state.scrub = Some(0.4);
+    run(&mut rt, 4.0);
+    assert_eq!(opacity(&rt, "bar"), 1.0, "a scrub");
+}
+
+#[test]
+fn the_hold_ending_starts_the_two_seconds() {
+    let mut rt = runtime("playing");
+    let mut model = fixtures::model("playing", "");
+    model.chrome_held = true;
+    set_state(&mut rt, model);
+    run(&mut rt, 5.0);
+    set_state(&mut rt, fixtures::model("playing", ""));
+    run(&mut rt, 1.5);
+    assert_eq!(opacity(&rt, "bar"), 1.0);
+    run(&mut rt, 1.0);
+    assert_eq!(opacity(&rt, "bar"), 0.0);
+}
+
+#[test]
+fn the_pointer_in_the_bottom_or_top_band_keeps_the_chrome_and_a_move_brings_it_back() {
+    let mut rt = runtime("playing");
+    move_to(&mut rt, 600.0, 700.0 - 40.0);
+    run(&mut rt, 4.0);
+    assert_eq!(opacity(&rt, "bar"), 1.0, "bottom band");
+    move_to(&mut rt, 600.0, 20.0);
+    run(&mut rt, 4.0);
+    assert_eq!(opacity(&rt, "header"), 1.0, "top band");
+    move_to(&mut rt, 600.0, 300.0);
+    run(&mut rt, 2.6);
+    assert_eq!(opacity(&rt, "bar"), 0.0, "the middle of the page is no band");
+    move_to(&mut rt, 605.0, 310.0);
+    run(&mut rt, 0.2);
+    assert_eq!(opacity(&rt, "bar"), 1.0, "a moved pointer wakes it in 150 ms");
+    assert_eq!(opacity(&rt, "header"), 1.0);
+    // The sidebar is no band.
+    move_to(&mut rt, 100.0, 700.0 - 40.0);
+    run(&mut rt, 2.6);
+    assert_eq!(opacity(&rt, "bar"), 0.0);
+}
+
+#[test]
+fn a_key_shows_the_chrome_at_once() {
+    let mut rt = runtime("playing");
+    run(&mut rt, 3.0);
+    assert_eq!(opacity(&rt, "bar"), 0.0);
+    let now = rt.clock();
+    chrome::show_now(&mut rt.state, now);
+    run(&mut rt, 1.0 / 60.0);
+    assert_eq!(opacity(&rt, "bar"), 1.0, "the next frame, no fade");
+    assert_eq!(click(&mut rt, "play"), vec![(PR_EVENT_TOGGLE_PLAY, 0, 0, None)]);
+}
+
+#[test]
+fn hidden_controls_take_no_clicks_and_the_page_takes_them_to_the_bottom() {
+    let mut rt = runtime("playing");
+    run(&mut rt, 3.0);
+    assert!(!rt.state.chrome.hit);
+    for key in ["play", "back", "forward", "voice", "contents", "options"] {
+        let r = rect(&rt, key);
+        let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(events(&mut rt), vec![], "{key} is hidden");
+    }
+    assert!(page_hit(&rt.state, 600.0, 700.0 - 10.0), "a click where the bar was goes to the page");
+    // Half way back in, it takes clicks again.
+    let now = rt.clock();
+    chrome::wake(&mut rt.state, now);
+    run(&mut rt, 0.1);
+    assert!(rt.state.chrome.hit);
+    assert_eq!(click(&mut rt, "play"), vec![(PR_EVENT_TOGGLE_PLAY, 0, 0, None)]);
+}
+
+#[test]
+fn the_sidebar_toggle_asks_swift_and_hidden_the_reader_takes_the_whole_width() {
+    let (w, h) = (1400.0, 800.0);
+    let mut rt = runtime_at("reading", (w, h));
+    assert_eq!(click(&mut rt, "sidebar-toggle"), vec![(PR_EVENT_TOGGLE_SIDEBAR, 0, 0, None)]);
+    assert!(rt.state.sidebar.slide_next, "the next change slides");
+    let mut model = fixtures::model("reading", "");
+    model.sidebar_shown = false;
+    set_state(&mut rt, model.clone());
+    run(&mut rt, 0.1);
+    let half = rect(&rt, "detail");
+    assert!(half[0] > 0.0 && half[0] < 260.0, "sliding: {half:?}");
+    run(&mut rt, 0.3);
+    assert!(rt.presented("sidebar").is_none(), "the sidebar is gone");
+    let detail = rect(&rt, "detail");
+    assert_eq!((detail[0], detail[2]), (0.0, w), "the reader takes the whole width");
+    assert_eq!(rt.state.pane.0, w);
+    // The column stays at most 660 pt, centred.
+    let rows = rect(&rt, "rows");
+    assert!(rows[2] <= page::COLUMN + 2.0 * page::MARGIN + 0.5, "{rows:?}");
+    assert!(((rows[0] + rows[2] / 2.0) - w / 2.0).abs() < 1.0, "centred: {rows:?}");
+    // The toggle stays right of the traffic lights, and the header's title clears it.
+    let toggle = rect(&rt, "sidebar-toggle");
+    assert!(toggle[0] >= 78.0 && toggle[0] + toggle[2] < 130.0, "{toggle:?}");
+    assert_eq!(click(&mut rt, "sidebar-toggle"), vec![(PR_EVENT_TOGGLE_SIDEBAR, 0, 0, None)]);
+    rt.state.sidebar.slide_next = false;
+    // From the keyboard or the menu: at once.
+    model.sidebar_shown = true;
+    set_state(&mut rt, model);
+    run(&mut rt, 1.0 / 60.0);
+    assert_eq!(rect(&rt, "detail")[0], layout::sidebar_width(w));
+}
+
+#[test]
+fn the_header_title_clears_the_toggle_with_the_sidebar_hidden() {
+    let mut rt = runtime_at("long", (900.0, 600.0));
+    let mut model = fixtures::model("long", "");
+    model.sidebar_shown = false;
+    set_state(&mut rt, model);
+    run(&mut rt, 0.1);
+    let toggle = rect(&rt, "sidebar-toggle");
+    let contents = rect(&rt, "contents");
+    let header = rect(&rt, "header");
+    assert_eq!(header[0], 0.0);
+    assert!(contents[0] > toggle[0] + toggle[2], "{contents:?} {toggle:?}");
 }

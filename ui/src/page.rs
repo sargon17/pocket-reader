@@ -96,6 +96,50 @@ pub struct Page {
     pub spin: Live<f32>,
     /// Set while building the view when a cover is still being decoded (the headless preview waits).
     pub images_waiting: std::cell::Cell<bool>,
+    /// The reader's header and control bar: shown, fading or hidden (chrome.rs).
+    pub chrome: crate::chrome::Chrome,
+    /// The sidebar sliding in or out.
+    pub sidebar: Sidebar,
+    /// The time on the clock `chrome` uses, as of the last input or frame.
+    pub now: f64,
+}
+
+/// How long the sidebar slides when its toolbar button is clicked (a key or the menu: at once).
+pub const SIDEBAR_SLIDE: f64 = 0.2;
+
+/// The sidebar's share of its width, 0 hidden to 1 shown, and its slide.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sidebar {
+    pub from: f32,
+    pub to: f32,
+    pub start: f64,
+    /// The toolbar button was clicked: the next change Swift sends slides.
+    pub slide_next: bool,
+}
+
+impl Default for Sidebar {
+    fn default() -> Self { Sidebar { from: 1.0, to: 1.0, start: 0.0, slide_next: false } }
+}
+
+impl Sidebar {
+    /// The share at `now`, on a 200 ms ease-out.
+    pub fn at(&self, now: f64) -> f32 {
+        if self.from == self.to { return self.to; }
+        let t = ((now - self.start) / SIDEBAR_SLIDE).clamp(0.0, 1.0);
+        if t >= 1.0 { return self.to; }
+        self.from + (self.to - self.from) * cubic_bezier(0.23, 1.0, 0.32, 1.0, t) as f32
+    }
+
+    pub fn sliding(&self, now: f64) -> bool { self.from != self.to && now - self.start < SIDEBAR_SLIDE }
+
+    /// Shown or hidden from `now`: sliding from where it is, or at once.
+    pub fn go(&mut self, shown: bool, now: f64, slide: bool) {
+        let to = if shown { 1.0 } else { 0.0 };
+        if self.to == to { return; }
+        self.from = if slide { self.at(now) } else { to };
+        self.to = to;
+        self.start = now;
+    }
 }
 
 /// An event for Swift: kind, a, b, text.
@@ -153,6 +197,9 @@ impl Default for Page {
             pointer: (0.0, 0.0),
             spin: Live::new(0.0),
             images_waiting: std::cell::Cell::new(false),
+            chrome: crate::chrome::Chrome::default(),
+            sidebar: Sidebar::default(),
+            now: 0.0,
         }
     }
 }
@@ -164,8 +211,11 @@ impl Page {
     /// Sets the window's size and works out the page's pane.
     pub fn set_viewport(&mut self, viewport: (f32, f32)) {
         self.viewport = viewport;
-        self.pane = crate::layout::pane(viewport, self.header());
+        self.pane = crate::layout::pane(viewport, self.header(), self.sidebar_width());
     }
+
+    /// The sidebar's width as drawn now: its full width times its share while it slides.
+    pub fn sidebar_width(&self) -> f32 { (crate::layout::sidebar_width(self.viewport.0) * self.sidebar.at(self.now)).round() }
 
     pub fn emit(&mut self, kind: u32, a: i64, b: i64, text: Option<String>) { self.outbox.push((kind, a, b, text)); }
 

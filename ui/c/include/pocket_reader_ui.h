@@ -68,6 +68,10 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 #define PR_EVENT_DISMISS 15u
 /// The notice capsule was clicked.
 #define PR_EVENT_DISMISS_NOTICE 16u
+/// The sidebar toggle right of the traffic lights: Swift flips `sidebarShown` in the state. The
+/// change that answers it slides (200 ms); any other change of `sidebarShown` (⌃⌘S, View menu)
+/// lands at once.
+#define PR_EVENT_TOGGLE_SIDEBAR 17u
 
 /// PR_EVENT_MENU kinds.
 #define PR_MENU_SPEED 1u
@@ -118,6 +122,8 @@ void pr_ui_set_appearance(PRUi *ui, bool dark, bool reduce_motion, bool high_con
 /// until a frame is wanted again without input (negative: none).
 uint32_t pr_ui_frame(PRUi *ui, double *wake_after);
 
+/// Also focus while listening: a moved pointer shows the reader's header and control bar again (they
+/// fade out after 2 s with no pointer movement and no key while playing; ui/CONTRACT.md).
 void pr_ui_pointer_move(PRUi *ui, float x, float y);
 void pr_ui_pointer_leave(PRUi *ui);
 /// `button`: 0 primary, 1 secondary.
@@ -129,7 +135,10 @@ void pr_ui_pointer_up(PRUi *ui, float x, float y, uint32_t button);
 void pr_ui_scroll(PRUi *ui, float x, float y, float dx, float dy, bool precise, uint32_t phase, uint32_t momentum_phase, uint32_t modifiers);
 /// A key went down or up: the Mac virtual key code and the characters it typed (UTF-8 or NULL).
 void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_t modifiers);
-/// Where the control with this key was drawn in the last frame, for VoiceOver: "paste", "open",
+/// A key went down: the reader's header and control bar show at once, no fade. Call from keyDown
+/// (and for a handled key equivalent) before acting on the key.
+void pr_ui_show_chrome(PRUi *ui);
+/// Where the control with this key was drawn in the last frame, for VoiceOver: "sidebar-toggle", "paste", "open",
 /// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed". False when
 /// it was not drawn.
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out);

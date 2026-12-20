@@ -15,6 +15,7 @@ void pr_ui_pointer_down(PRUi *ui, float x, float y, uint32_t button) {}
 void pr_ui_pointer_up(PRUi *ui, float x, float y, uint32_t button) {}
 void pr_ui_scroll(PRUi *ui, float x, float y, float dx, float dy, bool precise, uint32_t phase, uint32_t momentum_phase, uint32_t modifiers) {}
 void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_t modifiers) {}
+void pr_ui_show_chrome(PRUi *ui) {}
 uint32_t pr_ui_cursor(PRUi *ui) { return PR_CURSOR_ARROW; }
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out) { return false; }
 bool pr_page_set_font(PRUi *ui, const char *path) { return false; }

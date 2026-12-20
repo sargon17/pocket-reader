@@ -12,7 +12,7 @@ use crate::page::{self, Page};
 
 use crate::events::{
     PR_EVENT_BACK, PR_EVENT_BACK_TO_WORD, PR_EVENT_CHAPTER, PR_EVENT_CONTENTS, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE, PR_EVENT_FORWARD, PR_EVENT_MENU,
-    PR_EVENT_OPEN_FILE, PR_EVENT_PASTE, PR_EVENT_SCRUB, PR_EVENT_SELECT, PR_EVENT_TOGGLE_PLAY, PR_EVENT_VOICE, PR_MENU_BACK, PR_MENU_FORWARD, PR_MENU_OPTIONS,
+    PR_EVENT_OPEN_FILE, PR_EVENT_PASTE, PR_EVENT_SCRUB, PR_EVENT_SELECT, PR_EVENT_TOGGLE_PLAY, PR_EVENT_TOGGLE_SIDEBAR, PR_EVENT_VOICE, PR_MENU_BACK, PR_MENU_FORWARD, PR_MENU_OPTIONS,
     PR_MENU_ROW, PR_MENU_SHOW, PR_MENU_SPEED,
 };
 
@@ -66,15 +66,16 @@ pub fn view(s: &Page, cx: &mut Cx<Page>) -> El {
     let p = Pal::new(s, dark, cx.accent());
     s.images_waiting.set(false);
     let (w, h) = s.viewport;
-    let sidebar_w = layout::sidebar_width(w);
+    let sidebar_w = s.sidebar_width();
     let mut root = el().key("window").w_full().h_full().fill(p.sidebar);
-    root = root.child(
-        row()
-            .key("split")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .child(sidebar(s, cx, &p, sidebar_w, h))
-            .child(detail(s, cx, &p)),
-    );
+    let mut split = row().key("split").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    if sidebar_w > 0.0 {
+        // While it slides, the sidebar keeps its width and its left part goes out of view.
+        let full = sidebar(s, cx, &p, layout::sidebar_width(w), h).pin(None, Some(0.0), Some(0.0), Some(0.0));
+        split = split.child(el().key("sidebar-slot").w(sidebar_w).h_full().clip_x().child(full));
+    }
+    root = root.child(split.child(detail(s, cx, &p)));
+    root = root.child(sidebar_toggle(s, &p));
     let m = &s.model;
     if let Some(r) = m.reader.as_ref().filter(|r| r.contents.open) {
         root = root.child(contents_panel(s, &p, r));
@@ -158,6 +159,18 @@ pub fn cover(s: &Page, p: &Pal, path: Option<&str>, title: &str, author: Option<
 
 // MARK: Sidebar
 
+/// The sidebar toggle, right of the traffic lights, where it stays when the sidebar is hidden. A
+/// click slides the sidebar; ⌃⌘S and the View menu (Swift) switch it at once.
+fn sidebar_toggle(s: &Page, p: &Pal) -> El {
+    let shown = s.model.sidebar_shown;
+    let label = if shown { "Hide Sidebar" } else { "Show Sidebar" };
+    let button = glyph_button(p, "sidebar-toggle", &g::SIDEBAR, 16.0, BUTTON, p.secondary, label, |s| {
+        s.sidebar.slide_next = true;
+        s.emit(PR_EVENT_TOGGLE_SIDEBAR, 0, 0, None);
+    });
+    button.pin(Some(layout::sidebar_button_x(s.title_bar.1)), Some(((s.header() - BUTTON) / 2.0).round()), None, None)
+}
+
 fn sidebar(s: &Page, cx: &mut Cx<Page>, p: &Pal, width: f32, _h: f32) -> El {
     let m = &s.model;
     let header = s.header();
@@ -165,7 +178,7 @@ fn sidebar(s: &Page, cx: &mut Cx<Page>, p: &Pal, width: f32, _h: f32) -> El {
         .key("toolbar")
         .w_full()
         .h(header)
-        .pl(s.title_bar.1)
+        .pl(layout::sidebar_button_x(s.title_bar.1) + BUTTON + 8.0)
         .pr(10.0)
         .items_center()
         .justify_end()
@@ -232,10 +245,33 @@ fn detail(s: &Page, cx: &mut Cx<Page>, p: &Pal) -> El {
             Look::Cover => cover_view(s, cx, p, r),
         });
     }
-    d = d.child(header_bar(s, cx, p, r));
+    d = d.child(chrome(header_bar(s, cx, p, r), s));
     d = d.child(capsules(s, cx, p, r));
-    d = d.child(control_bar(s, cx, p, r));
+    if r.loaded {
+        d = d.child(progress_line(s, p, r.progress));
+    }
+    d = d.child(chrome(control_bar(s, cx, p, r), s));
     d
+}
+
+/// The header or the bar under focus while listening (chrome.rs): its opacity follows the fade, and
+/// once it is mostly gone it takes no clicks, which then go to the page.
+fn chrome(bar: El, s: &Page) -> El {
+    let bar = bar.live_opacity(&s.chrome.opacity);
+    if s.chrome.hit { bar } else { bar.inert() }
+}
+
+/// What stays while the chrome is hidden: a 2 pt line along the bottom of the pane, the part read a
+/// little stronger than the rest. No labels.
+fn progress_line(s: &Page, p: &Pal, progress: f64) -> El {
+    let shown = s.scrub.unwrap_or(progress).clamp(0.0, 1.0) as f32;
+    el().key("progress-line")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(2.0)
+        .fill(p.label.alpha(0.08))
+        .live_opacity(&s.chrome.rest)
+        .inert()
+        .child(el().w_frac(shown).h_full().fill(p.label.alpha(0.3)))
 }
 
 fn empty_state(s: &Page, p: &Pal) -> El {
@@ -275,11 +311,13 @@ fn header_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     let contents = glyph_button(p, "contents", &g::CONTENTS, 15.0, BUTTON, p.secondary, "Contents", |s| s.emit(PR_EVENT_CONTENTS, 0, 0, None));
     let options = glyph_button(p, "options", &g::OPTIONS, 15.0, BUTTON, p.secondary, "Options", menu_press(cx, "options", PR_MENU_OPTIONS));
     // The same backdrop as the control bar, with a hairline where the page goes under it.
+    // With the sidebar hidden the header starts under the traffic lights and the sidebar toggle.
+    let clear = layout::sidebar_button_x(s.title_bar.1) + BUTTON + 12.0 - s.sidebar_width();
     row()
         .key("header")
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(s.header())
-        .px(20.0)
+        .pl(clear.max(20.0))
         .pr(14.0)
         .items_center()
         .gap(2.0)
