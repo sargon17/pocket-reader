@@ -67,6 +67,16 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 
 ---
 
+## Update: lead with the problem
+
+The first version led with the feature ("Keep your eyes still. Let your Mac read."). The page now leads with a problem the
+reader knows, and each section names one before it answers it.
+
+- **Problem**: you reach the end of a line, nothing went in, and you read it again.
+- **Answer**: one word at a time, spoken. There is no line to lose.
+- **Headline**: `Stop rereading the same line.` This replaces the hero and Word Reader picks in section 3.
+- **Limit**: say what the app does (one word at a time, a voice that keeps going). Do not promise better focus, memory or speed.
+
 ## 4. Final Page Copy (Section by Section)
 
 ### Top Bar
@@ -76,46 +86,47 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 Plain words first: say what it does for the reader. Leave out how it is built (engines, models, chips, milliseconds,
 notarization, file names, version numbers). Licences require the credits, so they stay in the footer.
 
-### Hero: Keep your eyes still. Let your Mac read.
-  Highlight anything on your Mac and press ⌥Esc. A local voice reads it aloud while Word Reader shows each word as it is spoken, always in the same spot.
+### Hero: Stop rereading the same line.
+  You get to the end and nothing went in, so you start again. Highlight the text and press ⌥Esc: your Mac reads it aloud and shows you one word at a time.
   Free · For Macs with an Apple chip, macOS 14 or later
   Pocket Reader is for Mac. Open this page on your Mac to download it.
   This is Michael, one of the app's voices. Press play, or ⌥Esc.
 
-### No more carriage returns for your eyes.
-  Word Reader is a small panel that shows each word as the voice says it. One letter in every word stays put, so your eyes can too.
-  The white letter never moves.
-- **In step with the voice.**
-  Speed it up or pause it. The words keep up.
-- **Lost the thread? Go back.**
+### One word at a time. No line to lose.
+  A full page gives your eyes a hundred places to wander. Word Reader gives them one.
+  You, on the third line. Again.
+  Word Reader. The white letter never moves.
+- **Lost your place?**
+  There is no place to lose. The next word comes to you.
+- **Mind wandered off?**
   One button takes you back a sentence.
-- **Stays out of your way.**
-  It floats over any app, and you can keep typing underneath. Drag it wherever you like.
-- **There when you want it.**
-  Turn it on in the app's ⋯ menu. The first time, it needs a 205 MB download.
+- **Eyes tired?**
+  Close them. The voice keeps reading.
+- **Too slow?**
+  Go up to 2×. The words keep up with the voice.
 
-### Three steps. Zero paste-boxes.
-  No browser tab, no account, no copy-and-paste. Pocket Reader waits in your menu bar.
+### No copying. No pasting.
+  Pocket Reader waits in your menu bar and works right where the text is.
 - **Highlight anything.**
   An article, a PDF, a draft, a long message. Any app on your Mac.
 - **Press ⌥Esc.**
   The voice starts right away. Press ⌥Esc again to stop.
-- **Listen, or watch the words land.**
-  Look away and listen, or follow along in Word Reader.
+- **Listen, or follow along.**
+  Just listen, or turn on Word Reader in the ⋯ menu to see each word.
 
-### Nothing leaves your Mac. Not even a comma.
-  The voice lives on your Mac, so what you read stays there.
+### Some reading is nobody else's business.
+  Contracts, drafts, private messages. The voice lives on your Mac, so the text never leaves it.
 - **Works offline.**
   On a plane, on a train, with the Wi-Fi off. You only need the internet to download the app and its extras.
 - **No account.**
   Nothing to sign up for and nothing to pay. Open it and start listening.
 - **19 voices.**
   Michael is ready when you open the app. Pick from eighteen more English voices in the menu.
-- **Up to twice as fast.**
-  Go from normal speed to 2×. The voice still sounds natural.
+- **Stays out of your way.**
+  Word Reader floats over any app, and you can keep typing underneath. Drag it wherever you like.
 
-### Free for your Mac.
-  You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later. The download is about 180 MB.
+### That article is still open in a tab.
+  Start with that one. Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180 MB.
   Pocket Reader is for Mac. Open this page on your Mac to download it.
 
 ### Questions
@@ -138,12 +149,10 @@ notarization, file names, version numbers). Licences require the credits, so the
 
 ## 5. Meta Tags
 
-- **Meta title** *(58 chars, ≤ 60)*:
-  `Pocket Reader: local text-to-speech for Mac, word by word`
-- **Meta description** *(140 chars, ≤ 155)*:
-  `Highlight text in any Mac app and press Option+Escape. A local voice reads it aloud, and Word Reader shows each word as it is spoken. Free.`
-- **og:title** *(56 chars)*:
-  `Pocket Reader | Keep your eyes still. Let your Mac read.`
+- **Meta title**: `Pocket Reader: stop rereading the same line`
+- **Meta description**: `Highlight any text on your Mac and press Option+Escape. Pocket Reader reads it aloud and shows you one word at a time. Free, and it works offline.`
+- **og:title**: `Pocket Reader | Stop rereading the same line.`
+- **og:description**: `Your Mac reads it aloud and shows you one word at a time. No line to lose.`
 
 ---
 
