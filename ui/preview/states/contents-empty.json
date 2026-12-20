@@ -1,0 +1,86 @@
+{
+ "items": [
+  {
+   "id": "A",
+   "title": "Pride and Prejudice",
+   "author": "Jane Austen",
+   "detail": "12% · 5 h 10 min left",
+   "cover": "@COVER@"
+  },
+  {
+   "id": "B",
+   "title": "The Extraordinarily Long Title of a Treatise on the Natural History of Everything Under the Sun and Moon",
+   "author": "Prof. Dr. Maximilian Alexander von Hohenzollern-Sigmaringen the Third",
+   "detail": "Finished",
+   "cover": null
+  },
+  {
+   "id": "C",
+   "title": "Notes",
+   "author": null,
+   "detail": "2 min left",
+   "cover": null
+  },
+  {
+   "id": "D",
+   "title": "Moby-Dick; or, The Whale",
+   "author": "Herman Melville",
+   "detail": "41% · 9 h 2 min left",
+   "cover": "@COVER@"
+  },
+  {
+   "id": "E",
+   "title": "Ulysses",
+   "author": null,
+   "detail": "3 h 12 min left",
+   "cover": null
+  }
+ ],
+ "selection": "A",
+ "importing": false,
+ "dropTarget": false,
+ "empty": {
+  "title": "Nothing to read yet",
+  "body": "Paste a text, or open a PDF, EPUB, text or Markdown file. You can also drop a file here."
+ },
+ "reader": {
+  "title": "Pride and Prejudice",
+  "subtitle": "Chapter 3",
+  "loaded": true,
+  "look": "page",
+  "playing": false,
+  "loading": false,
+  "follows": true,
+  "voiceOn": true,
+  "progress": 0.12,
+  "pageLabel": "Page 58 of 489",
+  "timeLeft": "5 h 10 min left",
+  "speed": "1.5×",
+  "word": "Elizabeth",
+  "focus": 3,
+  "cover": "@COVER@",
+  "notice": null,
+  "hasPreviousChapter": true,
+  "hasNextChapter": true,
+  "contents": {
+   "open": true,
+   "numbers": [
+    {
+     "value": "58",
+     "label": "of 489 pages"
+    },
+    {
+     "value": "12",
+     "label": "read today"
+    },
+    {
+     "value": "40",
+     "label": "pages an hour"
+    }
+   ],
+   "chapters": [],
+   "empty": "No chapters in this text."
+  }
+ },
+ "credits": null
+}

@@ -28,6 +28,10 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e617
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+[features]
+# Fixture states for tests and the headless preview.
+fixtures = []
+
 [profile.release]
 opt-level = 3
 lto = "thin"

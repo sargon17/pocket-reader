@@ -1,14 +1,43 @@
 #![allow(dead_code)]
-//! The reader's page, headless: `PR_BOOK=book.txt cargo run -- --snap page.png --scene dark`.
-//! It compiles the app's own page modules, with a book from `PR_BOOK` (UTF-8, paragraphs on lines).
+//! The window, headless:
+//!
+//! ```sh
+//! PR_BOOK=book.txt PR_COVER=cover.png \
+//!   cargo run --release -- --snap out.png --scene reading --size 900x600 --scale 2 --theme dark
+//! ```
+//!
+//! It compiles the app's own modules. `PR_FIXTURE` names a state in `states/` (`fixtures::NAMES`; `@COVER@` in it becomes `PR_COVER`), `PR_BOOK` the text of the page (UTF-8, paragraphs on lines), `PR_AT` a
+//! UTF-16 offset in it for the word, `PR_TITLEBAR` "height,lights" (default "52,78").
 
+#[path = "../../src/events.rs"]
+mod events;
+#[path = "../../src/fixtures.rs"]
+mod fixtures;
+#[path = "../../src/glyphs.rs"]
+mod glyphs;
+#[path = "../../src/layout.rs"]
+mod layout;
+#[path = "../../src/model.rs"]
+mod model;
 #[path = "../../src/page.rs"]
 mod page;
 #[path = "../../src/text.rs"]
 mod text;
+#[path = "../../src/window.rs"]
+mod window;
 
 use page::{Colors, Page, Placement};
 use rune::{AppSpec, Color, Tx};
+
+fn size() -> (f32, f32) {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter()
+        .position(|a| a == "--size")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|v| v.split_once('x'))
+        .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
+        .unwrap_or((900.0, 600.0))
+}
 
 fn init() -> Page {
     let path = std::env::var("PR_BOOK").unwrap_or_default();
@@ -26,18 +55,39 @@ fn init() -> Page {
     while sentence_start > 0 && whole[sentence_start - 1] != b'.' as u16 && whole[sentence_start - 1] != b'\n' as u16 { sentence_start -= 1; }
     let mut sentence_end = end;
     while sentence_end < whole.len() && whole[sentence_end - 1] != b'.' as u16 && whole[sentence_end] != b'\n' as u16 { sentence_end += 1; }
-    let mut s = Page { book, generation: 1, viewport: (1040.0, 640.0), ..Page::default() };
+    let mut s = Page { book, generation: 1, ..Page::default() };
+    if let Some((h, l)) = std::env::var("PR_TITLEBAR").ok().as_deref().and_then(|v| v.split_once(',')).and_then(|(h, l)| Some((h.parse().ok()?, l.parse().ok()?))) {
+        s.title_bar = (h, l);
+    } else {
+        s.title_bar = (52.0, 78.0);
+    }
+    if dark_theme() {
+        s.colors = Colors { text: Color::WHITE.alpha(0.85), accent: Color::srgb_u8(255, 158, 10), background: Color::srgb_u8(30, 30, 30) };
+    }
+    s.set_viewport(size());
+    let name = std::env::var("PR_FIXTURE").unwrap_or_else(|_| "reading".into());
+    s.model = fixtures::model(&name, &std::env::var("PR_COVER").unwrap_or_default());
+    s.follows = s.model.reader.as_ref().is_none_or(|r| r.follows);
     s.shade.word = (start, end - start);
     s.shade.sentence = (sentence_start, sentence_end);
     s.place = Some(Placement::Instant);
     s
 }
 
-fn light(_: &mut Page) {}
+fn dark_theme() -> bool { std::env::args().zip(std::env::args().skip(1)).any(|(a, b)| a == "--theme" && b == "dark") }
 
-fn dark(s: &mut Page) {
-    s.colors = Colors { text: Color::WHITE.alpha(0.85), accent: Color::srgb_u8(255, 158, 10), background: Color::srgb_u8(30, 30, 30) };
+fn cover() -> String { std::env::var("PR_COVER").unwrap_or_default() }
+
+macro_rules! scenes {
+    ($($name:literal),*) => {
+        /// One scene per fixture state: `--scene empty`, `--scene contents`, ...
+        const SCENES: &[(&str, fn(&mut Page))] = &[$(($name, |s: &mut Page| {
+            s.model = fixtures::model($name, &cover());
+            s.follows = s.model.reader.as_ref().is_none_or(|r| r.follows);
+        })),*];
+    };
 }
+scenes!("contents", "contents-empty", "cover-paused", "cover-plain", "cover-playing", "credits", "drop", "empty", "importing", "loading", "long", "longword", "notice", "pick", "playing", "reading", "scrolled", "word");
 
 fn poll(s: &mut Page, _: f64, tx: &mut Tx) -> bool {
     if s.family == rune::Family::Sans {
@@ -51,8 +101,8 @@ fn poll(s: &mut Page, _: f64, tx: &mut Tx) -> bool {
 
 fn main() {
     rune::run(AppSpec::<Page> {
-        scenes: &[("light", light), ("dark", dark)],
+        scenes: SCENES,
         poll: Some(poll),
-        ..AppSpec::new("Page", (1040.0, 640.0), init, page::view)
+        ..AppSpec::new("Pocket Reader", size(), init, window::view)
     });
 }

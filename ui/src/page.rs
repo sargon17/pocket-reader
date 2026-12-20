@@ -4,7 +4,7 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use rune::{Color, ColorSpan, Cx, El, Family, GrowthSpec, ScrollSpec, TextHighlight, TextStyle, Tx, col, text};
+use rune::{Color, ColorSpan, El, Family, ImageCache, Live, GrowthSpec, ScrollSpec, TextHighlight, TextStyle, Tx, col, text};
 
 use crate::model::Model;
 use crate::text::{BookText, Ink, Shade};
@@ -58,7 +58,11 @@ pub struct Page {
     pub shade: Shade,
     pub text_size: f32,
     pub colors: Colors,
+    /// The window's size in points.
     pub viewport: (f32, f32),
+    /// The page's pane: the window right of the sidebar and below the header. The reading line and
+    /// the column are measured in it.
+    pub pane: (f32, f32),
     pub follows: bool,
     pub reduce_motion: bool,
     /// Set when the word or the page moved and the word's line has to go back on the reading line.
@@ -74,6 +78,20 @@ pub struct Page {
     pub title_bar: (f32, f32),
     /// Events the views raised; `lib.rs` hands them to Swift after the call that caused them.
     pub outbox: Vec<Out>,
+    /// The screen's scale, for decoding covers at their size.
+    pub scale: f32,
+    pub images: ImageCache,
+    /// The scrubber's place while the thumb is dragged (0...1).
+    pub scrub: Option<f64>,
+    pub scrub_hover: bool,
+    /// A control took the click that is going on, so it is not a click on a word of the page.
+    pub swallow: bool,
+    /// Swift was told the user scrolled by hand and has not yet answered with `follows: false`.
+    pub scroll_told: bool,
+    /// The last pointer position, for a menu whose control has no layout yet.
+    pub pointer: (f32, f32),
+    /// The spinner's turn in radians, set each frame while the importing overlay shows.
+    pub spin: Live<f32>,
 }
 
 /// An event for Swift: kind, a, b, text.
@@ -112,6 +130,7 @@ impl Default for Page {
             text_size: 19.0,
             colors: Colors::default(),
             viewport: (800.0, 600.0),
+            pane: (800.0, 600.0),
             follows: true,
             reduce_motion: false,
             place: None,
@@ -121,11 +140,30 @@ impl Default for Page {
             model: Model::default(),
             title_bar: (28.0, 78.0),
             outbox: Vec::new(),
+            scale: 2.0,
+            images: ImageCache::new(std::sync::Arc::new(|| {})),
+            scrub: None,
+            scrub_hover: false,
+            swallow: false,
+            scroll_told: false,
+            pointer: (0.0, 0.0),
+            spin: Live::new(0.0),
         }
     }
 }
 
 impl Page {
+    /// The header's height: the title bar's, or a default one.
+    pub fn header(&self) -> f32 { self.title_bar.0.max(crate::layout::MIN_HEADER) }
+
+    /// Sets the window's size and works out the page's pane.
+    pub fn set_viewport(&mut self, viewport: (f32, f32)) {
+        self.viewport = viewport;
+        self.pane = crate::layout::pane(viewport, self.header());
+    }
+
+    pub fn emit(&mut self, kind: u32, a: i64, b: i64, text: Option<String>) { self.outbox.push((kind, a, b, text)); }
+
     pub fn font(&self) -> TextStyle {
         // New York, the system serif, as the AppKit page asks for with `.serif` design.
         TextStyle::new(self.text_size, 400.0).family(self.family).lh(self.line_height())
@@ -136,7 +174,7 @@ impl Page {
 
     pub fn paragraph_gap(&self) -> f32 { (self.text_size * 0.8).round() }
 
-    pub fn column_width(&self) -> f32 { COLUMN.min(self.viewport.0 - 2.0 * MARGIN).max(1.0) }
+    pub fn column_width(&self) -> f32 { COLUMN.min(self.pane.0 - 2.0 * MARGIN).max(1.0) }
 
     /// An estimate of a paragraph's height before it is laid out, so the scroller is about right.
     fn estimate(&self, i: usize) -> f32 {
@@ -171,8 +209,9 @@ impl Page {
     }
 }
 
-pub fn view(s: &Page, _: &mut Cx<Page>) -> El {
-    let (_, h) = s.viewport;
+/// The page: the scrolling column of the book's paragraphs, filling its parent.
+pub fn content(s: &Page) -> El {
+    let (_, h) = s.pane;
     let rows = col()
         .key("rows")
         .w_full()
@@ -191,12 +230,7 @@ pub fn view(s: &Page, _: &mut Cx<Page>) -> El {
             |_: &Page, i, emit| emit(&format!("p{i}")),
             |s: &Page, i| s.row(i),
         );
-    col()
-        .key("root")
-        .w_full()
-        .h_full()
-        .fill(s.colors.background)
-        .child(col().key(PAGE).w_full().h_full().items_center().scroll(ScrollSpec { stick_bottom: false }).child(rows))
+    col().key(PAGE).w_full().h_full().items_center().scroll(ScrollSpec { stick_bottom: false }).child(rows)
 }
 
 /// Asks for the word's line to be put on the reading line in this transaction: at once, or measured
@@ -205,7 +239,7 @@ pub fn place(s: &mut Page, tx: &mut Tx) {
     let Some(how) = s.place.take() else { return };
     if !s.follows || s.book.is_empty() { return; }
     let Some((i, _)) = s.book.locate(s.shade.word.0) else { return };
-    let line = (s.viewport.1 * READING_LINE).round();
+    let line = (s.pane.1 * READING_LINE).round();
     if how == Placement::Instant || s.reduce_motion {
         s.glide = None;
         tx.scroll_key_center_at(format!("p{i}/{WORD}"), line);
@@ -260,9 +294,13 @@ mod tests {
         (0..400).map(|i| format!("Paragraph {i}: “It is a truth universally acknowledged,” said he — that a single man in possession of a good fortune must be in want of a wife.")).collect::<Vec<_>>().join("\n")
     }
 
+    fn view(s: &Page, _: &mut rune::Cx<Page>) -> El {
+        col().w_full().h_full().fill(s.colors.background).child(content(s))
+    }
+
     fn runtime() -> Runtime<Page> {
         let text = book();
-        let state = Page { book: BookText::new(&text), generation: 1, viewport: (800.0, 600.0), ..Page::default() };
+        let state = Page { book: BookText::new(&text), generation: 1, viewport: (800.0, 600.0), pane: (800.0, 600.0), ..Page::default() };
         let mut rt = Runtime::new(state, view, (800.0, 600.0), Env::new(false, 2.0));
         rt.frame(0.0);
         rt
@@ -292,7 +330,7 @@ mod tests {
     #[test]
     fn measured_like_the_app() {
         let text = book();
-        let state = Page { book: BookText::new(&text), generation: 1, viewport: (349.0, 476.0), ..Page::default() };
+        let state = Page { book: BookText::new(&text), generation: 1, viewport: (349.0, 476.0), pane: (349.0, 476.0), ..Page::default() };
         let mut rt = Runtime::new(state, view, (349.0, 476.0), Env::new(true, 1.0));
         rt.frame(0.0);
         rt.update(|s, tx| { assert!(use_font(s, tx, SERIF_FILE)); });

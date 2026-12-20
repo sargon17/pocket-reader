@@ -6,8 +6,14 @@
 
 #![allow(unsafe_code)]
 
+#[cfg(any(test, feature = "fixtures"))]
+pub mod fixtures;
+pub mod events;
+pub mod glyphs;
+pub mod layout;
 pub mod model;
 pub mod page;
+pub mod window;
 pub mod text;
 
 use std::ffi::{CString, c_char, c_void};
@@ -43,30 +49,7 @@ pub type PRWake = extern "C" fn(ctx: *mut c_void);
 /// `PR_EVENT_*`.
 pub type PREvent = extern "C" fn(ctx: *mut c_void, kind: u32, a: i64, b: i64, text: *const c_char);
 
-/// A click on a word of the page: `a` is its UTF-16 offset in the book's text.
-pub const PR_EVENT_WORD_CLICKED: u32 = 1;
-pub const PR_EVENT_SELECT: u32 = 2;
-pub const PR_EVENT_PASTE: u32 = 3;
-pub const PR_EVENT_OPEN_FILE: u32 = 4;
-pub const PR_EVENT_TOGGLE_PLAY: u32 = 5;
-pub const PR_EVENT_BACK: u32 = 6;
-pub const PR_EVENT_FORWARD: u32 = 7;
-pub const PR_EVENT_VOICE: u32 = 8;
-pub const PR_EVENT_SCRUB: u32 = 9;
-pub const PR_EVENT_SCROLLED: u32 = 10;
-pub const PR_EVENT_BACK_TO_WORD: u32 = 11;
-pub const PR_EVENT_MENU: u32 = 12;
-pub const PR_EVENT_CONTENTS: u32 = 13;
-pub const PR_EVENT_CHAPTER: u32 = 14;
-pub const PR_EVENT_DISMISS: u32 = 15;
-pub const PR_EVENT_DISMISS_NOTICE: u32 = 16;
-
-pub const PR_MENU_SPEED: i64 = 1;
-pub const PR_MENU_SHOW: i64 = 2;
-pub const PR_MENU_OPTIONS: i64 = 3;
-pub const PR_MENU_ROW: i64 = 4;
-pub const PR_MENU_BACK: i64 = 5;
-pub const PR_MENU_FORWARD: i64 = 6;
+pub use events::*;
 
 pub const PR_FRAME_DREW: u32 = 1;
 pub const PR_FRAME_ANIMATING: u32 = 2;
@@ -92,6 +75,7 @@ pub struct PRUi {
     on_event: PREvent,
     events: Vec<Out>,
     press: Option<(f32, f32)>,
+    born: Instant,
 }
 
 struct SendPtr(*mut c_void);
@@ -125,11 +109,13 @@ pub unsafe extern "C" fn pr_ui_create(
         let token = &token;
         wake(token.0)
     });
-    let spec = AppSpec::new("Pocket Reader", (width, height), Page::default, page::view);
-    let state = Page { viewport: (width, height), ..Page::default() };
+    let image_waker = Arc::clone(&waker);
+    let spec = AppSpec::new("Pocket Reader", (width, height), Page::default, window::view);
+    let mut state = Page { scale, images: rune::ImageCache::new(image_waker), ..Page::default() };
+    state.set_viewport((width, height));
     // SAFETY: the caller hands a live CAMetalLayer and calls on the main thread.
     match unsafe { LayerHost::from_core_animation_layer(layer, &spec, state, (width, height), scale, dark, waker) } {
-        Ok(host) => Box::into_raw(Box::new(PRUi { host, ctx, on_event: event, events: Vec::new(), press: None })),
+        Ok(host) => Box::into_raw(Box::new(PRUi { host, ctx, on_event: event, events: Vec::new(), press: None, born: Instant::now() })),
         Err(error) => {
             eprintln!("pocket_reader_ui: no Rune surface: {error}");
             std::ptr::null_mut()
@@ -173,10 +159,14 @@ pub extern "C" fn pr_ui_resize(ui: *mut PRUi, width: f32, height: f32, scale: f3
     with(ui, |ui| {
         ui.host.resize((width, height), scale);
         ui.host.runtime_mut().update(|s, tx| {
+            s.scale = scale;
             if s.viewport != (width, height) {
-                s.viewport = (width, height);
-                s.place = Some(Placement::Instant);
-                page::place(s, tx);
+                let before = s.pane;
+                s.set_viewport((width, height));
+                if s.pane != before {
+                    s.place = Some(Placement::Instant);
+                    page::place(s, tx);
+                }
             }
         });
     });
@@ -232,7 +222,12 @@ pub extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us: *mut 
                 s.glide = Some(Glide { from, to: m.target, start: now });
             }
         }
-        let animating = frame.animating || s.glide.is_some() || s.place.is_some();
+        let importing = s.model.importing;
+        if importing {
+            let turns = now.duration_since(ui.born).as_secs_f32() * 1.2;
+            s.spin.set(turns.fract() * std::f32::consts::TAU);
+        }
+        let animating = frame.animating || s.glide.is_some() || s.place.is_some() || importing;
         if !wake_after.is_null() {
             // SAFETY: Swift passes a valid pointer or null.
             unsafe { *wake_after = frame.wake_after_secs.unwrap_or(-1.0) };
@@ -244,6 +239,23 @@ pub extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us: *mut 
         (if frame.drew { PR_FRAME_DREW } else { 0 }) | (if animating { PR_FRAME_ANIMATING } else { 0 })
     })
     .unwrap_or(0)
+}
+
+/// Whether a click at (`x`, `y`) lands on the page's text: the page is the view, nothing is open
+/// over it, and the point is in its pane above the control bar.
+fn page_hit(s: &Page, x: f32, y: f32) -> bool {
+    let Some(r) = &s.model.reader else { return false };
+    if !r.loaded || r.look != model::Look::Page || r.contents.open || s.model.credits.is_some() { return false; }
+    let left = s.viewport.0 - s.pane.0;
+    x >= left && y >= s.header() && y < s.viewport.1 - layout::BAR_H
+}
+
+/// A scroll over the page by hand: Swift stops following the word (told once, until it answers).
+fn hand_scroll(s: &mut Page, x: f32, y: f32, dx: f32, dy: f32) {
+    if (dx != 0.0 || dy != 0.0) && page_hit(s, x, y) && s.model.reader.as_ref().is_some_and(|r| r.follows) && !s.scroll_told {
+        s.scroll_told = true;
+        s.emit(PR_EVENT_SCROLLED, 0, 0, None);
+    }
 }
 
 fn mods(bits: u32) -> Mods {
@@ -259,7 +271,11 @@ fn mods(bits: u32) -> Mods {
 /// The pointer moved, in view points from the top left.
 #[unsafe(no_mangle)]
 pub extern "C" fn pr_ui_pointer_move(ui: *mut PRUi, x: f32, y: f32) {
-    with(ui, |ui| ui.host.runtime_mut().pointer_move(x, y));
+    with(ui, |ui| {
+        let rt = ui.host.runtime_mut();
+        rt.state.pointer = (x, y);
+        rt.pointer_move(x, y);
+    });
 }
 
 #[unsafe(no_mangle)]
@@ -275,6 +291,8 @@ pub extern "C" fn pr_ui_pointer_down(ui: *mut PRUi, x: f32, y: f32, button: u32)
         if button == 1 {
             rt.secondary_down(x, y);
         } else {
+            rt.state.pointer = (x, y);
+            rt.state.swallow = false;
             rt.pointer_down(x, y);
             ui.press = Some((x, y));
         }
@@ -291,8 +309,9 @@ pub extern "C" fn pr_ui_pointer_up(ui: *mut PRUi, x: f32, y: f32, button: u32) {
             return;
         }
         rt.pointer_up(x, y);
+        let swallowed = std::mem::take(&mut rt.state.swallow);
         let Some((px, py)) = ui.press.take() else { return };
-        if (x - px).hypot(y - py) > 4.0 { return; }
+        if swallowed || (x - px).hypot(y - py) > 4.0 || !page_hit(&rt.state, x, y) { return; }
         if let Some(offset) = page::offset_at(ui.host.runtime(), x, y) {
             ui.events.push((PR_EVENT_WORD_CLICKED, offset as i64, 0, None));
         }
@@ -335,6 +354,7 @@ pub extern "C" fn pr_ui_scroll(
         ev = ev.at(x, y).phase(gesture).cancelled(cancelled).momentum(momentum).mods(mods(modifiers));
         let rt = ui.host.runtime_mut();
         rt.state.glide = None;
+        hand_scroll(&mut rt.state, x, y, dx, dy);
         rt.wheel_event(ev);
     });
 }
@@ -505,7 +525,10 @@ pub unsafe extern "C" fn pr_ui_set_state(ui: *mut PRUi, json: *const u8, len: us
     };
     with(ui, |ui| {
         ui.host.runtime_mut().update(move |s, _| {
-            if s.model != model { s.model = model; }
+            if s.model == model { return; }
+            // Swift answered the hand scroll (or the page follows again): it may be told again.
+            if model.reader.as_ref().is_none_or(|r| !r.follows) { s.scroll_told = false; }
+            s.model = model;
         });
     });
 }
@@ -514,6 +537,17 @@ pub unsafe extern "C" fn pr_ui_set_state(ui: *mut PRUi, json: *const u8, len: us
 #[unsafe(no_mangle)]
 pub extern "C" fn pr_ui_set_title_bar(ui: *mut PRUi, height: f32, traffic_lights_width: f32) {
     with(ui, |ui| {
-        ui.host.runtime_mut().update(|s, _| s.title_bar = (height.max(0.0), traffic_lights_width.max(0.0)));
+        ui.host.runtime_mut().update(|s, tx| {
+            s.title_bar = (height.max(0.0), traffic_lights_width.max(0.0));
+            let before = s.pane;
+            s.set_viewport(s.viewport);
+            if s.pane != before {
+                s.place = Some(Placement::Instant);
+                page::place(s, tx);
+            }
+        });
     });
 }
+
+#[cfg(test)]
+mod tests;
