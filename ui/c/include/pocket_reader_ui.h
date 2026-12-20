@@ -20,11 +20,58 @@ typedef struct PRColor { float r, g, b, a; } PRColor;
 /// Rune wants a frame. Called from any thread: hop to the main thread before touching the view.
 typedef void (*PRWake)(void *ctx);
 /// The user did something (PR_EVENT_*). Called on the main thread from inside a pr_* call, after
-/// the library let go of the handle, so the handler may call pr_* again.
-typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b);
+/// the library let go of the handle, so the handler may call pr_* again. `text` is UTF-8 or NULL and
+/// lives only for the call.
+typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const char *text);
 
+/// Where a native menu opens: `b` of PR_EVENT_MENU packs the point in view points,
+/// (x << 32) | (y & 0xffffffff), both rounded to whole points.
+#define PR_POINT_X(b) ((int32_t)((b) >> 32))
+#define PR_POINT_Y(b) ((int32_t)((b) & 0xffffffff))
+
+// Events. Swift owns the logic: every event asks Swift to act, and Swift answers with new state.
 /// A click on a word of the page: a = the UTF-16 offset of the character clicked.
 #define PR_EVENT_WORD_CLICKED 1u
+/// A library row was clicked: text = its id. NULL text: nothing selected.
+#define PR_EVENT_SELECT 2u
+/// "Paste" (toolbar or empty state).
+#define PR_EVENT_PASTE 3u
+/// "Open File…" (toolbar or empty state): Swift shows the open panel.
+#define PR_EVENT_OPEN_FILE 4u
+/// Play or pause: the play button, or a click on the one-word or cover view.
+#define PR_EVENT_TOGGLE_PLAY 5u
+/// Back one sentence / forward one sentence.
+#define PR_EVENT_BACK 6u
+#define PR_EVENT_FORWARD 7u
+/// The voice button.
+#define PR_EVENT_VOICE 8u
+/// The scrubber: a = the place, 0...1000000 of the text; b = 0 while dragging, 1 on release (go there).
+#define PR_EVENT_SCRUB 9u
+/// The user scrolled the page by hand: Swift stops following the word.
+#define PR_EVENT_SCROLLED 10u
+/// "Back to the Word".
+#define PR_EVENT_BACK_TO_WORD 11u
+/// A control that opens a native menu was clicked: a = PR_MENU_*, b = the point (PR_POINT_X/Y), the
+/// menu's top left. text = the item id for PR_MENU_ROW.
+#define PR_EVENT_MENU 12u
+/// The contents button or the page label: open or close the contents panel.
+#define PR_EVENT_CONTENTS 13u
+/// A chapter in the contents panel: a = its index in state.reader.contents.chapters.
+#define PR_EVENT_CHAPTER 14u
+/// The contents panel or the credits closed (click outside, Esc, "Done").
+#define PR_EVENT_DISMISS 15u
+/// The notice capsule was clicked.
+#define PR_EVENT_DISMISS_NOTICE 16u
+
+/// PR_EVENT_MENU kinds.
+#define PR_MENU_SPEED 1u
+#define PR_MENU_SHOW 2u
+#define PR_MENU_OPTIONS 3u
+/// Right click on a library row (Delete…).
+#define PR_MENU_ROW 4u
+/// Right click on back / forward (previous / next chapter).
+#define PR_MENU_BACK 5u
+#define PR_MENU_FORWARD 6u
 
 /// pr_ui_frame flags.
 #define PR_FRAME_DREW 1u
@@ -82,6 +129,15 @@ void pr_ui_scroll(PRUi *ui, float x, float y, float dx, float dy, bool precise, 
 void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_t modifiers);
 /// The cursor Rune wants under the pointer: PR_CURSOR_*.
 uint32_t pr_ui_cursor(PRUi *ui);
+
+// MARK: The window
+
+/// Everything the window shows except the page text and the word, as UTF-8 JSON (ui/CONTRACT.md).
+/// Swift sends the whole state when something in it changes, at most once a frame.
+void pr_ui_set_state(PRUi *ui, const uint8_t *json, size_t len);
+/// Where the view stays clear for the window's title bar buttons (traffic lights), in points from
+/// the top. Rune draws nothing that takes clicks there; the sidebar's toolbar sits to their right.
+void pr_ui_set_title_bar(PRUi *ui, float height, float traffic_lights_width);
 
 // MARK: The page
 
