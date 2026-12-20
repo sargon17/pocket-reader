@@ -75,6 +75,9 @@ pub struct PRUi {
     on_event: PREvent,
     events: Vec<Out>,
     press: Option<(f32, f32)>,
+    /// A click on a word, sent after the next frame unless a control over the page (the capsules)
+    /// took it: Rune runs `on_press` handlers then, not inside `pointer_up`.
+    click: Option<i64>,
     born: Instant,
 }
 
@@ -115,7 +118,7 @@ pub unsafe extern "C" fn pr_ui_create(
     state.set_viewport((width, height));
     // SAFETY: the caller hands a live CAMetalLayer and calls on the main thread.
     match unsafe { LayerHost::from_core_animation_layer(layer, &spec, state, (width, height), scale, dark, waker) } {
-        Ok(host) => Box::into_raw(Box::new(PRUi { host, ctx, on_event: event, events: Vec::new(), press: None, born: Instant::now() })),
+        Ok(host) => Box::into_raw(Box::new(PRUi { host, ctx, on_event: event, events: Vec::new(), press: None, click: None, born: Instant::now() })),
         Err(error) => {
             eprintln!("pocket_reader_ui: no Rune surface: {error}");
             std::ptr::null_mut()
@@ -198,6 +201,11 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us
     with(ui, |ui| {
         let now = Instant::now();
         let rt = ui.host.runtime_mut();
+        // A cover was still decoding at the last build: the image cache's waker brought us here, so
+        // build the view again to show it (nothing else in the state changed).
+        if rt.state.images_waiting.get() {
+            rt.update(|_, _| {});
+        }
         if let Some(glide) = rt.state.glide {
             let (y, landed) = glide.at(now);
             if std::env::var_os("PR_DEBUG").is_some() { eprintln!("pr: glide to {y} landed {landed}"); }
@@ -208,6 +216,11 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us
             });
         }
         let frame = ui.host.frame();
+        if let Some(offset) = ui.click.take() {
+            if !std::mem::take(&mut ui.host.runtime_mut().state.swallow) {
+                ui.events.push((PR_EVENT_WORD_CLICKED, offset, 0, None));
+            }
+        }
         if std::env::var_os("PR_DEBUG").is_some() {
             ui.host.runtime_mut().update(|_, tx| {
                 tx.live_only();
@@ -312,12 +325,10 @@ pub extern "C" fn pr_ui_pointer_up(ui: *mut PRUi, x: f32, y: f32, button: u32) {
             return;
         }
         rt.pointer_up(x, y);
-        let swallowed = std::mem::take(&mut rt.state.swallow);
+        let swallowed = rt.state.swallow;
         let Some((px, py)) = ui.press.take() else { return };
         if swallowed || (x - px).hypot(y - py) > 4.0 || !page_hit(&rt.state, x, y) { return; }
-        if let Some(offset) = page::offset_at(ui.host.runtime(), x, y) {
-            ui.events.push((PR_EVENT_WORD_CLICKED, offset as i64, 0, None));
-        }
+        ui.click = page::offset_at(ui.host.runtime(), x, y).map(|offset| offset as i64);
     });
 }
 
