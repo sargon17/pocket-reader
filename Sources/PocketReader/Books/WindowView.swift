@@ -192,7 +192,7 @@ final class WindowView: RuneView, WindowPresenter {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
         let open = { (response: NSApplication.ModalResponse) in
-            if response == .OK { Books.shared.open(panel.urls) }
+            if response == .OK { self.books.open(panel.urls) }
         }
         if let window { panel.beginSheetModal(for: window, completionHandler: open) } else { open(panel.runModal()) }
     }

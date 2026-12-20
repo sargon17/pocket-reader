@@ -76,6 +76,52 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertEqual(controller.title, "Pocket Reader")
     }
 
+    /// The whole reader object, as Rune gets it, for a known text and known settings.
+    func testTheReaderJSONIsExactlyTheContract() async throws {
+        settings.voiceOn = false
+        settings.pace = 250
+        settings.look = .page
+        let reader = try await open()
+        controller.perform(.forward)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: controller.state().json()) as? [String: Any])
+        let object = try XCTUnwrap(json["reader"] as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["title", "subtitle", "loaded", "look", "playing", "loading", "follows", "voiceOn", "progress",
+                                          "pageLabel", "timeLeft", "speed", "word", "focus", "hasPreviousChapter", "hasNextChapter",
+                                          "contents"], "cover and notice are left out while null")
+        XCTAssertEqual(object["title"] as? String, "Chapter One")
+        XCTAssertEqual(object["subtitle"] as? String, "Chapter One")
+        XCTAssertEqual(object["loaded"] as? Bool, true)
+        XCTAssertEqual(object["look"] as? String, "page")
+        XCTAssertEqual(object["playing"] as? Bool, false)
+        XCTAssertEqual(object["loading"] as? Bool, false)
+        XCTAssertEqual(object["follows"] as? Bool, true)
+        XCTAssertEqual(object["voiceOn"] as? Bool, false)
+        XCTAssertEqual(object["progress"] as? Double, Double(reader.word.offset) / Double(reader.book.length))
+        XCTAssertEqual(object["pageLabel"] as? String, "Page 1 of 1")
+        XCTAssertEqual(object["timeLeft"] as? String, "less than 1 min left")
+        XCTAssertEqual(object["speed"] as? String, "250 wpm")
+        XCTAssertEqual(object["word"] as? String, "It")
+        XCTAssertEqual(object["focus"] as? Int, 1, "the 2nd letter of a 2-letter word")
+        XCTAssertEqual(object["hasPreviousChapter"] as? Bool, true)
+        XCTAssertEqual(object["hasNextChapter"] as? Bool, true)
+        let contents = try XCTUnwrap(object["contents"] as? [String: Any])
+        XCTAssertEqual(contents["open"] as? Bool, false)
+        XCTAssertEqual(contents["empty"] as? String, "No chapters in this text.")
+        XCTAssertEqual(contents["numbers"] as? [[String: String]], [["value": "1", "label": "of 1 pages"], ["value": "0", "label": "read today"],
+                                                                    ["value": "–", "label": "pages an hour"]])
+        XCTAssertEqual(contents["chapters"] as? [NSDictionary], [["title": "Chapter One", "page": "1", "level": 0, "current": true],
+                                                                 ["title": "Chapter Two", "page": "1", "level": 0, "current": false]])
+        controller.perform(.jump(reader.book.length - 1))
+        controller.perform(.forward)
+        let end = try XCTUnwrap(controller.state().reader)
+        XCTAssertEqual(end.timeLeft, "Finished")
+        XCTAssertEqual(end.progress, 1)
+        XCTAssertEqual(end.pageLabel, "Page 1 of 1")
+        settings.voiceOn = true
+        settings.rate = 1.5
+        XCTAssertEqual(controller.state().reader?.speed, WindowState.times(1.5))
+    }
+
     func testMovingThroughTheText() async throws {
         let reader = try await open()
         controller.perform(.forward)
