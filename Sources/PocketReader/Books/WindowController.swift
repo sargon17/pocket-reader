@@ -44,6 +44,16 @@ final class WindowController {
 
     func setDropTarget(_ on: Bool) { local.dropTarget = on }
 
+    /// Runs `body` (a native menu's own event loop) with the reader's chrome held up.
+    func holdingChrome(_ body: () -> Void) {
+        local.menuOpen = true
+        defer { local.menuOpen = false }
+        body()
+    }
+
+    /// A sheet is on the window, or it is not key: the reader's chrome stays.
+    func setWindowHeld(_ held: Bool) { local.windowHeld = held }
+
     func state() -> WindowState {
         WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
                          settings: settings, view: local, credits: Credits.text, cover: coverPath)
@@ -135,6 +145,7 @@ final class WindowController {
             }
             reader?.restart()
         case .credits: local.creditsOpen = true
+        case .toggleSidebar: settings.sidebarShown.toggle()
         }
     }
 

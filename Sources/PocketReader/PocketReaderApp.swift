@@ -13,6 +13,7 @@ struct PocketReaderApp: App {
             Image(systemName: menuIcon)
         }
         .menuBarExtraStyle(.window)
+        .commands { SidebarCommand() }
     }
 
     private var menuIcon: String {
@@ -21,6 +22,18 @@ struct PocketReaderApp: App {
         case .loading: "ellipsis.circle"
         case .speaking: "speaker.wave.2.fill"
         case .paused: "pause.circle"
+        }
+    }
+}
+
+/// View > Show Sidebar / Hide Sidebar (⌃⌘S) for the library window, where macOS apps have it.
+struct SidebarCommand: Commands {
+    var body: some Commands {
+        CommandGroup(replacing: .sidebar) {
+            Button(ReadingSettings.shared.sidebarShown ? "Hide Sidebar" : "Show Sidebar") {
+                ReadingSettings.shared.sidebarShown.toggle()
+            }
+            .keyboardShortcut("s", modifiers: [.control, .command])
         }
     }
 }

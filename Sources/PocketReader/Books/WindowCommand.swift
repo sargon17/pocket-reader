@@ -35,6 +35,8 @@ enum WindowCommand: Equatable {
     /// A voice id, or `WindowCommand.macVoice`.
     case pickVoice(String)
     case credits
+    /// Show or hide the sidebar (the toolbar button, ⌃⌘S, View > Show Sidebar).
+    case toggleSidebar
 
     static let macVoice = "system"
 
@@ -61,6 +63,7 @@ enum WindowCommand: Equatable {
         case PR_EVENT_CHAPTER: return .chapter(Int(a))
         case PR_EVENT_DISMISS: return .dismiss
         case PR_EVENT_DISMISS_NOTICE: return .dismissNotice
+        case PR_EVENT_TOGGLE_SIDEBAR: return .toggleSidebar
         default: return nil
         }
     }
@@ -69,6 +72,7 @@ enum WindowCommand: Equatable {
     /// `overlayOpen`: the contents panel or the credits show, so Esc closes them. `selection`: what Delete deletes.
     static func key(code: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags, overlayOpen: Bool, selection: UUID? = nil) -> WindowCommand? {
         let flags = modifiers.intersection([.command, .option, .control, .shift])
+        if flags == [.command, .control] { return characters?.lowercased() == "s" ? .toggleSidebar : nil }
         if flags.contains(.command) {
             guard flags.subtracting(.shift) == .command, let key = characters else { return nil }
             switch key {
