@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pocket Reader: local text-to-speech for Mac, word by word</title>
-  <meta name="description" content="Highlight text in any Mac app and press Option+Escape. A local voice reads it aloud, and Word Reader shows each word as it is spoken. Free.">
+  <title>Pocket Reader: stop rereading the same line</title>
+  <meta name="description" content="Highlight any text on your Mac and press Option+Escape. Pocket Reader reads it aloud and shows you one word at a time. Free, and it works offline.">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://pocket-reader.tymofyeyev.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://pocket-reader.tymofyeyev.com/">
-  <meta property="og:title" content="Pocket Reader | Keep your eyes still. Let your Mac read.">
-  <meta property="og:description" content="Highlight text on your Mac and press ⌥Esc. A local voice reads it aloud while Word Reader shows each word as it is spoken.">
+  <meta property="og:title" content="Pocket Reader | Stop rereading the same line.">
+  <meta property="og:description" content="Your Mac reads it aloud and shows you one word at a time. No line to lose.">
   <meta property="og:image" content="https://pocket-reader.tymofyeyev.com/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -440,12 +440,40 @@
     }
 
     /* Word Reader deep dive */
-    .wr-feature {
+    .versus {
       display: grid;
-      grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-      gap: clamp(24px, 5vw, 56px);
-      align-items: start;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
     }
+    figure { margin: 0; }
+    .page-card { display: flex; flex-direction: column; background: var(--glass); }
+    .page-lines {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 0 32px;
+    }
+    .page-lines i {
+      display: block;
+      height: 8px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.13);
+    }
+    .page-lines .again {
+      background: rgba(255, 255, 255, 0.82);
+      transform-origin: left;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      /* The same line, read three times. Plays once, when it comes into view. */
+      .page-lines.go .again { animation: again 4.8s linear 1 both; }
+      @keyframes again {
+        0%, 36%, 72% { clip-path: inset(0 100% 0 0); }
+        28%, 35.9%, 64%, 71.9%, 100% { clip-path: inset(0 0 0 0); }
+      }
+    }
+
     .specimen {
       position: relative;
       border-radius: 26px;
@@ -487,9 +515,10 @@
 
     .wr-points {
       list-style: none;
-      margin: 0;
+      margin: 40px 0 0;
       padding: 0;
       display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 24px;
     }
     .wr-points h3 {
@@ -623,8 +652,9 @@
 
     /* Responsive */
     @media (max-width: 860px) {
-      .wr-feature { grid-template-columns: 1fr; }
+      .versus { grid-template-columns: 1fr; }
       .steps { grid-template-columns: 1fr; }
+      .wr-points { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 640px) {
@@ -689,8 +719,8 @@
 
     <main>
       <section class="hero" aria-labelledby="hero-title">
-        <h1 class="rise" id="hero-title" style="--i:2">Keep your eyes still. Let your Mac read.</h1>
-        <p class="lede rise" style="--i:3">Highlight anything on your Mac and press <kbd>⌥Esc</kbd>. A local voice reads it aloud while Word Reader shows each word as it is spoken, always in the same spot.</p>
+        <h1 class="rise" id="hero-title" style="--i:2">Stop rereading the same line.</h1>
+        <p class="lede rise" style="--i:3">You get to the end and nothing went in, so you start again. Highlight the text and press <kbd>⌥Esc</kbd>: your Mac reads it aloud and shows you one word at a time.</p>
         <div class="rise" style="--i:4">
           <div class="cta">
             <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
@@ -762,38 +792,44 @@
       </section>
 
       <section class="block" id="word-reader" aria-labelledby="wr-heading">
-        <h2 id="wr-heading">No more carriage returns for your eyes.</h2>
-        <p class="section-lede">Word Reader is a small panel that shows each word as the voice says it. One letter in every word stays put, so your eyes can too.</p>
-        <div class="wr-feature">
-          <div class="specimen" aria-label="Four words stacked so that the white letter of each one sits on the same vertical line">
+        <h2 id="wr-heading">One word at a time. No line to lose.</h2>
+        <p class="section-lede">A full page gives your eyes a hundred places to wander. Word Reader gives them one.</p>
+        <div class="versus">
+          <figure class="specimen page-card">
+            <div class="page-lines" aria-hidden="true">
+              <i style="width:94%"></i><i style="width:88%"></i><i class="again" style="width:96%"></i><i style="width:91%"></i><i style="width:97%"></i><i style="width:85%"></i><i style="width:93%"></i><i style="width:58%"></i>
+            </div>
+            <figcaption class="specimen-caption">You, on the third line. Again.</figcaption>
+          </figure>
+          <figure class="specimen">
             <div class="specimen-axis" aria-hidden="true"></div>
             <div class="specimen-rows" id="specimen-rows" aria-hidden="true"></div>
-            <p class="specimen-caption">The white letter never moves.</p>
-          </div>
-          <ul class="wr-points">
-            <li>
-              <h3>In step with the voice.</h3>
-              <p>Speed it up or pause it. The words keep up.</p>
-            </li>
-            <li>
-              <h3>Lost the thread? Go back.</h3>
-              <p>One button takes you back a sentence.</p>
-            </li>
-            <li>
-              <h3>Stays out of your way.</h3>
-              <p>It floats over any app, and you can keep typing underneath. Drag it wherever you like.</p>
-            </li>
-            <li>
-              <h3>There when you want it.</h3>
-              <p>Turn it on in the app's ⋯ menu. The first time, it needs a 205 MB download.</p>
-            </li>
-          </ul>
+            <figcaption class="specimen-caption">Word Reader. The white letter never moves.</figcaption>
+          </figure>
         </div>
+        <ul class="wr-points">
+          <li>
+            <h3>Lost your place?</h3>
+            <p>There is no place to lose. The next word comes to you.</p>
+          </li>
+          <li>
+            <h3>Mind wandered off?</h3>
+            <p>One button takes you back a sentence.</p>
+          </li>
+          <li>
+            <h3>Eyes tired?</h3>
+            <p>Close them. The voice keeps reading.</p>
+          </li>
+          <li>
+            <h3>Too slow?</h3>
+            <p>Go up to 2×. The words keep up with the voice.</p>
+          </li>
+        </ul>
       </section>
 
       <section class="block" id="how" aria-labelledby="how-heading">
-        <h2 id="how-heading">Three steps. Zero paste-boxes.</h2>
-        <p class="section-lede">No browser tab, no account, no copy-and-paste. Pocket Reader waits in your menu bar.</p>
+        <h2 id="how-heading">No copying. No pasting.</h2>
+        <p class="section-lede">Pocket Reader waits in your menu bar and works right where the text is.</p>
         <ol class="steps">
           <li>
             <span class="step-n">1</span>
@@ -807,15 +843,15 @@
           </li>
           <li>
             <span class="step-n">3</span>
-            <h3>Listen, or watch the words land.</h3>
-            <p>Look away and listen, or follow along in Word Reader.</p>
+            <h3>Listen, or follow along.</h3>
+            <p>Just listen, or turn on Word Reader in the ⋯ menu to see each word.</p>
           </li>
         </ol>
       </section>
 
       <section class="block" id="local" aria-labelledby="local-heading">
-        <h2 id="local-heading">Nothing leaves your Mac. Not even a comma.</h2>
-        <p class="section-lede">The voice lives on your Mac, so what you read stays there.</p>
+        <h2 id="local-heading">Some reading is nobody else's business.</h2>
+        <p class="section-lede">Contracts, drafts, private messages. The voice lives on your Mac, so the text never leaves it.</p>
         <div class="grid">
           <div class="card">
             <h3>Works offline.</h3>
@@ -830,8 +866,8 @@
             <p>Michael is ready when you open the app. Pick from eighteen more English voices in the menu.</p>
           </div>
           <div class="card">
-            <h3>Up to twice as fast.</h3>
-            <p>Go from normal speed to 2×. The voice still sounds natural.</p>
+            <h3>Stays out of your way.</h3>
+            <p>Word Reader floats over any app, and you can keep typing underneath. Drag it wherever you like.</p>
           </div>
         </div>
       </section>
@@ -840,8 +876,8 @@
         <div class="download-card">
           <img src="/assets/icon-512.png" alt="Pocket Reader clear glass sound-wave icon." width="104" height="104" loading="lazy">
           <div>
-            <h2 id="download-heading">Free for your Mac.</h2>
-            <p class="section-lede" style="margin:0 0 26px">You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later. The download is about 180&nbsp;MB.</p>
+            <h2 id="download-heading">That article is still open in a tab.</h2>
+            <p class="section-lede" style="margin:0 0 26px">Start with that one. Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180&nbsp;MB.</p>
             <div class="cta cta-left">
               <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -1006,6 +1042,14 @@
         row.append(b, f, a);
         specimenRows.appendChild(row);
       });
+
+      // The "same line again" picture plays once, when it is seen.
+      if (typeof IntersectionObserver !== "undefined") {
+        const lines = document.querySelector(".page-lines");
+        new IntersectionObserver((entries, io) => {
+          if (entries.some((e) => e.isIntersecting)) { lines.classList.add("go"); io.disconnect(); }
+        }, { threshold: 0.6 }).observe(lines);
+      }
 
       let currentWordText = "";
       let activeWordIndex = -1;
