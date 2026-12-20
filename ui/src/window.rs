@@ -268,10 +268,10 @@ fn progress_line(s: &Page, p: &Pal, progress: f64) -> El {
     el().key("progress-line")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
         .h(2.0)
-        .fill(p.label.alpha(0.08))
+        .fill(p.label.alpha(0.1))
         .live_opacity(&s.chrome.rest)
         .inert()
-        .child(el().w_frac(shown).h_full().fill(p.label.alpha(0.3)))
+        .child(el().w_frac(shown).h_full().fill(p.label.alpha(0.4)))
 }
 
 fn empty_state(s: &Page, p: &Pal) -> El {
