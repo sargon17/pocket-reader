@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pocket Reader — Keep your eyes still. Let your Mac read.</title>
-  <meta name="description" content="Highlight text in any Mac app and press Option+Escape. Pocket Reader reads it aloud locally and lands every spoken word on one fixed letter.">
+  <title>Pocket Reader: local text-to-speech for Mac, word by word</title>
+  <meta name="description" content="Highlight text in any Mac app and press Option+Escape. A local voice reads it aloud, and Word Reader shows each word as it is spoken. Free.">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://pocket-reader.tymofyeyev.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://pocket-reader.tymofyeyev.com/">
   <meta property="og:title" content="Pocket Reader | Keep your eyes still. Let your Mac read.">
-  <meta property="og:description" content="Highlight anything on your Mac, press ⌥Esc, and hear a local voice while every spoken word lands on one fixed letter.">
+  <meta property="og:description" content="Highlight text on your Mac and press ⌥Esc. A local voice reads it aloud while Word Reader shows each word as it is spoken.">
   <meta property="og:image" content="https://pocket-reader.tymofyeyev.com/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -100,12 +100,6 @@
       position: relative;
       text-align: center;
       padding: clamp(28px, 5vw, 52px) 0 clamp(60px, 8vw, 96px);
-    }
-    .app-icon {
-      width: 60px;
-      height: 60px;
-      display: block;
-      margin: 0 auto 16px;
     }
     h1 {
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
@@ -205,7 +199,7 @@
       position: relative;
       width: 100%;
       aspect-ratio: 600 / 190;
-      border-radius: clamp(18px, 5.333%, 32px);
+      border-radius: clamp(18px, 5.333vw, 32px);
       background: var(--panel-bg);
       box-shadow:
         inset 0 0 0 1px rgba(255, 255, 255, 0.12),
@@ -221,8 +215,8 @@
       position: relative;
       flex: 1;
       width: 100%;
-      /* Matches WordPanel.swift: .padding(.bottom, 22) at 190pt height */
-      margin-bottom: 11.58%;
+      /* Matches WordPanel.swift: .padding(.bottom, 22). A margin in % is a share of the width: 22 / 600. */
+      margin-bottom: 3.667%;
     }
     .wr-word {
       position: absolute;
@@ -464,22 +458,10 @@
       position: absolute;
       left: 40%;
       top: 0;
-      bottom: 46px;
+      bottom: 66px;
       width: 1px;
       background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.22) 18%, rgba(255, 255, 255, 0.22) 82%, rgba(255, 255, 255, 0.04) 100%);
       pointer-events: none;
-    }
-    .specimen-tag {
-      position: absolute;
-      left: 40%;
-      top: 14px;
-      transform: translateX(-50%);
-      font-family: var(--mono);
-      font-size: 11px;
-      letter-spacing: 0.02em;
-      color: var(--muted);
-      background: var(--panel-bg);
-      padding: 0 6px;
     }
     .specimen-rows {
       display: grid;
@@ -718,9 +700,8 @@
 
     <main>
       <section class="hero" aria-labelledby="hero-title">
-        <img class="app-icon rise" style="--i:1" src="/assets/icon-512.png" alt="" width="60" height="60">
         <h1 class="rise" id="hero-title" style="--i:2">Keep your eyes still. Let your Mac read.</h1>
-        <p class="lede rise" style="--i:3">Highlight anything on your Mac and press <kbd>⌥Esc</kbd>. Pocket Reader speaks it aloud locally and lands every word on one fixed letter, in step with the voice.</p>
+        <p class="lede rise" style="--i:3">Highlight anything on your Mac and press <kbd>⌥Esc</kbd>. A local voice reads it aloud while Word Reader shows each word as it is spoken, always in the same spot.</p>
         <div class="rise" style="--i:4">
           <div class="cta">
             <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
@@ -793,18 +774,17 @@
 
       <section class="block" id="word-reader" aria-labelledby="wr-heading">
         <h2 id="wr-heading">No more carriage returns for your eyes.</h2>
-        <p class="section-lede">Turn on Word Reader from the menu bar panel's ⋯ menu. One solid panel floats above any app and lands every spoken word on the exact same spot.</p>
+        <p class="section-lede">Turn on Word Reader from the menu bar panel's ⋯ menu. One small panel floats above any app and shows each word as the voice says it. One letter in every word stays put, so your eyes can too.</p>
         <div class="wr-feature">
-          <div class="specimen" aria-label="Alignment diagram showing four words with one highlighted letter aligned at 40 percent of the panel width">
+          <div class="specimen" aria-label="Four words stacked so that the white letter of each one sits on the same vertical line">
             <div class="specimen-axis" aria-hidden="true"></div>
-            <span class="specimen-tag" aria-hidden="true">40%</span>
             <div class="specimen-rows" id="specimen-rows" aria-hidden="true"></div>
-            <p class="specimen-caption">600 × 190 pt. Focus letter nailed at 40% from the left.</p>
+            <p class="specimen-caption">The white letter never moves.</p>
           </div>
           <ul class="wr-points">
             <li>
               <h3>Never steals your keyboard.</h3>
-              <p>Floats above any app and never takes keyboard focus from what you are working on. Drag it anywhere; it remembers where you put it.</p>
+              <p>Floats above any app and never takes keyboard focus from what you are working on. Drag it wherever you like.</p>
             </li>
             <li>
               <h3>Typically within 25 ms of the voice.</h3>
@@ -845,7 +825,7 @@
       </section>
 
       <section class="block" id="local" aria-labelledby="local-heading">
-        <h2 id="local-heading">Nothing leaves this Mac. Not even a comma.</h2>
+        <h2 id="local-heading">Nothing leaves your Mac. Not even a comma.</h2>
         <p class="section-lede">No account, no cloud, no subscription. A small C++ and ONNX engine inside the app does the work.</p>
         <div class="grid">
           <div class="card">
@@ -871,8 +851,8 @@
         <div class="download-card">
           <img src="/assets/icon-512.png" alt="Pocket Reader clear glass sound-wave icon." width="104" height="104" loading="lazy">
           <div>
-            <h2 id="download-heading">Free. Signed by Apple. ~180&nbsp;MB.</h2>
-            <p class="section-lede" style="margin:0">For Apple Silicon Macs running macOS 14 or later. Notarized by Apple, so it opens without Gatekeeper warnings.</p>
+            <h2 id="download-heading">Free. Notarized by Apple. ~180&nbsp;MB.</h2>
+            <p class="section-lede" style="margin:0">For Apple Silicon Macs running macOS 14 or later. It opens without security warnings.</p>
             <dl class="specs">
               <dt>Version</dt><dd>0.3.0</dd>
               <dt>Download size</dt><dd>About 180 MB (.dmg)</dd>
@@ -918,7 +898,7 @@
           </details>
           <details>
             <summary>Is it really free? Where is the code?</summary>
-            <p>Yes, it is free to download and use, and it is signed and notarized by Apple. The source code is public <a href="https://github.com/sargon17/pocket-reader">on GitHub</a>.</p>
+            <p>Yes, it is free to download and use, and it is notarized by Apple. The source code is public <a href="https://github.com/sargon17/pocket-reader">on GitHub</a>.</p>
           </details>
         </div>
       </section>

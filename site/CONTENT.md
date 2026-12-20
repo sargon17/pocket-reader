@@ -10,7 +10,7 @@ Format: One-page static macOS app download website (monochrome on pure black, on
 1. **Product**: Pocket Reader is a Mac menu bar app that reads selected text aloud with a local voice when you press Option + Escape (`⌥Esc`), and floats each spoken word in a dark box with one letter fixed in the exact same place.
 2. **Audience, in their own words** *(assumption)*: Mac users reading long PDFs, essays, drafts, or docs who say "my eyes are tired from scanning across wide lines," "macOS system voices sound robotic," or "I am not pasting private text into a browser tab just to hear it."
 3. **The one behaviour wanted (problem question)**: How do we stop a tired Mac reader in five seconds, get them to press Play (or `⌥Esc`) and feel their eyes stop moving while a local voice reads aloud, and make them click Download?
-4. **One promise**: Highlight anything on your Mac, press `⌥Esc`: your Mac reads it aloud locally and lands every spoken word on one fixed letter so your eyes stay still.
+4. **One promise**: Highlight anything on your Mac, press `⌥Esc`: your Mac reads it aloud locally and shows each word as it is spoken, with one letter always in the same spot.
 5. **The category rule we are breaking**: Reading and TTS sites either sell cloud subscriptions with inflated speed-reading hype ("read 3× faster," "supercharge retention") or read like polite software manuals ("Built to run locally. Questions."). We break both with stark, deadpan physical honesty and a live 600×190 Word Reader panel that proves the headline in one click.
 6. **General material (outside sources)** *(assumption)*:
    - Optometrist exam instructions ("Keep your eyes on the dot. Don't move them.").
@@ -61,7 +61,7 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 
 - **Hero pick**: `Keep your eyes still. Let your Mac read.` (**16/16**, Frame collision)
   - **Immediate physical theatre (Lois **[verified]**, Loewenstein **[verified]**: curiosity gap)**: Eight short words collide an optometrist's instruction with Mac text-to-speech. The reader asks "how?" for half a second and sees the live 600×190 Word Reader panel directly below with the prompt `Look at the white letter · ⌥Esc`. Pressing Play proves the line physically.
-  - **Zero hype, 100% ownable**: Makes zero speed, focus, or retention claims. Neither a cloud TTS app nor a silent word flasher can say both honestly. The lede immediately supplies concrete mechanics (`⌥Esc`, local voice, every word on one fixed letter) for Ogilvy's proof check **[verified]**.
+  - **Zero hype, 100% ownable**: Makes zero speed, focus, or retention claims. Neither a cloud TTS app nor a silent word flasher can say both honestly. The lede immediately supplies concrete mechanics (`⌥Esc`, local voice, each word in the same spot) for Ogilvy's proof check **[verified]**.
 - **Word Reader section pick**: `No more carriage returns for your eyes.` (**16/16**, Frame collision)
   - **Instant mental picture (Gomringer **[verified]**, Koestler **[secondary]**)**: Collides the mechanical snap-back of a typewriter with the eye movement of reading lines on a screen, paired directly with a live HTML specimen stacking four words onto a single `40%` vertical hairline (`i[t]`, `t[e]xt`, `re[a]ding`, `hig[h]lighted`).
 
@@ -75,7 +75,7 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 
 ### Section 1: Hero & Interactive Word Reader Demo
 - **Headline**: `Keep your eyes still. Let your Mac read.`
-- **Support line**: `Highlight anything on your Mac and press ⌥Esc. Pocket Reader speaks it aloud locally and lands every word on one fixed letter, in step with the voice.`
+- **Support line**: `Highlight anything on your Mac and press ⌥Esc. A local voice reads it aloud while Word Reader shows each word as it is spoken, always in the same spot.`
 - **Primary button**: `Download for Mac` (`https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg`)
 - **Secondary link**: `Source on GitHub` (`https://github.com/sargon17/pocket-reader`)
 - **Sub-label**: `Free · v0.3.0 · macOS 14 or later · Apple Silicon · ~180 MB`
@@ -84,10 +84,10 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 
 ### Section 2: Word Reader (`#word-reader`)
 - **Headline**: `No more carriage returns for your eyes.`
-- **Support line**: `Turn on Word Reader from the menu bar panel's ⋯ menu. One solid panel floats above any app and lands every spoken word on the exact same spot.`
-- **Visual**: Live HTML alignment specimen (four words stacked on a `40%` vertical hairline: `it`, `text`, `reading`, `highlighted`; caption: `600 × 190 pt. Focus letter nailed at 40% from the left.`).
+- **Support line**: `Turn on Word Reader from the menu bar panel's ⋯ menu. One small panel floats above any app and shows each word as the voice says it. One letter in every word stays put, so your eyes can too.`
+- **Visual**: Live HTML alignment specimen (four words stacked on a `40%` vertical hairline: `it`, `text`, `reading`, `highlighted`; caption: `The white letter never moves.`).
 - **Four concrete facts**:
-  - **Never steals your keyboard.** `Floats above any app and never takes keyboard focus from what you are working on. Drag it anywhere; it remembers where you put it.`
+  - **Never steals your keyboard.** `Floats above any app and never takes keyboard focus from what you are working on. Drag it wherever you like.`
   - **Typically within 25 ms of the voice.** `Measured on an M3 Pro with a 114-word passage: median 11 ms at 1×, 0 ms at 1.5×, 23 ms early at 2×. After a pause, the next word can show early.`
   - **Solid, not glass.** `No blur behind the letters. The panel stays opaque so every word reads cleanly over code, slides, or white pages. Three buttons at the bottom: back one sentence, pause, stop.`
   - **Off until you ask for it.** `Turn Word Reader on in the ⋯ menu. The first time, the app downloads a 205 MB word-timing model that runs locally on your Mac. Remove it anytime from the same menu.`
@@ -101,7 +101,7 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
   3. **Listen, or watch the words land.** `Set speed from 1.0× to 2.0× with natural pitch, switch voices, or flip on Word Reader in the ⋯ menu.`
 
 ### Section 4: Local & Private (`#local`)
-- **Headline**: `Nothing leaves this Mac. Not even a comma.`
+- **Headline**: `Nothing leaves your Mac. Not even a comma.`
 - **Support line**: `No account, no cloud, no subscription. A small C++ and ONNX engine inside the app does the work.`
 - **2×2 grid**:
   - **Reading needs no internet.** `Your text and audio stay on your Mac. The only network use is downloading extra voices or the optional 205 MB word-timing model if you choose them.`
@@ -110,8 +110,8 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
   - **1.0× to 2.0×, natural pitch.** `Listen anywhere from 1.0× to 2.0× speed while the pitch stays natural. Word Reader tracks the audio clock directly, so the words stay in step at every speed.`
 
 ### Section 5: Download (`#download`)
-- **Headline**: `Free. Signed by Apple. ~180 MB.`
-- **Support line**: `For Apple Silicon Macs running macOS 14 or later. Notarized by Apple, so it opens without Gatekeeper warnings.`
+- **Headline**: `Free. Notarized by Apple. ~180 MB.`
+- **Support line**: `For Apple Silicon Macs running macOS 14 or later. It opens without security warnings.`
 - **Specs**:
   - Version: `0.3.0`
   - Download size: `About 180 MB (.dmg)`
@@ -140,10 +140,10 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 
 ## 5. Meta Tags
 
-- **Meta title** *(56 chars, ≤ 60)*:
-  `Pocket Reader — Keep your eyes still. Let your Mac read.`
+- **Meta title** *(58 chars, ≤ 60)*:
+  `Pocket Reader: local text-to-speech for Mac, word by word`
 - **Meta description** *(140 chars, ≤ 155)*:
-  `Highlight text in any Mac app and press Option+Escape. Pocket Reader reads it aloud locally and lands every spoken word on one fixed letter.`
+  `Highlight text in any Mac app and press Option+Escape. A local voice reads it aloud, and Word Reader shows each word as it is spoken. Free.`
 - **og:title** *(56 chars)*:
   `Pocket Reader | Keep your eyes still. Let your Mac read.`
 
@@ -156,13 +156,13 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 | Top Bar / Hero / Download / FAQ / Footer | "Source on GitHub" / "source code is public on GitHub" (`https://github.com/sargon17/pocket-reader`), no "open source" claim | Public on GitHub; no licence chosen yet. |
 | Hero / How it works | Highlight text in any app, press `⌥Esc` (Option + Escape), speaks aloud; press `⌥Esc` again to stop | Verified app behaviour. |
 | Hero / How it works / Local | First audio arrives in 0.1 to 0.2 seconds; M3 Pro generates ~9 to 12× faster than real time | Verified brief fact list. |
-| Hero / Download / FAQ | Free; v0.3.0; macOS 14 or later; Apple Silicon (M1 or newer); about 180 MB | Verified v0.3.0 release specs (`PocketReader-0.3.0.dmg`, size ~180 MB pending confirmation). |
-| Hero / Word Reader / FAQ | Word Reader: floating solid 600×190 panel, one word at a time, focus letter held at 40% from the left, other letters dimmed, back one sentence / pause / stop, floats over any app without taking keyboard focus, remembers position, off until enabled in `⋯` menu | Verified from `WordPanel.swift`, `WordTimeline.swift`, and brief. |
+| Hero / Download / FAQ | Free; v0.3.0; macOS 14 or later; Apple Silicon (M1 or newer); about 180 MB | Verified v0.3.0 release specs (`PocketReader-0.3.0.dmg`, 180,314,186 bytes). |
+| Hero / Word Reader / FAQ | Word Reader: floating solid 600×190 panel, one word at a time, focus letter held at 40% from the left, other letters dimmed, back one sentence / pause / stop, floats over any app without taking keyboard focus, off until enabled in `⋯` menu | Verified from `WordPanel.swift`, `WordTimeline.swift`, and brief. |
 | Word Reader / Download / FAQ | Optional 205 MB word-timing model fetched on first enable, runs locally, audio and text stay on Mac, removable from same menu | Verified v0.3.0 brief. |
 | Word Reader | Measured on one M3 Pro with one 114-word passage: word typically appears within about 25 ms of the voice (median 11 ms at 1×, 0 ms at 1.5×, 23 ms early at 2×); after a pause next word can show early | Verified v0.3.0 measurement, stated with "typically" and pause caveat. |
 | Local / FAQ | Reading needs no internet; optional voices (18 × 2–4 MB, Michael built in, 19 total) and optional 205 MB word-timing model are the only network use | Verified v0.3.0 brief. |
 | Local / How it works | Playback speed 1.0× to 2.0× with natural pitch; Word Reader follows audio clock at every speed | Verified app behaviour. |
-| Download / FAQ | Signed and notarized by Apple; only Accessibility permission asked on first launch | Verified app behaviour. |
+| Download / FAQ | Notarized by Apple (signed with a Developer ID); only Accessibility permission asked on first launch | Verified app behaviour. |
 | Footer | Made by Mykhaylo Tymofyeyev (`https://tymofyeyev.com`); Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0); VCTK and free-licence datasets (CC BY 4.0, CC0) | Verified credits list. |
 
 - **Rights check**: Every headline, subhead, body sentence, FAQ answer, and demo script line (`site/demo.txt`) is newly written original text. No third-party poems, quotes, or slogans are used. No competing products are named or imitated. No reading-speed, retention, or focus claims are made.
