@@ -23,6 +23,11 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e617
     # Not "partial-damage": it repaints only what changed onto the last frame's pixels, and in this
     # embedded CAMetalLayer the page then kept stale text after a scroll (seen in the app).
     "accessibility",
+    # The glyphs (glyphs.rs) are SVG icons, and covers are JPEG or PNG files: without these the app
+    # drew no glyphs and no covers (the headless preview has Rune's default features, so it did).
+    "icons",
+    "png",
+    "jpeg",
 ] }
 
 serde = { version = "1", features = ["derive"] }

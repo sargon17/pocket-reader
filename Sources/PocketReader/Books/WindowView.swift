@@ -119,10 +119,12 @@ final class WindowView: RuneView, WindowPresenter {
     override func appearanceChanged() { style() }
 
     /// The text size and the page's colours, resolved for the current look.
+    /// Also with no book open: the chrome's colours (sidebar labels, empty state) are made from these.
     private func style() {
-        guard let ui, pageSize > 0 else { return }
+        guard let ui else { return }
+        let size = pageSize > 0 ? pageSize : settings.textSize
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            pr_page_set_style(ui, Float(pageSize), Self.color(.labelColor), Self.color(.spoken), Self.color(.textBackgroundColor))
+            pr_page_set_style(ui, Float(size), Self.color(.labelColor), Self.color(.spoken), Self.color(.textBackgroundColor))
         }
         setNeedsFrame()
     }
