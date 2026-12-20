@@ -84,20 +84,26 @@ class RuneView: NSView {
         wakeTimer?.cancel()
     }
 
+    /// A frame was asked for while one ran (an event Rune sent made Swift change the state).
+    private var wantsFrame = false
+
     /// Runs the display link until Rune is at rest.
     func setNeedsFrame() {
+        wantsFrame = true
         link?.isPaused = false
     }
 
     @objc private func tick(_ link: CADisplayLink) {
         guard ui != nil else { return }
+        wantsFrame = false
         willFrame()
         guard let ui else { return }
         var wake = -1.0, cpu: UInt64 = 0
         let start = CACurrentMediaTime()
         let flags = pr_ui_frame(ui, &wake, &cpu)
         frames.record(at: start, work: CACurrentMediaTime() - start, cpu: Double(cpu) / 1e6, drew: flags & PR_FRAME_DREW != 0)
-        guard flags & PR_FRAME_ANIMATING == 0 else { return }
+        // Not paused when the frame's own events asked for another: the new state would wait for the next input.
+        guard flags & PR_FRAME_ANIMATING == 0, !wantsFrame else { return }
         link.isPaused = true
         frames.rest()
         wakeTimer?.cancel()

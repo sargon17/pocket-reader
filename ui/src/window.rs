@@ -545,7 +545,11 @@ fn credits_sheet(credits: &str, p: &Pal, w: f32, h: f32) -> El {
         .radius(7.0)
         .fill(p.accent)
         .cursor(Cursor::Pointer)
-        .on_press(|s: &mut Page| s.emit(PR_EVENT_DISMISS, 0, 0, None))
+        .on_press(|s: &mut Page| {
+            // The page under the sheet must not take this click as a word click once the sheet is gone.
+            s.swallow = true;
+            s.emit(PR_EVENT_DISMISS, 0, 0, None);
+        })
         .child(text("Done").font(SANS(13.0, 500.0)).color(Color::WHITE));
     let sheet = col()
         .key("credits-sheet")
