@@ -18,7 +18,8 @@ commit e801e7d, MIT, (c) VolgaGerm) to pocket-tts 4.0.1 and the `english`
     voice state (`languages/english/embeddings/michael.safetensors`, already
     conditioned with BOS-before-voice) into the runtime's `.kv` file.
   * The Mimi decoder KV cache is 512 positions (was 250), see MIMI_CACHE_LEN.
-  * flow_lm_main stays FP32: INT8 drops words. `--int8-main` still builds it for comparison.
+  * flow_lm_main is written in FP32 here: plain INT8 drops words. `--int8-main` still builds it for comparison.
+    scripts/export-models.sh then stores its weights in 8-bit blocks with tools/shrink_model.py.
   * Extra validation against unmodified pocket-tts: teacher-forced steps on the michael
     voice state, and whole generate_audio() runs to EOS from the written `.kv` file.
 

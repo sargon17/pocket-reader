@@ -13,8 +13,9 @@ The patch is `spike/cpp-engine/2026-10/pocket_tts.cpp.patch` on branch `spike/cp
 `ptt_free_audio`). In short:
 
 - Voices are precomputed `.kv` states. No Mimi encoder, no WAV voices (the encoder weights are gated).
-- `flow_lm_main` is always FP32 (INT8 drops words). Precision `mixed` (the default) is FP32 main + INT8 flow head +
-  INT8 Mimi decoder; `fp32` is all FP32. `ptt_create` takes the temperature from the caller: pass 0.3.
+- `flow_lm_main.onnx` is loaded as it is; the app ships it with 8-bit weights in blocks of 32 (`tools/shrink_model.py`;
+  plain INT8 dropped words). Precision `mixed` (the default) adds the INT8 flow head and INT8 Mimi decoder; `fp32`
+  takes the FP32 ones. `ptt_create` takes the temperature from the caller: pass 0.3.
 - The 4.0.1 generation defaults: no EOS on the first 6 frames, a frame limit from the token count, 5 ms fade-in per
   chunk, no cross-fade.
 - At most 16 frames per Mimi decoder call (the decoder cache holds 512 positions), also after EOS.
