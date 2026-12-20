@@ -85,6 +85,10 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
             self.window = window
         }
         NSApp.setActivationPolicy(.regular)
+        // The Rune spike's self test opens the first text by itself (RunePageView.selfTest).
+        if ProcessInfo.processInfo.environment["PR_SELFTEST"] != nil, Books.shared.selection == nil {
+            Books.shared.selection = Books.shared.library.items.first?.id
+        }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

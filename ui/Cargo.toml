@@ -1,0 +1,35 @@
+[package]
+name = "pocket_reader_ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "What Rune draws in Pocket Reader's library window, behind a small C interface (c/include/pocket_reader_ui.h)."
+
+[lib]
+# Linked into the Swift app. The headless preview (preview/) compiles the same modules itself.
+crate-type = ["staticlib"]
+
+[dependencies]
+# Pinned: Rune is pre-release and `dev` moves daily.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e61760fb2156a2019433f50", default-features = false, features = [
+    "full-runtime",
+    "metal-backend",
+    "embedded-fonts",
+    "text-full",
+    "virtual-list",
+    # Also carries the post-layout highlight reads the follow scroll measures with (a no-op stub without it).
+    "text-selection",
+    "retained-paint",
+    # Not "partial-damage": it repaints only what changed onto the last frame's pixels, and in this
+    # embedded CAMetalLayer the page then kept stale text after a scroll (seen in the app).
+    "accessibility",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[workspace]

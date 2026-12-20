@@ -4,7 +4,8 @@
 # The bundle holds the C++/ONNX engine: the two dylibs in Contents/Frameworks, the models and
 # the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
 # and scripts/export-models.sh makes the models; scripts/build-aligner.sh builds the word
-# aligner dylib for the word reader (all skip when nothing changed).
+# aligner dylib for the word reader; scripts/build-ui.sh builds the Rust library that draws the
+# library window with Rune, linked statically (all skip when nothing changed).
 #
 # Development (default): signs with the "Apple Development" identity, so the
 # Accessibility grant survives rebuilds (an ad-hoc signature changes every build
@@ -22,8 +23,10 @@ cd "$(dirname "$0")/.."
 [ -f Resources/voices.json ] || { echo "error: Resources/voices.json is missing" >&2; exit 1; }
 scripts/build-engine.sh
 scripts/build-aligner.sh
+scripts/build-ui.sh
 ENGINE_MODELS="$(scripts/export-models.sh | tee /dev/stderr | tail -n 1)"
-swift build -c release --arch arm64
+# The manifest links build/ui only when it is there: evaluate it again rather than trust the cache.
+swift build -c release --arch arm64 --manifest-cache none
 APP="build/Pocket Reader.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"

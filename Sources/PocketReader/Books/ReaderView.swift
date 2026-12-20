@@ -59,7 +59,11 @@ struct ReaderView: View {
                         .accessibilityAddTraits(.updatesFrequently)
                         .padding(.bottom, Self.barHeight)
                 case .page:
-                    PageView(reader: reader, word: reader.word, textSize: settings.textSize, follows: reader.followsWord)
+                    if RunePage.isOn {
+                        RunePage(reader: reader, word: reader.word, textSize: settings.textSize, follows: reader.followsWord)
+                    } else {
+                        PageView(reader: reader, word: reader.word, textSize: settings.textSize, follows: reader.followsWord)
+                    }
                 }
             }
         }

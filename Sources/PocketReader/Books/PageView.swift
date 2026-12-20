@@ -74,6 +74,26 @@ final class PageScrollView: NSScrollView {
 
     private var book: Book { reader.book }
 
+    // MARK: Measuring, for the comparison with the Rune page (PR_FRAME_LOG)
+
+    private let frames = FrameStats()
+    private var probe: CADisplayLink?
+
+    /// With PR_FRAME_LOG set, a display link that only records how regularly the main thread gets its
+    /// frames: the same intervals the Rune page records.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, probe == nil, ProcessInfo.processInfo.environment["PR_FRAME_LOG"] != nil else { return }
+        let link = displayLink(target: self, selector: #selector(tick))
+        link.add(to: .main, forMode: .common)
+        probe = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard window != nil else { return link.invalidate() }
+        frames.record(at: CACurrentMediaTime(), work: 0, cpu: 0, drew: true)
+    }
+
     func update(word: Token, textSize: Double, follows: Bool) {
         let resized = textSize != self.textSize, followsAgain = follows && !self.follows
         let moved = word != self.word
@@ -81,6 +101,7 @@ final class PageScrollView: NSScrollView {
         self.follows = follows
         if !loaded, !book.paragraphs.isEmpty {
             loaded = true
+            text.firstDraw = CACurrentMediaTime()
             storage.setAttributedString(NSAttributedString(string: book.paragraphs.map(\.text).joined(separator: "\n")))
         }
         if resized {
@@ -182,6 +203,16 @@ final class PageScrollView: NSScrollView {
 /// Text that only shows: a click reports its place, nothing is selected or edited.
 private final class PageTextView: NSTextView {
     var onClick: (NSPoint) -> Void = { _ in }
+    /// When the text was set, until the first draw reports how long it took (for the comparison).
+    var firstDraw: CFTimeInterval?
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        if let firstDraw {
+            Log.info("appkit: first frame \(Int((CACurrentMediaTime() - firstDraw) * 1000)) ms after the text")
+            self.firstDraw = nil
+        }
+    }
 
     override func mouseDown(with event: NSEvent) { onClick(convert(event.locationInWindow, from: nil)) }
     override func resetCursorRects() { addCursorRect(visibleRect, cursor: .pointingHand) }
