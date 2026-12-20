@@ -92,6 +92,8 @@ pub struct Page {
     pub pointer: (f32, f32),
     /// The spinner's turn in radians, set each frame while the importing overlay shows.
     pub spin: Live<f32>,
+    /// Set while building the view when a cover is still being decoded (the headless preview waits).
+    pub images_waiting: std::cell::Cell<bool>,
 }
 
 /// An event for Swift: kind, a, b, text.
@@ -148,6 +150,7 @@ impl Default for Page {
             scroll_told: false,
             pointer: (0.0, 0.0),
             spin: Live::new(0.0),
+            images_waiting: std::cell::Cell::new(false),
         }
     }
 }
@@ -200,10 +203,8 @@ impl Page {
             .collect();
         let mut row = text(Rc::clone(&p.text)).font(self.font()).color(base).wrap().w_full().color_spans_shared(spans);
         // The word carries a keyed, invisible highlight: where it is drawn, for the follow scroll.
-        if let Some((at, range)) = self.book.locate_range(self.shade.word.0..self.shade.word.0 + self.shade.word.1.max(1)) {
-            if at == i {
-                row = row.text_highlight(TextHighlight::new(range, Color::TRANSPARENT).key(WORD));
-            }
+        if let Some((_, range)) = self.book.locate_range(self.shade.word.0..self.shade.word.0 + self.shade.word.1.max(1)).filter(|(at, _)| *at == i) {
+            row = row.text_highlight(TextHighlight::new(range, Color::TRANSPARENT).key(WORD));
         }
         row
     }

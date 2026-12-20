@@ -27,7 +27,7 @@ mod text;
 mod window;
 
 use page::{Colors, Page, Placement};
-use rune::{AppSpec, Color, Tx};
+use rune::{App, AppSpec, Color, Tx};
 
 fn size() -> (f32, f32) {
     let args: Vec<String> = std::env::args().collect();
@@ -100,9 +100,12 @@ fn poll(s: &mut Page, _: f64, tx: &mut Tx) -> bool {
 }
 
 fn main() {
-    rune::run(AppSpec::<Page> {
+    // `--settle` waits for the covers to decode.
+    App::new(AppSpec::<Page> {
         scenes: SCENES,
         poll: Some(poll),
         ..AppSpec::new("Pocket Reader", size(), init, window::view)
-    });
+    })
+    .settle_ready(std::time::Duration::from_secs(5), |s: &Page| !s.images_waiting.get())
+    .run();
 }

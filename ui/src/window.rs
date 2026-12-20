@@ -64,6 +64,7 @@ fn tnum(size: f32, weight: f32) -> TextStyle { TextStyle::new(size, weight).feat
 pub fn view(s: &Page, cx: &mut Cx<Page>) -> El {
     let dark = cx.system_dark();
     let p = Pal::new(s, dark, cx.accent());
+    s.images_waiting.set(false);
     let (w, h) = s.viewport;
     let sidebar_w = layout::sidebar_width(w);
     let mut root = el().key("window").w_full().h_full().fill(p.sidebar);
@@ -93,6 +94,7 @@ pub fn view(s: &Page, cx: &mut Cx<Page>) -> El {
 // MARK: Pieces
 
 /// A bare glyph button: no chrome until the pointer is over it.
+#[allow(clippy::too_many_arguments)]
 fn glyph_button(p: &Pal, key: &str, glyph: &'static Icon, size: f32, side: f32, color: Color, label: &str, on_press: impl Fn(&mut Page) + 'static) -> El {
     col()
         .key(key.to_string())
@@ -128,6 +130,7 @@ pub fn cover(s: &Page, p: &Pal, path: Option<&str>, title: &str, author: Option<
     let side = w.max(h);
     let radius = (side * 0.02).max(3.0);
     let image = path.map(|path| s.images.file_resized(path, [w, h], s.scale, SurfaceFit::Fit));
+    if image.as_ref().is_some_and(|i| !i.is_ready() && i.error().is_none()) { s.images_waiting.set(true); }
     if let Some(image) = image.as_ref().filter(|i| i.error().is_none()) {
         return el().w(w).h(h).radius(radius).pixels_fit(image.pixels(), SurfaceFit::Fit);
     }
@@ -458,7 +461,7 @@ fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     if items.page_label {
         left = left.child(text_button("page-label", r.page_label.clone(), Box::new(|s| s.emit(PR_EVENT_CONTENTS, 0, 0, None))));
     }
-    let mut right = row().pin(None, Some(0.0), Some(-6.0), Some(0.0)).items_center().gap(6.0);
+    let mut right = row().pin(None, Some(0.0), Some(0.0), Some(0.0)).items_center().gap(6.0);
     right = right.child(text_button("speed", r.speed.clone(), Box::new(menu_press(cx, "speed", PR_MENU_SPEED))));
     if items.time_left {
         right = right.child(text(r.time_left.clone()).key("time-left").font(tnum(13.0, 400.0)).color(sec).nowrap());
@@ -473,7 +476,7 @@ fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
         .gap(7.0)
         .fill(p.bar)
         .backdrop_blur(24.0)
-        .child(el().pin(Some(-BAR_PAD), Some(-9.0), Some(-BAR_PAD), None).h(0.5).fill(p.separator))
+        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), None).h(0.5).fill(p.separator))
         .child(scrubber(s, p, r.progress))
         .child(controls)
 }

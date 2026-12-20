@@ -10,10 +10,7 @@ use crate::events::*;
 
 fn runtime_at(fixture: &str, size: (f32, f32)) -> Runtime<Page> {
     let model = fixtures::model(fixture, "/nonexistent/cover.png");
-    let mut page = Page::default();
-    page.follows = model.reader.as_ref().is_none_or(|r| r.follows);
-    page.model = model;
-    page.title_bar = (52.0, 78.0);
+    let mut page = Page { follows: model.reader.as_ref().is_none_or(|r| r.follows), model, title_bar: (52.0, 78.0), ..Page::default() };
     page.set_viewport(size);
     let mut rt = App::new(AppSpec::new("Pocket Reader", size, Page::default, window::view)).init(move || page).headless_runtime(size, Env::new(false, 2.0));
     for _ in 0..4 { rt.frame(1.0 / 60.0); }
@@ -216,4 +213,13 @@ fn every_fixture_builds_at_the_smallest_window() {
         rt.frame(1.0 / 60.0);
         assert!(rt.presented("window").is_some(), "{name}");
     }
+}
+
+#[test]
+fn the_window_settles() {
+    let mut rt = runtime("reading");
+    let mut last = rt.frame(1.0 / 60.0);
+    for _ in 0..200 { last = rt.frame(1.0 / 60.0); }
+    eprintln!("{last:?}");
+    assert!(!format!("{last:?}").contains("animating: true") , "{last:?}");
 }

@@ -190,8 +190,11 @@ pub extern "C" fn pr_ui_set_appearance(ui: *mut PRUi, dark: bool, reduce_motion:
 /// Steps and draws one frame; call from the display link. Returns `PR_FRAME_*` flags: keep the
 /// display link running while `PR_FRAME_ANIMATING` is set. `wake_after` (may be null) gets the
 /// seconds until Rune wants a frame again without input, or a negative number for never.
+///
+/// # Safety
+/// `wake_after` and `cpu_us` are null or point to a writable `f64` / `u64`.
 #[unsafe(no_mangle)]
-pub extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us: *mut u64) -> u32 {
+pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64, cpu_us: *mut u64) -> u32 {
     with(ui, |ui| {
         let now = Instant::now();
         let rt = ui.host.runtime_mut();
