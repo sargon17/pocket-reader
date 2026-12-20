@@ -83,78 +83,25 @@ What we may claim:
   when readers set their own pace; Clinton-Lisell 2023). Reading without being able to go back lowers comprehension (Schotter, Tran
   and Rayner 2014).
 
-## 4. Final Page Copy (Section by Section)
+## 4. Final Page Copy
 
-### Top Bar
-- **Brand**: `Pocket Reader` (with 28×28 app icon)
-- **Links**: `Word Reader` (`#word-reader`) · `How it works` (`#how`) · `Download` (`#download`) · `Source on GitHub` (`https://github.com/sargon17/pocket-reader`)
+Keep it minimal: one idea, one button, one demo. Add a sentence only if the page fails without it. No section intros, no cards,
+no second download button. The licences require the credits; they sit behind "Credits" in the footer.
 
-Plain words first: say what it does for the reader. Leave out how it is built (engines, models, chips, milliseconds,
-notarization, file names, version numbers). Licences require the credits, so they stay in the footer.
-
-### Hero: AI writes faster than you read. Catch up.
-  Claude Code plans, papers, docs, posts. Highlight the text and press ⌥Esc. Hear it at up to 2×, see each word as it is spoken, and get to the end.
-  Free · For Macs with an Apple chip, macOS 14 or later
-  Pocket Reader is for Mac. Open this page on your Mac to download it.
-  This is Michael, one of the app's voices. Press play, or ⌥Esc.
-
-### Get through today's pile.
-  At 2×, Pocket Reader covers about 340 words a minute. Most people read about 240.
-  - Claude Code's plan 1,500 words 4 min
-  - The design doc 2,700 words 8 min
-  - That post everyone shared 1,000 words 3 min
-  - The paper behind it 8,000 words 24 min
-  An example day, at 2×.
-  Word Reader. The white letter never moves.
-- **Mind drifting?**
-  The voice keeps moving and takes you with it.
-- **Missed something?**
-  One button takes you back a sentence.
-- **Losing your place?**
-  One word at a time. There is no line to lose.
-- **Eyes tired?**
-  Close them. The voice keeps reading.
-
-### No copying. No pasting.
-  Pocket Reader waits in your menu bar and works right where the text is.
-- **Highlight anything.**
-  An agent's answer, a paper, a pull request, a long thread. Any app on your Mac.
-- **Press ⌥Esc.**
-  The voice starts right away. Press ⌥Esc again to stop.
-- **Listen, or follow along.**
-  Just listen, or turn on Word Reader in the ⋯ menu to see each word.
-
-### Some reading is nobody else's business.
-  Internal docs, unreleased plans, private messages. The voice lives on your Mac, so the text never leaves it.
-- **Works offline.**
-  On a plane, on a train, with the Wi-Fi off. You only need the internet to download the app and its extras.
-- **No account.**
-  Nothing to sign up for and nothing to pay. Open it and start listening.
-- **19 voices.**
-  Michael is ready when you open the app. Pick from eighteen more English voices in the menu.
-- **Stays out of your way.**
-  Word Reader floats over any app, and you can keep typing underneath. Drag it wherever you like.
-
-### Forty tabs open. Start with one.
-  Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180 MB.
-  Pocket Reader is for Mac. Open this page on your Mac to download it.
-
-### Questions
-- **Why does it ask for permission on first launch?**
-  To read the text you highlight in other apps, it needs what macOS calls Accessibility access. It is the only permission it asks for.
-- **How do I turn on Word Reader?**
-  Click Pocket Reader in the menu bar, open the ⋯ menu and choose Word Reader. The first time, it downloads 205 MB, which you can remove from the same menu.
-- **Is it really faster than reading?**
-  At 2×, for most people, yes: about 340 words a minute in our test. Adults read non-fiction at 238 words a minute on average. If you already read faster than that, use it when your eyes are tired or your mind keeps drifting.
-- **Does it send my text anywhere?**
-  No. Everything happens on your Mac, and it works without the internet. It only goes online to download extra voices or Word Reader, when you ask for them.
-- **Will it run on my Mac?**
-  Yes, if it has an Apple chip (M1 or newer) and macOS 14 or later. To check, open the Apple menu and choose About This Mac.
-- **Is it really free? Where is the code?**
-  Yes, it is free. The source code is public on GitHub.
-
-### Footer
-  Made by Mykhaylo Tymofyeyev · Source on GitHub · Download
+- **AI writes faster than you read. Catch up.**
+  Highlight text, press ⌥Esc, and hear it at up to 2× while you follow every word.
+  Free. Apple chip, macOS 14 or later.
+  Free. Open this page on your Mac to download it.
+  Average reader 240 words a minute Pocket Reader at 2× 340
+- **Works in any app. Works offline. Nothing leaves your Mac.**
+- **How do I see the words?**
+  Turn on Word Reader in the app's ⋯ menu. The first time, it downloads 205 MB.
+- **Why does it ask for permission?**
+  To read the text you highlight. macOS calls this Accessibility access.
+- **Where do the numbers come from?**
+  340 is our own test. Adults read non-fiction at 238 words a minute on average.
+  Made by Mykhaylo Tymofyeyev
+- **Credits**
   Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).
 
 ---
@@ -162,7 +109,7 @@ notarization, file names, version numbers). Licences require the credits, so the
 ## 5. Meta Tags
 
 - **Meta title**: `Pocket Reader: AI writes faster than you read. Catch up.`
-- **Meta description**: `For everything engineers have to read now. Highlight it, press Option+Escape, and hear it at up to 2× while you see each word. Free, for Mac.`
+- **Meta description**: `Highlight text, press Option+Escape, and hear it at up to 2× while you follow every word. Free, for Mac.`
 - **og:title**: `Pocket Reader | AI writes faster than you read. Catch up.`
 - **og:description**: `Agent output, papers, posts: hear it at up to 2× and see each word as it is spoken. Free for Mac.`
 
