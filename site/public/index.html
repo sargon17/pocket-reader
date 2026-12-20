@@ -3,15 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Pocket Reader: stop rereading the same line</title>
-  <meta name="description" content="Highlight any text on your Mac and press Option+Escape. Pocket Reader reads it aloud and shows you one word at a time. Free, and it works offline.">
+  <title>Pocket Reader: AI writes faster than you read. Catch up.</title>
+  <meta name="description" content="For everything engineers have to read now. Highlight it, press Option+Escape, and hear it at up to 2× while you see each word. Free, for Mac.">
   <meta name="theme-color" content="#000000">
   <meta name="color-scheme" content="dark">
   <link rel="canonical" href="https://pocket-reader.tymofyeyev.com/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://pocket-reader.tymofyeyev.com/">
-  <meta property="og:title" content="Pocket Reader | Stop rereading the same line.">
-  <meta property="og:description" content="Your Mac reads it aloud and shows you one word at a time. No line to lose.">
+  <meta property="og:title" content="Pocket Reader | AI writes faster than you read. Catch up.">
+  <meta property="og:description" content="Agent output, papers, posts: hear it at up to 2× and see each word as it is spoken. Free for Mac.">
   <meta property="og:image" content="https://pocket-reader.tymofyeyev.com/assets/og.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -130,6 +130,7 @@
       white-space: nowrap;
       vertical-align: 0.03em;
     }
+    .nowrap { white-space: nowrap; }
     .cta {
       display: flex;
       flex-wrap: wrap;
@@ -446,33 +447,20 @@
       gap: 20px;
     }
     figure { margin: 0; }
-    .page-card { display: flex; flex-direction: column; background: var(--glass); }
-    .page-lines {
+    .pile-card { display: flex; flex-direction: column; }
+    .pile {
       flex: 1;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 14px;
-      padding: 0 32px;
+      width: calc(100% - 56px);
+      margin: -10px 28px 0;
+      border-collapse: collapse;
+      font-size: 16px;
+      line-height: 1.35;
     }
-    .page-lines i {
-      display: block;
-      height: 8px;
-      border-radius: 4px;
-      background: rgba(255, 255, 255, 0.13);
-    }
-    .page-lines .again {
-      background: rgba(255, 255, 255, 0.82);
-      transform-origin: left;
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      /* The same line, read three times. Plays once, when it comes into view. */
-      .page-lines.go .again { animation: again 4.8s linear 1 both; }
-      @keyframes again {
-        0%, 36%, 72% { clip-path: inset(0 100% 0 0); }
-        28%, 35.9%, 64%, 71.9%, 100% { clip-path: inset(0 0 0 0); }
-      }
-    }
+    .pile td { padding: 10px 0; text-align: left; }
+    .pile tr + tr td { border-top: 1px solid rgba(255, 255, 255, 0.08); }
+    .pile td:nth-child(2) { color: var(--muted); font-size: 14px; white-space: nowrap; padding: 0 14px; text-align: right; }
+    .pile td:nth-child(3) { font-weight: 600; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
     .specimen {
       position: relative;
@@ -719,8 +707,8 @@
 
     <main>
       <section class="hero" aria-labelledby="hero-title">
-        <h1 class="rise" id="hero-title" style="--i:2">Stop rereading the same line.</h1>
-        <p class="lede rise" style="--i:3">You get to the end and nothing went in, so you start again. Highlight the text and press <kbd>⌥Esc</kbd>: your Mac reads it aloud and shows you one word at a time.</p>
+        <h1 class="rise" id="hero-title" style="--i:2">AI writes faster than you read. Catch&nbsp;up.</h1>
+        <p class="lede rise" style="--i:3">Claude Code plans, papers, docs, posts. Highlight the text and press <span class="nowrap"><kbd>⌥Esc</kbd>.</span> Hear it at up to 2×, see each word as it is spoken, and get to the end.</p>
         <div class="rise" style="--i:4">
           <div class="cta">
             <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
@@ -787,19 +775,25 @@
           <div class="transcript-box">
             <p class="transcript-text" id="transcript-text"></p>
           </div>
-          <p class="demo-footnote">This is Michael, one of the app's voices. Press play, or <kbd>⌥Esc</kbd>.</p>
+          <p class="demo-footnote">This is Michael, one of the app's voices. Press play, or <span class="nowrap"><kbd>⌥Esc</kbd>.</span></p>
         </div>
       </section>
 
       <section class="block" id="word-reader" aria-labelledby="wr-heading">
-        <h2 id="wr-heading">One word at a time. No line to lose.</h2>
-        <p class="section-lede">A full page gives your eyes a hundred places to wander. Word Reader gives them one.</p>
+        <h2 id="wr-heading">Get through today's pile.</h2>
+        <p class="section-lede">At 2×, Pocket Reader covers about 340 words a minute. Most people read about 240.</p>
         <div class="versus">
-          <figure class="specimen page-card">
-            <div class="page-lines" aria-hidden="true">
-              <i style="width:94%"></i><i style="width:88%"></i><i class="again" style="width:96%"></i><i style="width:91%"></i><i style="width:97%"></i><i style="width:85%"></i><i style="width:93%"></i><i style="width:58%"></i>
-            </div>
-            <figcaption class="specimen-caption">You, on the third line. Again.</figcaption>
+          <figure class="specimen pile-card">
+            <table class="pile">
+              <thead class="sr-only"><tr><th>What</th><th>Length</th><th>Time at 2×</th></tr></thead>
+              <tbody>
+                <tr><td>Claude Code's plan</td><td>1,500 words</td><td>4 min</td></tr>
+                <tr><td>The design doc</td><td>2,700 words</td><td>8 min</td></tr>
+                <tr><td>That post everyone shared</td><td>1,000 words</td><td>3 min</td></tr>
+                <tr><td>The paper behind it</td><td>8,000 words</td><td>24 min</td></tr>
+              </tbody>
+            </table>
+            <figcaption class="specimen-caption">An example day, at 2×.</figcaption>
           </figure>
           <figure class="specimen">
             <div class="specimen-axis" aria-hidden="true"></div>
@@ -809,20 +803,20 @@
         </div>
         <ul class="wr-points">
           <li>
-            <h3>Lost your place?</h3>
-            <p>There is no place to lose. The next word comes to you.</p>
+            <h3>Mind drifting?</h3>
+            <p>The voice keeps moving and takes you with it.</p>
           </li>
           <li>
-            <h3>Mind wandered off?</h3>
+            <h3>Missed something?</h3>
             <p>One button takes you back a sentence.</p>
+          </li>
+          <li>
+            <h3>Losing your place?</h3>
+            <p>One word at a time. There is no line to lose.</p>
           </li>
           <li>
             <h3>Eyes tired?</h3>
             <p>Close them. The voice keeps reading.</p>
-          </li>
-          <li>
-            <h3>Too slow?</h3>
-            <p>Go up to 2×. The words keep up with the voice.</p>
           </li>
         </ul>
       </section>
@@ -834,11 +828,11 @@
           <li>
             <span class="step-n">1</span>
             <h3>Highlight anything.</h3>
-            <p>An article, a PDF, a draft, a long message. Any app on your Mac.</p>
+            <p>An agent's answer, a paper, a pull request, a long thread. Any app on your Mac.</p>
           </li>
           <li>
             <span class="step-n">2</span>
-            <h3>Press <kbd>⌥Esc</kbd>.</h3>
+            <h3>Press <span class="nowrap"><kbd>⌥Esc</kbd>.</span></h3>
             <p>The voice starts right away. Press <kbd>⌥Esc</kbd> again to stop.</p>
           </li>
           <li>
@@ -851,7 +845,7 @@
 
       <section class="block" id="local" aria-labelledby="local-heading">
         <h2 id="local-heading">Some reading is nobody else's business.</h2>
-        <p class="section-lede">Contracts, drafts, private messages. The voice lives on your Mac, so the text never leaves it.</p>
+        <p class="section-lede">Internal docs, unreleased plans, private messages. The voice lives on your Mac, so the text never leaves it.</p>
         <div class="grid">
           <div class="card">
             <h3>Works offline.</h3>
@@ -876,8 +870,8 @@
         <div class="download-card">
           <img src="/assets/icon-512.png" alt="Pocket Reader clear glass sound-wave icon." width="104" height="104" loading="lazy">
           <div>
-            <h2 id="download-heading">That article is still open in a tab.</h2>
-            <p class="section-lede" style="margin:0 0 26px">Start with that one. Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180&nbsp;MB.</p>
+            <h2 id="download-heading">Forty tabs open. Start with one.</h2>
+            <p class="section-lede" style="margin:0 0 26px">Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180&nbsp;MB.</p>
             <div class="cta cta-left">
               <a class="button" href="https://github.com/sargon17/pocket-reader/releases/download/v0.3.0/PocketReader-0.3.0.dmg">
                 <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3v10m0 0-4-4m4 4 4-4M4 16h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -900,6 +894,10 @@
           <details>
             <summary>How do I turn on Word Reader?</summary>
             <p>Click Pocket Reader in the menu bar, open the ⋯ menu and choose Word Reader. The first time, it downloads 205 MB, which you can remove from the same menu.</p>
+          </details>
+          <details>
+            <summary>Is it really faster than reading?</summary>
+            <p>At 2×, for most people, yes: about 340 words a minute in our test. Adults read non-fiction at <a href="https://doi.org/10.1016/j.jml.2019.104047">238 words a minute on average</a>. If you already read faster than that, use it when your eyes are tired or your mind keeps drifting.</p>
           </details>
           <details>
             <summary>Does it send my text anywhere?</summary>
@@ -1042,14 +1040,6 @@
         row.append(b, f, a);
         specimenRows.appendChild(row);
       });
-
-      // The "same line again" picture plays once, when it is seen.
-      if (typeof IntersectionObserver !== "undefined") {
-        const lines = document.querySelector(".page-lines");
-        new IntersectionObserver((entries, io) => {
-          if (entries.some((e) => e.isIntersecting)) { lines.classList.add("go"); io.disconnect(); }
-        }, { threshold: 0.6 }).observe(lines);
-      }
 
       let currentWordText = "";
       let activeWordIndex = -1;
