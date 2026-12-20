@@ -3,13 +3,13 @@ name = "pocket_reader_ui_preview"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Renders the page headlessly to PNG: cargo run --manifest-path ui/preview/Cargo.toml -- --snap page.png"
+description = "Renders the window headlessly to PNG: cargo run --manifest-path ui/preview/Cargo.toml -- --snap page.png"
 
 [dependencies]
-# Rune's default features carry the headless tooling (--snap, --tree) the app's lean build leaves out.
-rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e61760fb2156a2019433f50" }
-
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# The app's own crate, so the preview draws with exactly the app's Rune features (an earlier preview
+# used Rune's defaults and hid missing glyphs, covers and backdrops).
+pocket_reader_ui = { path = "..", features = ["fixtures"] }
+# Only adds the headless tooling (--snap, --tree) on top of the app's features.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e61760fb2156a2019433f50", default-features = false, features = ["devtools"] }
 
 [workspace]

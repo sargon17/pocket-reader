@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! The window, headless:
 //!
 //! ```sh
@@ -6,26 +5,11 @@
 //!   cargo run --release -- --snap out.png --scene reading --size 900x600 --scale 2 --theme dark
 //! ```
 //!
-//! It compiles the app's own modules. `PR_FIXTURE` names a state in `states/` (`fixtures::NAMES`; `@COVER@` in it becomes `PR_COVER`), `PR_BOOK` the text of the page (UTF-8, paragraphs on lines), `PR_AT` a
+//! It links the app's own crate (`pocket_reader_ui`, with the app's Rune features). `PR_FIXTURE` names a
+//! fixture state (`fixtures::names()`; `@COVER@` in it becomes `PR_COVER`), `PR_BOOK` the text of the page (UTF-8, paragraphs on lines), `PR_AT` a
 //! UTF-16 offset in it for the word, `PR_TITLEBAR` "height,lights" (default "52,78").
 
-#[path = "../../src/events.rs"]
-mod events;
-#[path = "../../src/fixtures.rs"]
-mod fixtures;
-#[path = "../../src/glyphs.rs"]
-mod glyphs;
-#[path = "../../src/layout.rs"]
-mod layout;
-#[path = "../../src/model.rs"]
-mod model;
-#[path = "../../src/page.rs"]
-mod page;
-#[path = "../../src/text.rs"]
-mod text;
-#[path = "../../src/window.rs"]
-mod window;
-
+use pocket_reader_ui::{fixtures, page, text, window};
 use page::{Colors, Page, Placement};
 use rune::{App, AppSpec, Color, Tx};
 

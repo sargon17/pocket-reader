@@ -6,8 +6,10 @@ publish = false
 description = "What Rune draws in Pocket Reader's library window, behind a small C interface (c/include/pocket_reader_ui.h)."
 
 [lib]
-# Linked into the Swift app. The headless preview (preview/) compiles the same modules itself.
-crate-type = ["staticlib"]
+# An rlib, so the headless preview (preview/) depends on this crate and renders with the app's Rune
+# features. scripts/build-ui.sh builds the staticlib the Swift app links (`cargo rustc --crate-type
+# staticlib`): with both types in one build the staticlib lost thin LTO and grew from 37 to 199 MB.
+crate-type = ["rlib"]
 
 [dependencies]
 # Pinned: Rune is pre-release and `dev` moves daily.

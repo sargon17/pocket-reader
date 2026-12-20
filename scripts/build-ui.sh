@@ -13,7 +13,7 @@ if [ -f "$OUT" ] && [ -z "$(find ui/Cargo.toml ui/Cargo.lock ui/rust-toolchain.t
   exit 0
 fi
 command -v cargo >/dev/null || { echo "error: cargo is missing: install Rust with rustup (https://rustup.rs)" >&2; exit 1; }
-(cd ui && cargo build --release --locked --target aarch64-apple-darwin)
+(cd ui && cargo rustc --lib --release --locked --target aarch64-apple-darwin --crate-type staticlib)
 mkdir -p build/ui
 cp ui/target/aarch64-apple-darwin/release/libpocket_reader_ui.a "$OUT"
 # SwiftPM does not watch the library: a newer stub object makes it link the app again.

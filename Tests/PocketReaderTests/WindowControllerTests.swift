@@ -218,12 +218,11 @@ final class WindowControllerTests: XCTestCase {
     func testPanelsAndDeletingAskThePresenter() async throws {
         controller.perform(.openFile)
         XCTAssertEqual(recorder.opened, 1)
-        controller.perform(.deleteSelection)
-        XCTAssertTrue(recorder.deleting.isEmpty, "nothing selected: nothing to delete")
+        controller.perform(.confirmDelete(UUID()))
+        XCTAssertTrue(recorder.deleting.isEmpty, "no such text: nothing to delete")
         let reader = try await open()
-        controller.perform(.deleteSelection)
         controller.perform(.confirmDelete(reader.item.id))
-        XCTAssertEqual(recorder.deleting.map(\.id), [reader.item.id, reader.item.id])
+        XCTAssertEqual(recorder.deleting.map(\.id), [reader.item.id])
         XCTAssertNotNil(books.library.item(reader.item.id), "deleting waits for the sheet")
     }
 

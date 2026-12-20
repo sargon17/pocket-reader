@@ -76,7 +76,24 @@ final class WindowView: RuneView, WindowPresenter {
         }
         pushPage()
         if window?.title != controller.title { window?.title = controller.title }
+        accessState = state
+    }
+
+    /// The state the accessibility elements still have to follow, once Rune laid it out.
+    private var accessState: WindowState?
+
+    override func didFrame() {
+        guard let state = accessState else { return }
+        accessState = nil
         access.update(self, state: state)
+    }
+
+    /// Where Rune drew the control with this key in the last frame.
+    func rect(_ key: String) -> CGRect? {
+        guard let ui else { return nil }
+        var r = PRRect()
+        guard pr_ui_rect(ui, key, &r) else { return nil }
+        return CGRect(x: CGFloat(r.x), y: CGFloat(r.y), width: CGFloat(r.width), height: CGFloat(r.height))
     }
 
     /// The state, also reading what goes to the page, so all of it is watched.
@@ -188,7 +205,7 @@ final class WindowView: RuneView, WindowPresenter {
 
     private func key(_ event: NSEvent) -> WindowCommand? {
         WindowCommand.key(code: event.keyCode, characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags,
-                          overlayOpen: controller.overlayOpen)
+                          overlayOpen: controller.overlayOpen, selection: books.selection)
     }
 
     /// Menus, panels and alerts run their own event loop: never inside a Rune event (which comes from
@@ -273,17 +290,17 @@ final class WindowView: RuneView, WindowPresenter {
 
     override func accessibilityChildren() -> [Any]? { access.children }
 
-    /// What VoiceOver can use over the Rune view: the main controls, as buttons that act. Their frames are
-    /// where Rune puts them (ui/CONTRACT.md layout), give or take a few points: Rune does not report them.
+    /// What VoiceOver can use over the Rune view: the main controls, as buttons that act, where Rune drew
+    /// them (`pr_ui_rect`). A control Rune did not draw is left out.
     @MainActor final class Access {
         private(set) var children: [NSAccessibilityElement] = []
         private var elements: [String: Element] = [:]
 
         func update(_ view: WindowView, state: WindowState) {
-            let bounds = view.bounds, controller = view.controller
-            let sidebar: CGFloat = bounds.width < 860 ? 220 : 260
+            let controller = view.controller
             var list: [NSAccessibilityElement] = []
-            func element(_ key: String, _ label: String, value: String? = nil, frame: CGRect, _ command: WindowCommand) {
+            func element(_ key: String, _ label: String, value: String? = nil, _ command: (CGRect) -> WindowCommand) {
+                guard let frame = view.rect(key) else { return }
                 let e = elements[key] ?? Element()
                 elements[key] = e
                 e.setAccessibilityParent(view)
@@ -292,31 +309,29 @@ final class WindowView: RuneView, WindowPresenter {
                 if e.accessibilityLabel() != label { e.setAccessibilityLabel(label) }
                 if (e.accessibilityValue() as? String) != value { e.setAccessibilityValue(value) }
                 if e.accessibilityFrameInParentSpace() != frame { e.setAccessibilityFrameInParentSpace(frame) }
+                let command = command(frame)
                 e.press = { [weak controller] in controller?.perform(command) }
                 list.append(e)
             }
-            element("paste", "Paste", frame: CGRect(x: sidebar - 80, y: 8, width: 36, height: 36), .paste)
-            element("open", "Open File…", frame: CGRect(x: sidebar - 40, y: 8, width: 36, height: 36), .openFile)
-            for (i, item) in state.items.enumerated() {
+            /// A native menu opens under its control, as a click on it does.
+            func below(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.minX, y: frame.maxY + 2) }
+            element("paste", "Paste") { _ in .paste }
+            element("open", "Open File…") { _ in .openFile }
+            for item in state.items {
                 let label = [item.title, item.author, item.detail].compactMap { $0 }.joined(separator: ", ")
-                element("row." + item.id, label, value: state.selection == item.id ? "Selected" : nil,
-                        frame: CGRect(x: 0, y: 52 + CGFloat(i) * 64, width: sidebar, height: 64), .select(UUID(uuidString: item.id)))
+                element("row-" + item.id, label, value: state.selection == item.id ? "Selected" : nil) { _ in .select(UUID(uuidString: item.id)) }
             }
             if let reader = state.reader {
-                let mid = sidebar + (bounds.width - sidebar) / 2, y = bounds.height - 40
-                func at(_ dx: CGFloat, _ side: CGFloat = 28) -> CGRect { CGRect(x: mid + dx - side / 2, y: y - side / 2, width: side, height: side) }
-                element("voice", "Voice", value: reader.voiceOn ? "On" : "Off", frame: at(-96), .toggleVoice)
-                element("back", "Back One Sentence", frame: at(-48), .back)
-                element("play", reader.playing ? "Pause" : "Play", frame: at(0, 36), .togglePlay)
-                element("forward", "Forward One Sentence", frame: at(48), .forward)
-                element("show", "Show", value: Look(rawValue: reader.look)?.label, frame: at(96),
-                        .menu(PR_MENU_SHOW, CGPoint(x: mid + 96, y: y - 140), nil))
-                element("speed", "Speed", value: reader.speed, frame: CGRect(x: bounds.width - 200, y: y - 12, width: 60, height: 24),
-                        .menu(PR_MENU_SPEED, CGPoint(x: bounds.width - 200, y: y - 200), nil))
-                element("contents", "Contents", value: reader.pageLabel, frame: CGRect(x: bounds.width - 88, y: 8, width: 36, height: 36), .toggleContents)
-                element("options", "Options", frame: CGRect(x: bounds.width - 48, y: 8, width: 36, height: 36),
-                        .menu(PR_MENU_OPTIONS, CGPoint(x: bounds.width - 220, y: 44), nil))
+                element("contents", "Contents", value: reader.pageLabel) { _ in .toggleContents }
+                element("options", "Options") { .menu(PR_MENU_OPTIONS, below($0), nil) }
+                element("voice", "Voice", value: reader.voiceOn ? "On" : "Off") { _ in .toggleVoice }
+                element("back", "Back One Sentence") { _ in .back }
+                element("play", reader.playing ? "Pause" : "Play") { _ in .togglePlay }
+                element("forward", "Forward One Sentence") { _ in .forward }
+                element("show", "Show", value: Look(rawValue: reader.look)?.label) { .menu(PR_MENU_SHOW, below($0), nil) }
+                element("speed", "Speed", value: reader.speed) { .menu(PR_MENU_SPEED, below($0), nil) }
             }
+            elements = elements.filter { _, e in list.contains { $0 === e } }
             if list.map(ObjectIdentifier.init) != children.map(ObjectIdentifier.init) {
                 children = list
                 NSAccessibility.post(element: view, notification: .layoutChanged)

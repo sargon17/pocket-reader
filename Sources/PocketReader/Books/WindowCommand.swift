@@ -27,9 +27,7 @@ enum WindowCommand: Equatable {
     /// One step bigger (+1) or smaller (-1) on ReadingSettings.sizes.
     case textStep(Int)
     case look(Look)
-    /// Delete… on the selected text (the key): asks first.
-    case deleteSelection
-    /// Delete… on a row (its menu): asks first.
+    /// Delete… on a text (the Delete key on the selection, or a row's menu): asks first.
     case confirmDelete(UUID)
     case setRate(Float)
     case setPace(Double)
@@ -68,8 +66,8 @@ enum WindowCommand: Equatable {
     }
 
     /// The window's keys, as ReaderView.shortcuts and LibraryView had them. Nil: the key goes to Rune.
-    /// `overlayOpen`: the contents panel or the credits show, so Esc closes them.
-    static func key(code: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags, overlayOpen: Bool) -> WindowCommand? {
+    /// `overlayOpen`: the contents panel or the credits show, so Esc closes them. `selection`: what Delete deletes.
+    static func key(code: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags, overlayOpen: Bool, selection: UUID? = nil) -> WindowCommand? {
         let flags = modifiers.intersection([.command, .option, .control, .shift])
         if flags.contains(.command) {
             guard flags.subtracting(.shift) == .command, let key = characters else { return nil }
@@ -93,7 +91,7 @@ enum WindowCommand: Equatable {
         case 49: return .togglePlay // Space
         case 123: return .back // ←
         case 124: return .forward // →
-        case 51, 117: return .deleteSelection // Delete, forward delete
+        case 51, 117: return selection.map { .confirmDelete($0) } // Delete, forward delete
         default: return characters?.lowercased() == "m" ? .toggleVoice : nil
         }
     }

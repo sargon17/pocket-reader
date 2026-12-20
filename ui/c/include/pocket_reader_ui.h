@@ -16,6 +16,8 @@ typedef struct PRUi PRUi;
 
 /// An sRGB colour with straight alpha, components 0...1.
 typedef struct PRColor { float r, g, b, a; } PRColor;
+/// A rectangle in view points from the top left.
+typedef struct PRRect { float x, y, width, height; } PRRect;
 
 /// Rune wants a frame. Called from any thread: hop to the main thread before touching the view.
 typedef void (*PRWake)(void *ctx);
@@ -127,6 +129,10 @@ void pr_ui_pointer_up(PRUi *ui, float x, float y, uint32_t button);
 void pr_ui_scroll(PRUi *ui, float x, float y, float dx, float dy, bool precise, uint32_t phase, uint32_t momentum_phase, uint32_t modifiers);
 /// A key went down or up: the Mac virtual key code and the characters it typed (UTF-8 or NULL).
 void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_t modifiers);
+/// Where the control with this key was drawn in the last frame, for VoiceOver: "paste", "open",
+/// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed". False when
+/// it was not drawn.
+bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out);
 /// The cursor Rune wants under the pointer: PR_CURSOR_*.
 uint32_t pr_ui_cursor(PRUi *ui);
 

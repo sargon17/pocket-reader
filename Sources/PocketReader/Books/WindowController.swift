@@ -103,15 +103,15 @@ final class WindowController {
         case .toggleContents: if reader != nil { local.contentsOpen.toggle() }
         case .chapter(let index):
             if let reader, reader.chapters.indices.contains(index) {
-                reader.jump(to: reader.chapters[index].start)
+                perform(.jump(reader.chapters[index].start))
                 local.contentsOpen = false
             }
         case .dismiss:
             local.contentsOpen = false
             local.creditsOpen = false
         case .dismissNotice: reader?.message = nil
-        case .previousChapter: if let chapter = reader?.previousChapter { reader?.jump(to: chapter.start) }
-        case .nextChapter: if let chapter = reader?.nextChapter { reader?.jump(to: chapter.start) }
+        case .previousChapter: if let chapter = reader?.previousChapter { perform(.jump(chapter.start)) }
+        case .nextChapter: if let chapter = reader?.nextChapter { perform(.jump(chapter.start)) }
         case .textStep(let step):
             let sizes = ReadingSettings.sizes, i = sizes.lastIndex(notAfter: settings.textSize) { $0 }
             settings.textSize = sizes[min(max(i + step, 0), sizes.count - 1)]
@@ -120,8 +120,6 @@ final class WindowController {
             settings.look = look
             // The cover turns the voice on (ReadingSettings.look).
             if settings.voiceOn != voiceOn { reader?.restart() } else { reader?.keepAwake() }
-        case .deleteSelection:
-            if let item = books.selection.flatMap(books.library.item) { presenter?.confirmDelete(item) }
         case .confirmDelete(let id):
             if let item = books.library.item(id) { presenter?.confirmDelete(item) }
         case .setRate(let rate): settings.rate = rate

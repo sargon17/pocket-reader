@@ -44,6 +44,8 @@ class RuneView: NSView {
     func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) {}
     /// Right before Rune steps a frame: the place to send state that changed since the last one.
     func willFrame() {}
+    /// Right after a frame: what Rune laid out can be read (`pr_ui_rect`).
+    func didFrame() {}
 
     // MARK: Life
 
@@ -101,6 +103,7 @@ class RuneView: NSView {
         guard let ui else { return }
         var wake = -1.0
         let flags = pr_ui_frame(ui, &wake)
+        didFrame()
         // Not paused when the frame's own events asked for another: the new state would wait for the next input.
         guard flags & PR_FRAME_ANIMATING == 0, !wantsFrame else { return }
         link.isPaused = true

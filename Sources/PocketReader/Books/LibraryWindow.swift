@@ -84,10 +84,6 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
             guard runeContent(in: window) else { return cannotDraw() }
             window.setFrameAutosaveName("Library")
             if !window.setFrameUsingName("Library") { window.center() }
-            let min = window.contentMinSize, size = window.contentRect(forFrameRect: window.frame).size
-            if size.width < min.width || size.height < min.height {
-                window.setContentSize(NSSize(width: max(size.width, min.width), height: max(size.height, min.height)))
-            }
             self.window = window
         }
         NSApp.setActivationPolicy(.regular)

@@ -38,16 +38,18 @@ final class WindowCommandTests: XCTestCase {
     }
 
     func testTheKeys() {
-        func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = [], overlay: Bool = false) -> WindowCommand? {
-            WindowCommand.key(code: code, characters: chars, modifiers: flags, overlayOpen: overlay)
+        let selected = UUID()
+        func key(_ code: UInt16, _ chars: String, _ flags: NSEvent.ModifierFlags = [], overlay: Bool = false, selection: UUID? = selected) -> WindowCommand? {
+            WindowCommand.key(code: code, characters: chars, modifiers: flags, overlayOpen: overlay, selection: selection)
         }
         XCTAssertEqual(key(49, " "), .togglePlay)
         XCTAssertEqual(key(123, "\u{F702}", [.numericPad, .function]), .back, "arrows carry the numeric pad and function flags")
         XCTAssertEqual(key(124, "\u{F703}", [.numericPad, .function]), .forward)
         XCTAssertEqual(key(46, "m"), .toggleVoice)
         XCTAssertEqual(key(46, "M", .capsLock), .toggleVoice)
-        XCTAssertEqual(key(51, "\u{7F}"), .deleteSelection)
-        XCTAssertEqual(key(117, "\u{F728}", .function), .deleteSelection)
+        XCTAssertEqual(key(51, "\u{7F}"), .confirmDelete(selected))
+        XCTAssertEqual(key(117, "\u{F728}", .function), .confirmDelete(selected))
+        XCTAssertNil(key(51, "\u{7F}", selection: nil), "nothing selected: nothing to delete")
         XCTAssertEqual(key(53, "\u{1B}", overlay: true), .dismiss)
         XCTAssertNil(key(53, "\u{1B}"), "Esc goes to Rune when nothing is open")
         XCTAssertEqual(key(33, "[", .command), .previousChapter)

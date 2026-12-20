@@ -82,3 +82,10 @@ while dragging, animations. Every label is a ready string from Swift; Rune does 
 - `credits`: the credits text (plain, paragraphs separated by blank lines) while the overlay is open.
 - The page text, text size and the word being read come through `pr_page_*`, not this JSON.
 - Unknown keys are ignored; Swift may add keys without breaking Rune.
+
+## VoiceOver
+
+Rune keeps its own accessibility tree to itself; Swift exposes the main controls as
+`NSAccessibilityElement`s. Their frames come from `pr_ui_rect` (where each control was drawn in the
+last frame, by its key: `paste`, `open`, `row-<id>`, `contents`, `options`, `voice`, `back`, `play`,
+`forward`, `show`, `speed`); a control that was not drawn is left out.

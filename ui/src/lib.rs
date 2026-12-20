@@ -459,6 +459,32 @@ pub unsafe extern "C" fn pr_ui_key(ui: *mut PRUi, down: bool, keycode: u16, char
     });
 }
 
+/// A rectangle in view points from the top left.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PRRect {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// Where the control with this key was drawn in the last frame (for VoiceOver). False when it was
+/// not drawn.
+///
+/// # Safety
+/// `key` is a NUL-terminated UTF-8 string; `out` points to a writable `PRRect`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pr_ui_rect(ui: *mut PRUi, key: *const c_char, out: *mut PRRect) -> bool {
+    if key.is_null() || out.is_null() { return false; }
+    // SAFETY: the caller passes a C string.
+    let key = unsafe { std::ffi::CStr::from_ptr(key) }.to_string_lossy();
+    let Some(Some(([x, y, width, height], _))) = with(ui, |ui| ui.host.runtime().presented(&key)) else { return false };
+    // SAFETY: the caller passes a writable PRRect.
+    unsafe { *out = PRRect { x, y, width, height } };
+    true
+}
+
 /// The cursor Rune wants under the pointer: `PR_CURSOR_*`.
 #[unsafe(no_mangle)]
 pub extern "C" fn pr_ui_cursor(ui: *mut PRUi) -> u32 {
