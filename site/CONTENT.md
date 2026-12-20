@@ -67,15 +67,21 @@ Criteria: **R** Relevance · **D** Divergence · **T/C** Template or collision �
 
 ---
 
-## Update: lead with the problem
+## Current message
 
-The first version led with the feature ("Keep your eyes still. Let your Mac read."). The page now leads with a problem the
-reader knows, and each section names one before it answers it.
+- **Who**: engineers. They now read all day: agent output (Claude Code and others), papers, docs, pull requests, posts.
+- **Problem**: AI writes faster than they can read.
+- **Answer**: highlight it, hear it at up to 2×, see each word as it is spoken, and get to the end.
+- **Headline**: `AI writes faster than you read. Catch up.` This replaces the hero and Word Reader picks in section 3.
 
-- **Problem**: you reach the end of a line, nothing went in, and you read it again.
-- **Answer**: one word at a time, spoken. There is no line to lose.
-- **Headline**: `Stop rereading the same line.` This replaces the hero and Word Reader picks in section 3.
-- **Limit**: say what the app does (one word at a time, a voice that keeps going). Do not promise better focus, memory or speed.
+What we may claim:
+
+- **Faster, with the number.** 114 words in 20.2 s at 2× is about 340 words a minute (Michael, one passage, M3 Pro). Adults read
+  non-fiction silently at 238 words a minute on average (Brysbaert 2019, doi 10.1016/j.jml.2019.104047, 190 studies).
+- **Attention**: say what happens (the voice keeps moving, one word at a time, go back a sentence). Promise no measured effect.
+- **Not "understand better".** A meta-analysis of 30 studies found only a small benefit of reading while listening (g = .18, and none
+  when readers set their own pace; Clinton-Lisell 2023). Reading without being able to go back lowers comprehension (Schotter, Tran
+  and Rayner 2014).
 
 ## 4. Final Page Copy (Section by Section)
 
@@ -86,36 +92,40 @@ reader knows, and each section names one before it answers it.
 Plain words first: say what it does for the reader. Leave out how it is built (engines, models, chips, milliseconds,
 notarization, file names, version numbers). Licences require the credits, so they stay in the footer.
 
-### Hero: Stop rereading the same line.
-  You get to the end and nothing went in, so you start again. Highlight the text and press ⌥Esc: your Mac reads it aloud and shows you one word at a time.
+### Hero: AI writes faster than you read. Catch up.
+  Claude Code plans, papers, docs, posts. Highlight the text and press ⌥Esc. Hear it at up to 2×, see each word as it is spoken, and get to the end.
   Free · For Macs with an Apple chip, macOS 14 or later
   Pocket Reader is for Mac. Open this page on your Mac to download it.
   This is Michael, one of the app's voices. Press play, or ⌥Esc.
 
-### One word at a time. No line to lose.
-  A full page gives your eyes a hundred places to wander. Word Reader gives them one.
-  You, on the third line. Again.
+### Get through today's pile.
+  At 2×, Pocket Reader covers about 340 words a minute. Most people read about 240.
+  - Claude Code's plan 1,500 words 4 min
+  - The design doc 2,700 words 8 min
+  - That post everyone shared 1,000 words 3 min
+  - The paper behind it 8,000 words 24 min
+  An example day, at 2×.
   Word Reader. The white letter never moves.
-- **Lost your place?**
-  There is no place to lose. The next word comes to you.
-- **Mind wandered off?**
+- **Mind drifting?**
+  The voice keeps moving and takes you with it.
+- **Missed something?**
   One button takes you back a sentence.
+- **Losing your place?**
+  One word at a time. There is no line to lose.
 - **Eyes tired?**
   Close them. The voice keeps reading.
-- **Too slow?**
-  Go up to 2×. The words keep up with the voice.
 
 ### No copying. No pasting.
   Pocket Reader waits in your menu bar and works right where the text is.
 - **Highlight anything.**
-  An article, a PDF, a draft, a long message. Any app on your Mac.
+  An agent's answer, a paper, a pull request, a long thread. Any app on your Mac.
 - **Press ⌥Esc.**
   The voice starts right away. Press ⌥Esc again to stop.
 - **Listen, or follow along.**
   Just listen, or turn on Word Reader in the ⋯ menu to see each word.
 
 ### Some reading is nobody else's business.
-  Contracts, drafts, private messages. The voice lives on your Mac, so the text never leaves it.
+  Internal docs, unreleased plans, private messages. The voice lives on your Mac, so the text never leaves it.
 - **Works offline.**
   On a plane, on a train, with the Wi-Fi off. You only need the internet to download the app and its extras.
 - **No account.**
@@ -125,8 +135,8 @@ notarization, file names, version numbers). Licences require the credits, so the
 - **Stays out of your way.**
   Word Reader floats over any app, and you can keep typing underneath. Drag it wherever you like.
 
-### That article is still open in a tab.
-  Start with that one. Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180 MB.
+### Forty tabs open. Start with one.
+  Pocket Reader is free. You need a Mac with an Apple chip (M1 or newer) and macOS 14 or later; the download is about 180 MB.
   Pocket Reader is for Mac. Open this page on your Mac to download it.
 
 ### Questions
@@ -134,6 +144,8 @@ notarization, file names, version numbers). Licences require the credits, so the
   To read the text you highlight in other apps, it needs what macOS calls Accessibility access. It is the only permission it asks for.
 - **How do I turn on Word Reader?**
   Click Pocket Reader in the menu bar, open the ⋯ menu and choose Word Reader. The first time, it downloads 205 MB, which you can remove from the same menu.
+- **Is it really faster than reading?**
+  At 2×, for most people, yes: about 340 words a minute in our test. Adults read non-fiction at 238 words a minute on average. If you already read faster than that, use it when your eyes are tired or your mind keeps drifting.
 - **Does it send my text anywhere?**
   No. Everything happens on your Mac, and it works without the internet. It only goes online to download extra voices or Word Reader, when you ask for them.
 - **Will it run on my Mac?**
@@ -149,10 +161,10 @@ notarization, file names, version numbers). Licences require the credits, so the
 
 ## 5. Meta Tags
 
-- **Meta title**: `Pocket Reader: stop rereading the same line`
-- **Meta description**: `Highlight any text on your Mac and press Option+Escape. Pocket Reader reads it aloud and shows you one word at a time. Free, and it works offline.`
-- **og:title**: `Pocket Reader | Stop rereading the same line.`
-- **og:description**: `Your Mac reads it aloud and shows you one word at a time. No line to lose.`
+- **Meta title**: `Pocket Reader: AI writes faster than you read. Catch up.`
+- **Meta description**: `For everything engineers have to read now. Highlight it, press Option+Escape, and hear it at up to 2× while you see each word. Free, for Mac.`
+- **og:title**: `Pocket Reader | AI writes faster than you read. Catch up.`
+- **og:description**: `Agent output, papers, posts: hear it at up to 2× and see each word as it is spoken. Free for Mac.`
 
 ---
 
@@ -171,6 +183,6 @@ notarization, file names, version numbers). Licences require the credits, so the
 | Download / FAQ | Only Accessibility permission asked on first launch | Verified app behaviour. |
 | Footer | Made by Mykhaylo Tymofyeyev (`https://tymofyeyev.com`); Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0); VCTK and free-licence datasets (CC BY 4.0, CC0) | Verified credits list. |
 
-- **Rights check**: Every headline, subhead, body sentence, FAQ answer, and demo script line (`site/demo.txt`) is newly written original text. No third-party poems, quotes, or slogans are used. No competing products are named or imitated. No reading-speed, retention, or focus claims are made.
+- **Rights check**: Every headline, subhead, body sentence, FAQ answer, and demo script line (`site/demo.txt`) is newly written original text. No third-party poems, quotes, or slogans are used. No competing products are named or imitated. Reading speed is claimed only with the numbers under "Current message". No retention, comprehension or measured focus claims are made.
 - **Pre-test**: Show the hero above the fold to 5 people for 5 seconds with no explanation; ask what the app does and whether they want to click Play.
 - **Verification checks**: Headless Chromium verification at 1440, 768, 390, and 360 px widths with zero horizontal overflow; focus-letter horizontal center invariance across short and 21-character words; live test of Play, Pause, Back one sentence, Stop, 1.0×–2.0× speed, and `⌥Esc`.
