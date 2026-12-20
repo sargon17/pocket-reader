@@ -6,17 +6,18 @@
 
 #![allow(unsafe_code)]
 
+pub mod model;
 pub mod page;
 pub mod text;
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{CString, c_char, c_void};
 use std::sync::Arc;
 use std::time::Instant;
 
 use rune::embed::LayerHost;
 use rune::{AppSpec, Color, GesturePhase, Key, KeyEvent, Mods, WheelEvent};
 
-use page::{Glide, Page, Placement};
+use page::{Glide, Out, Page, Placement};
 use text::BookText;
 
 /// An sRGB colour with straight alpha, components 0...1.
@@ -40,10 +41,32 @@ impl PRColor {
 pub type PRWake = extern "C" fn(ctx: *mut c_void);
 /// Called on the main thread, from inside a `pr_*` call, when the user did something. See
 /// `PR_EVENT_*`.
-pub type PREvent = extern "C" fn(ctx: *mut c_void, kind: u32, a: i64, b: i64);
+pub type PREvent = extern "C" fn(ctx: *mut c_void, kind: u32, a: i64, b: i64, text: *const c_char);
 
 /// A click on a word of the page: `a` is its UTF-16 offset in the book's text.
 pub const PR_EVENT_WORD_CLICKED: u32 = 1;
+pub const PR_EVENT_SELECT: u32 = 2;
+pub const PR_EVENT_PASTE: u32 = 3;
+pub const PR_EVENT_OPEN_FILE: u32 = 4;
+pub const PR_EVENT_TOGGLE_PLAY: u32 = 5;
+pub const PR_EVENT_BACK: u32 = 6;
+pub const PR_EVENT_FORWARD: u32 = 7;
+pub const PR_EVENT_VOICE: u32 = 8;
+pub const PR_EVENT_SCRUB: u32 = 9;
+pub const PR_EVENT_SCROLLED: u32 = 10;
+pub const PR_EVENT_BACK_TO_WORD: u32 = 11;
+pub const PR_EVENT_MENU: u32 = 12;
+pub const PR_EVENT_CONTENTS: u32 = 13;
+pub const PR_EVENT_CHAPTER: u32 = 14;
+pub const PR_EVENT_DISMISS: u32 = 15;
+pub const PR_EVENT_DISMISS_NOTICE: u32 = 16;
+
+pub const PR_MENU_SPEED: i64 = 1;
+pub const PR_MENU_SHOW: i64 = 2;
+pub const PR_MENU_OPTIONS: i64 = 3;
+pub const PR_MENU_ROW: i64 = 4;
+pub const PR_MENU_BACK: i64 = 5;
+pub const PR_MENU_FORWARD: i64 = 6;
 
 pub const PR_FRAME_DREW: u32 = 1;
 pub const PR_FRAME_ANIMATING: u32 = 2;
@@ -67,7 +90,7 @@ pub struct PRUi {
     host: LayerHost<Page>,
     ctx: *mut c_void,
     on_event: PREvent,
-    events: Vec<(u32, i64, i64)>,
+    events: Vec<Out>,
     press: Option<(f32, f32)>,
 }
 
@@ -132,10 +155,14 @@ fn with<R>(ui: *mut PRUi, f: impl FnOnce(&mut PRUi) -> R) -> Option<R> {
     let (out, events, ctx, on_event) = {
         let ui = unsafe { &mut *ui };
         let out = f(ui);
-        (out, std::mem::take(&mut ui.events), ui.ctx, ui.on_event)
+        let mut events = std::mem::take(&mut ui.events);
+        events.append(&mut ui.host.runtime_mut().state.outbox);
+        (out, events, ui.ctx, ui.on_event)
     };
-    for (kind, a, b) in events {
-        on_event(ctx, kind, a, b);
+    for (kind, a, b, text) in events {
+        // An id with a NUL cannot be a C string; Swift's ids are UUIDs, so it is dropped as NULL.
+        let text = text.and_then(|t| CString::new(t).ok());
+        on_event(ctx, kind, a, b, text.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()));
     }
     Some(out)
 }
@@ -267,7 +294,7 @@ pub extern "C" fn pr_ui_pointer_up(ui: *mut PRUi, x: f32, y: f32, button: u32) {
         let Some((px, py)) = ui.press.take() else { return };
         if (x - px).hypot(y - py) > 4.0 { return; }
         if let Some(offset) = page::offset_at(ui.host.runtime(), x, y) {
-            ui.events.push((PR_EVENT_WORD_CLICKED, offset as i64, 0));
+            ui.events.push((PR_EVENT_WORD_CLICKED, offset as i64, 0, None));
         }
     });
 }
@@ -459,4 +486,34 @@ pub unsafe extern "C" fn pr_page_set_font(ui: *mut PRUi, path: *const c_char) ->
         ok
     })
     .unwrap_or(false)
+}
+
+// MARK: The window
+
+/// Everything the window shows except the page text and the word, as UTF-8 JSON (ui/CONTRACT.md).
+/// A state that does not parse is ignored and the last good one stays.
+///
+/// # Safety
+/// `json` points to `len` bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pr_ui_set_state(ui: *mut PRUi, json: *const u8, len: usize) {
+    // SAFETY: the caller passes `len` readable bytes.
+    let bytes = if json.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(json, len) } };
+    let model = match model::Model::parse(bytes) {
+        Ok(model) => model,
+        Err(error) => return eprintln!("pocket_reader_ui: bad state: {error}"),
+    };
+    with(ui, |ui| {
+        ui.host.runtime_mut().update(move |s, _| {
+            if s.model != model { s.model = model; }
+        });
+    });
+}
+
+/// Where the view stays clear for the title bar's buttons: its height and the traffic lights' width.
+#[unsafe(no_mangle)]
+pub extern "C" fn pr_ui_set_title_bar(ui: *mut PRUi, height: f32, traffic_lights_width: f32) {
+    with(ui, |ui| {
+        ui.host.runtime_mut().update(|s, _| s.title_bar = (height.max(0.0), traffic_lights_width.max(0.0)));
+    });
 }

@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use rune::{Color, ColorSpan, Cx, El, Family, GrowthSpec, ScrollSpec, TextHighlight, TextStyle, Tx, col, text};
 
+use crate::model::Model;
 use crate::text::{BookText, Ink, Shade};
 
 /// Where the line being read stays, from the top of the page.
@@ -67,7 +68,16 @@ pub struct Page {
     pub glide: Option<Glide>,
     /// The serif the text is set in, once registered (`use_font`); the sans slot until then.
     pub family: Family,
+    /// What Swift last sent through `pr_ui_set_state`.
+    pub model: Model,
+    /// Height of the title bar and width its traffic lights take, from `pr_ui_set_title_bar`.
+    pub title_bar: (f32, f32),
+    /// Events the views raised; `lib.rs` hands them to Swift after the call that caused them.
+    pub outbox: Vec<Out>,
 }
+
+/// An event for Swift: kind, a, b, text.
+pub type Out = (u32, i64, i64, Option<String>);
 
 /// The system serif, New York. Its family is hidden from the font lists, so it is registered from
 /// its file.
@@ -108,6 +118,9 @@ impl Default for Page {
             measured: None,
             glide: None,
             family: Family::Sans,
+            model: Model::default(),
+            title_bar: (28.0, 78.0),
+            outbox: Vec::new(),
         }
     }
 }
