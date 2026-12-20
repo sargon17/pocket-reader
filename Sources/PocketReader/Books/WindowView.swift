@@ -178,6 +178,9 @@ final class WindowView: RuneView, WindowPresenter {
         return true
     }
 
+    /// Edit > Paste in the menu bar (the menu also takes ⌘V before the view does): add the clipboard as a text.
+    @objc func paste(_ sender: Any?) { controller.perform(.paste) }
+
     private func key(_ event: NSEvent) -> WindowCommand? {
         WindowCommand.key(code: event.keyCode, characters: event.charactersIgnoringModifiers, modifiers: event.modifierFlags,
                           overlayOpen: controller.overlayOpen)
