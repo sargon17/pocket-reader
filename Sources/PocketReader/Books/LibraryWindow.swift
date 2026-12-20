@@ -9,7 +9,10 @@ import UniformTypeIdentifiers
 final class Books {
     static let shared = Books()
 
-    let library = Library.shared
+    let library: Library
+    /// Tests give it a library in a temporary folder.
+    init(library: Library) { self.library = library }
+    convenience init() { self.init(library: .shared) }
     var selection: UUID? { didSet { if selection != oldValue { open(selection) } } }
     private(set) var reader: Reader?
     private(set) var isImporting = false
