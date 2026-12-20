@@ -230,6 +230,8 @@ private struct MoreMenu: View {
 
     var body: some View {
         Menu {
+            Button("Open Library…") { LibraryWindow.shared.show() }
+            Divider()
             Picker("Voice", selection: Binding(get: { state.voice }, set: { state.selectVoice($0) })) {
                 ForEach(state.voices.voices) { voice in
                     Text("\(voice.name) · \(state.voices.availability(of: voice).label)").tag(voice.id)

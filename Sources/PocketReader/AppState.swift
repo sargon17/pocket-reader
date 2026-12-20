@@ -80,6 +80,7 @@ final class AppState: ObservableObject {
             return
         }
         lastMessage = ""
+        Books.shared.pause() // one voice at a time
         var id = voice
         var file = voices.fileURL(for: id)
         if file == nil {

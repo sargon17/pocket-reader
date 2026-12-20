@@ -23,6 +23,27 @@ open "build/Pocket Reader.app"  # or copy it to /Applications first
 `swift build` and `swift test` work without the engine; the app then shows an engine error in the menu.
 To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](docs/RELEASING.md).
 
+## Library
+
+**⋯ › Open Library…** in the menu (or opening the app again from Finder or the Dock) shows a window with your texts.
+Paste a text (**⌘V**), open a PDF, EPUB, text or Markdown file (**⌘O**, drop it on the window, or **Open With**),
+and the app keeps the word where you stopped in each one. Opening the same file again keeps the place. Scanned
+PDFs and copy-protected or locked files do not open, and the app says why.
+
+- **Three views** (⌘1, ⌘2, ⌘3): a page that scrolls up with the voice, with the word being read in the accent
+  colour; one word at a time; or the cover. A click on a word reads from there.
+- **Voice on or off** (M). Without the voice the words move at a pace you choose, in words a minute.
+- **Contents** (⌘T): chapters from the EPUB contents, the PDF outline or Markdown headings, the page you are on, the
+  pages read today and the pages an hour. A page is a real PDF page, or 1,500 characters elsewhere.
+- **Keys:** Space plays and pauses, ← and → go a sentence back and forward, ⌘[ and ⌘] a chapter, ⌘+ and ⌘− change
+  the text size. The media keys and Now Playing work too.
+- The speed and the voice are the ones of the menu bar. **Mac Voice** in the reader's options reads with the
+  system voice; the app also falls back to it when Pocket TTS fails. **Credits** lists the makers of the voices.
+
+The texts are in `~/Library/Application Support/PocketReader/Library`, in the same format as the iPhone app.
+`ReaderCore/` is the text, EPUB, PDF, Markdown, chapter, page and word-timing code shared with the iPhone app
+(`swift test --package-path ReaderCore`).
+
 ## Voices
 
 **Michael** is bundled. The other voices download on first use (about 3 MB each): pick one in the menu
