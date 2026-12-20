@@ -287,3 +287,18 @@ fn the_header_defines_match_the_rust_constants() {
     rust_sorted.sort();
     assert_eq!(defined, rust_sorted);
 }
+
+#[test]
+fn the_contents_panel_opens_on_the_current_chapter() {
+    let mut rt = runtime("reading");
+    let mut model = fixtures::model("contents", "");
+    let contents = &mut model.reader.as_mut().unwrap().contents;
+    contents.chapters = (0..60)
+        .map(|i| crate::model::Chapter { title: format!("Chapter {i}"), page: format!("{}", i * 9), level: 0, current: i == 50 })
+        .collect();
+    rt.update(move |s, tx| apply_model(s, tx, model));
+    tick(&mut rt);
+    let panel = rect(&rt, "chapters");
+    let row = rect(&rt, "chapter-50");
+    assert!(row[1] >= panel[1] && row[1] + row[3] <= panel[1] + panel[3], "the current chapter {row:?} shows in the list {panel:?}");
+}

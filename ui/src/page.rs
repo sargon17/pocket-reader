@@ -234,7 +234,8 @@ pub fn content(s: &Page) -> El {
             |_: &Page, i, emit| emit(&format!("p{i}")),
             |s: &Page, i| s.row(i),
         );
-    col().key(PAGE).w_full().h_full().items_center().scroll(ScrollSpec { stick_bottom: false }).child(rows)
+    // The text fades out over its top 24 points, where it goes under the header.
+    col().key(PAGE).w_full().h_full().items_center().scroll(ScrollSpec { stick_bottom: false }).mask_fade_y(24.0 / h.max(1.0), 0.0).child(rows)
 }
 
 /// Asks for the word's line to be put on the reading line in this transaction: at once, or measured

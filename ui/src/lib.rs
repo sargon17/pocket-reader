@@ -602,7 +602,10 @@ pub unsafe extern "C" fn pr_ui_set_state(ui: *mut PRUi, json: *const u8, len: us
 fn apply_model(s: &mut Page, tx: &mut rune::Tx, model: model::Model) {
     let follows = |m: &model::Model| m.reader.as_ref().is_none_or(|r| r.follows);
     let (was, now) = (follows(&s.model), follows(&model));
+    let open = |m: &model::Model| m.reader.as_ref().is_some_and(|r| r.contents.open);
+    let opened = !open(&s.model) && open(&model);
     s.model = model;
+    if opened { window::show_current_chapter(s, tx); }
     if was != now && s.follows != now {
         s.follows = now;
         s.glide = None;

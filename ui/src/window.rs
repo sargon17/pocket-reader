@@ -274,7 +274,21 @@ fn header_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     }
     let contents = glyph_button(p, "contents", &g::CONTENTS, 15.0, BUTTON, p.secondary, "Contents", |s| s.emit(PR_EVENT_CONTENTS, 0, 0, None));
     let options = glyph_button(p, "options", &g::OPTIONS, 15.0, BUTTON, p.secondary, "Options", menu_press(cx, "options", PR_MENU_OPTIONS));
-    row().key("header").pin(Some(0.0), Some(0.0), Some(0.0), None).h(s.header()).px(20.0).pr(14.0).items_center().gap(2.0).child(titles).child(contents).child(options)
+    // The same backdrop as the control bar, with a hairline where the page goes under it.
+    row()
+        .key("header")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .h(s.header())
+        .px(20.0)
+        .pr(14.0)
+        .items_center()
+        .gap(2.0)
+        .fill(p.bar)
+        .backdrop_blur(24.0)
+        .child(el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(0.5).fill(p.separator))
+        .child(titles)
+        .child(contents)
+        .child(options)
 }
 
 // MARK: The text views
@@ -311,9 +325,10 @@ fn cover_view(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     let (bw, bh) = fit_box(aspect, (w - 64.0).max(1.0), side);
     let reduce = cx.is_reduced_motion() || s.reduce_motion;
     let k = if r.playing || reduce { 1.0 } else { 0.92 };
-    let shadow = if p.dark { 0.5 } else { 0.25 };
+    // On a dark page a wide black shadow reads as a halo: closer and lighter there.
+    let (y, blur, alpha) = if p.dark { (6.0, 22.0, 0.3) } else { (12.0, 48.0, 0.25) };
     let c = cover(s, p, r.cover.as_deref(), &r.title, None, bw, bh)
-        .shadow(12.0, 48.0, Color::BLACK.alpha(shadow))
+        .shadow(y, blur, Color::BLACK.alpha(alpha))
         .scale(k)
         .scale_motion(Spring::new(0.4, 0.0));
     let view = col().key("cover").pin(Some(0.0), Some(s.header()), Some(0.0), Some(BAR_H)).center().cursor(Cursor::Pointer).child(c);
@@ -481,6 +496,18 @@ fn control_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
 
 fn scrim(key: &'static str, color: Color) -> El {
     pressable(el().key(key).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).fill(color), |s| s.emit(PR_EVENT_DISMISS, 0, 0, None))
+}
+
+/// Where the current chapter's row sits when the contents panel opens: a little above the middle
+/// of its list.
+const CURRENT_CHAPTER_Y: f32 = 120.0;
+
+/// The contents panel just opened: scroll its list to the current chapter.
+pub fn show_current_chapter(s: &Page, tx: &mut Tx) {
+    let Some(r) = &s.model.reader else { return };
+    if let Some(i) = r.contents.chapters.iter().position(|c| c.current) {
+        tx.scroll_key_center_at(format!("chapter-{i}"), CURRENT_CHAPTER_Y);
+    }
 }
 
 fn contents_panel(s: &Page, p: &Pal, r: &Reader) -> El {
