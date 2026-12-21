@@ -7,7 +7,7 @@ The C interface is `c/include/pocket_reader_ui.h`; this file describes the JSON 
 
 | Rune (ui/src) | Swift (Sources/PocketReader) |
 |---|---|
-| Sidebar: the Home row, rows with cover, title, author, detail; a grey selection; "No texts"; Paste and Open File… in a bar at its bottom | The `NSWindow`, its title (for ⌘-Tab, Mission Control, VoiceOver), the traffic lights, an empty unified toolbar that makes the title bar as tall as the header |
+| Sidebar: the Library row (the home view), rows with cover, title, author, detail; a grey selection; "No texts"; Paste and Open File… in a bar at its bottom | The `NSWindow`, its title (for ⌘-Tab, Mission Control, VoiceOver), the traffic lights, an empty unified toolbar that makes the title bar as tall as the header |
 | The sidebar toggle, the first control of the header (always there), the sidebar's slide | Whether the sidebar shows (`sidebarShown`, UserDefaults "sidebarShown"), ⌃⌘S, View > Show/Hide Sidebar |
 | Focus while listening: the timer, the fades, the progress line, the zones | `chromeHeld` (menu, panel, sheet, window not key) and `pr_ui_show_chrome` on every key |
 | Home view (no text selected): the Continue card (the first item started and not finished, with Play) and the shelf of covers; the empty state when there are no texts | `NSOpenPanel`, the drop destination, the refusal and delete `NSAlert` sheets |

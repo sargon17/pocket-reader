@@ -208,12 +208,12 @@ fn sidebar(s: &Page, cx: &mut Cx<Page>, p: &Pal, width: f32, _h: f32) -> El {
         .child(bottom)
 }
 
-/// The Home row above the texts: selected while no text is.
+/// The Library row above the texts: selected while no text is.
 fn home_row(p: &Pal, selected: bool) -> El {
     let mut r = row()
         .key("home")
         .role("row")
-        .label("Home")
+        .label("Library")
         .w_full()
         .px(8.0)
         .pb(6.0)
@@ -230,7 +230,7 @@ fn home_row(p: &Pal, selected: bool) -> El {
                 .fill(if selected { p.selected } else { Color::TRANSPARENT })
                 .hover_fill(if selected { p.selected } else { p.hover })
                 .child(icon(&g::HOME, 16.0).color(p.secondary))
-                .child(text("Home").font(SANS(13.0, 500.0)).color(p.label)),
+                .child(text("Library").font(SANS(13.0, 500.0)).color(p.label)),
         );
     r = r.cursor(Cursor::Pointer);
     pressable(r, |s| s.emit(PR_EVENT_HOME, 0, 0, None))
@@ -341,7 +341,7 @@ fn empty_state(s: &Page, p: &Pal) -> El {
 
 // MARK: Home
 
-/// The home view's header: the sidebar toggle and "Home", on the same backdrop as the reader's.
+/// The home view's header: the sidebar toggle and "Library", on the same backdrop as the reader's.
 fn home_header(s: &Page, p: &Pal) -> El {
     row()
         .key("home-header")
@@ -354,7 +354,7 @@ fn home_header(s: &Page, p: &Pal) -> El {
         .backdrop_blur(24.0)
         .child(el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(0.5).fill(p.separator))
         .child(sidebar_toggle(s, p))
-        .child(text("Home").font(SANS(13.0, 600.0)).color(p.label).ml(8.0))
+        .child(text("Library").font(SANS(13.0, 600.0)).color(p.label).ml(8.0))
 }
 
 /// The widest the home view's column gets, and the space between shelf tiles.

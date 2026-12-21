@@ -66,7 +66,7 @@ enum WindowCommand: Equatable {
         case PR_EVENT_DISMISS: return .dismiss
         case PR_EVENT_DISMISS_NOTICE: return .dismissNotice
         case PR_EVENT_TOGGLE_SIDEBAR: return .toggleSidebar
-        // The Home row: no text selected, so the home view shows.
+        // The Library row: no text selected, so the home view shows.
         case PR_EVENT_HOME: return .select(nil)
         case PR_EVENT_PLAY_ITEM: return text.flatMap(UUID.init(uuidString:)).map { .playItem($0) }
         default: return nil

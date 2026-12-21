@@ -526,7 +526,7 @@ fn home_shows_the_text_to_continue_and_the_shelf() {
     let detail = rect(&rt, "detail");
     assert!(column[2] <= crate::window::HOME_W, "{column:?}");
     assert!(((column[0] + column[2] / 2.0) - (detail[0] + detail[2] / 2.0)).abs() < 1.0, "{column:?}");
-    // The header has the sidebar toggle; the Home row is selected and goes home.
+    // The header has the sidebar toggle; the Library row is selected and goes home.
     assert!(rt.presented("sidebar-toggle").is_some());
     assert_eq!(click(&mut rt, "home"), vec![(PR_EVENT_HOME, 0, 0, None)]);
 }

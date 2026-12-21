@@ -338,7 +338,7 @@ final class WindowView: RuneView, WindowPresenter {
             element("sidebar-toggle", state.sidebarShown ? "Hide Sidebar" : "Show Sidebar") { _ in .toggleSidebar }
             element("paste", "Paste") { _ in .paste }
             element("open", "Open File…") { _ in .openFile }
-            element("home", "Home", value: state.selection == nil ? "Selected" : nil) { _ in .select(nil) }
+            element("home", "Library", value: state.selection == nil ? "Selected" : nil) { _ in .select(nil) }
             for item in state.items {
                 let label = [item.title, item.author, item.detail].compactMap { $0 }.joined(separator: ", ")
                 element("row-" + item.id, label, value: state.selection == item.id ? "Selected" : nil) { _ in .select(UUID(uuidString: item.id)) }
