@@ -229,7 +229,7 @@ fn home_row(p: &Pal, selected: bool) -> El {
                 .cursor(Cursor::Pointer)
                 .fill(if selected { p.selected } else { Color::TRANSPARENT })
                 .hover_fill(if selected { p.selected } else { p.hover })
-                .child(icon(&g::HOME, 16.0).color(p.secondary))
+                .child(icon(&g::BOOKS, 16.0).color(p.secondary))
                 .child(text("Library").font(SANS(13.0, 500.0)).color(p.label)),
         );
     r = r.cursor(Cursor::Pointer);
@@ -373,7 +373,8 @@ fn home(s: &Page, cx: &mut Cx<Page>, p: &Pal) -> El {
     let columns = (((width + TILE_GAP) / (TILE_W + TILE_GAP)).floor() as usize).max(1);
     let tile_w = ((width - TILE_GAP * (columns - 1) as f32) / columns as f32).min(TILE_W * 1.25);
     let rows = m.items.chunks(columns).map(|chunk| row().w_full().gap(TILE_GAP).items_start().children(chunk.iter().map(|item| shelf_tile(s, cx, p, item, tile_w))));
-    column = column.child(col().gap(12.0).child(section_label(p, "Library")).child(col().key("shelf").w_full().gap(28.0).children(rows)));
+    // No heading: the header already says Library.
+    column = column.child(col().key("shelf").w_full().gap(28.0).children(rows));
     col()
         .key("home")
         .pin(Some(0.0), Some(s.header()), Some(0.0), Some(0.0))

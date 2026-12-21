@@ -30,4 +30,4 @@ glyph!(SPINNER, r#"<path d="M12 3.4a8.6 8.6 0 1 1-8.6 8.6" fill="none" stroke="c
 glyph!(TEXT_COVER, r#"<path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>"#);
 // SF Symbols' "sidebar.left": a rounded window with a pane on its left.
 glyph!(SIDEBAR, r#"<rect x="3.2" y="4.6" width="17.6" height="14.8" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.4 5v14" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.6 8.4h1.6M5.6 11h1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>"#);
-glyph!(HOME, r#"<path d="M4.6 10.4L12 4.4l7.4 6v8.8a.9.9 0 0 1-.9.9h-4.1v-5.6h-4.8v5.6H5.5a.9.9 0 0 1-.9-.9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>"#);
+glyph!(BOOKS, r#"<rect x="3.6" y="4.4" width="4.4" height="15.2" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="9.6" y="4.4" width="4.4" height="15.2" rx="1.1" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15.9 6.3l3.6-1 3.4 13.5-3.6 1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>"#);
