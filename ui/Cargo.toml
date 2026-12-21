@@ -1,0 +1,50 @@
+[package]
+name = "pocket_reader_ui"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "What Rune draws in Pocket Reader's library window, behind a small C interface (c/include/pocket_reader_ui.h)."
+
+[lib]
+# An rlib, so the headless preview (preview/) depends on this crate and renders with the app's Rune
+# features. scripts/build-ui.sh builds the staticlib the Swift app links (`cargo rustc --crate-type
+# staticlib`): with both types in one build the staticlib lost thin LTO and grew from 37 to 199 MB.
+crate-type = ["rlib"]
+
+[dependencies]
+# Pinned: Rune is pre-release and `dev` moves daily.
+rune = { git = "https://github.com/anomalyco/rune", rev = "0197d11ed457a23d5e61760fb2156a2019433f50", default-features = false, features = [
+    "full-runtime",
+    "metal-backend",
+    "embedded-fonts",
+    "text-full",
+    "virtual-list",
+    # Also carries the post-layout highlight reads the follow scroll measures with (a no-op stub without it).
+    "text-selection",
+    "retained-paint",
+    # Not "partial-damage": it repaints only what changed onto the last frame's pixels, and in this
+    # embedded CAMetalLayer the page then kept stale text after a scroll (seen in the app).
+    "accessibility",
+    # The glyphs (glyphs.rs) are SVG icons, and covers are JPEG or PNG files: without these the app
+    # drew no glyphs and no covers (the headless preview has Rune's default features, so it did).
+    "icons",
+    "png",
+    "jpeg",
+    "layer-effects",
+] }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+# Fixture states for tests and the headless preview.
+fixtures = []
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+debug = false
+
+[workspace]
