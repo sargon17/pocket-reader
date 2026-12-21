@@ -47,6 +47,8 @@ pub struct Item {
     pub author: Option<String>,
     pub detail: String,
     pub cover: Option<String>,
+    /// How far, 0 to 1 (the home view's Continue card).
+    pub progress: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

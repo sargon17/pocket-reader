@@ -10,6 +10,8 @@ struct WindowState: Encodable, Equatable {
         var author: String?
         var detail: String
         var cover: String?
+        /// How far, 0 to 1: the home view's Continue card picks the first text started and not finished.
+        var progress: Double
     }
 
     struct Empty: Encodable, Equatable {
@@ -111,7 +113,7 @@ extension WindowState {
         return WindowState(
             items: library.items.map { item in
                 Item(id: item.id.uuidString, title: item.title, author: item.author, detail: detail(item, settings: settings),
-                     cover: cover(item))
+                     cover: cover(item), progress: item.progress.isFinite ? min(max(item.progress, 0), 1) : 0)
             },
             selection: selection?.uuidString,
             importing: importing,

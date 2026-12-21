@@ -7,10 +7,10 @@ The C interface is `c/include/pocket_reader_ui.h`; this file describes the JSON 
 
 | Rune (ui/src) | Swift (Sources/PocketReader) |
 |---|---|
-| Sidebar: toolbar (Paste, Open File…), rows with cover, title, author, detail; selection; "No texts" | The `NSWindow`, its title (for ⌘-Tab, Mission Control, VoiceOver), the traffic lights |
-| The sidebar toggle right of the traffic lights (always there), the sidebar's slide | Whether the sidebar shows (`sidebarShown`, UserDefaults "sidebarShown"), ⌃⌘S, View > Show/Hide Sidebar |
+| Sidebar: the Home row, rows with cover, title, author, detail; a grey selection; "No texts"; Paste and Open File… in a bar at its bottom | The `NSWindow`, its title (for ⌘-Tab, Mission Control, VoiceOver), the traffic lights, an empty unified toolbar that makes the title bar as tall as the header |
+| The sidebar toggle, the first control of the header (always there), the sidebar's slide | Whether the sidebar shows (`sidebarShown`, UserDefaults "sidebarShown"), ⌃⌘S, View > Show/Hide Sidebar |
 | Focus while listening: the timer, the fades, the progress line, the zones | `chromeHeld` (menu, panel, sheet, window not key) and `pr_ui_show_chrome` on every key |
-| Empty state ("Nothing to read yet" / "Pick a text", Paste Text, Open File…) | `NSOpenPanel`, the drop destination, the refusal and delete `NSAlert` sheets |
+| Home view (no text selected): the Continue card (the first item started and not finished, with Play) and the shelf of covers; the empty state when there are no texts | `NSOpenPanel`, the drop destination, the refusal and delete `NSAlert` sheets |
 | Reader header: title, subtitle, Contents and Options buttons | Native `NSMenu`s for PR_MENU_* (speed, show, options, row, chapter) at the given point |
 | Page (as in the spike), One Word, Cover views | Every keyboard shortcut (Space, ←, →, ⌘[, ⌘], M, ⌘+, ⌘−, ⌘1–3, ⌘T, ⌘V, ⌘O, Delete, Esc) |
 | Notice capsule and "Back to the Word" capsule | `Books`, `Reader`, `Library`, `BookSpeaker`, media keys, Now Playing |
@@ -28,9 +28,11 @@ while dragging, animations. Every label is a ready string from Swift; Rune does 
   page label, then the time left; the transport (voice, back, play, forward, show) and the speed
   always show. Check at 720, 900 and 1400 pt wide.
 - The text column is at most 660 pt wide, centred. Readable in light, dark and high contrast.
+- The title bar is as tall as the header (Swift's empty unified toolbar), so the traffic lights and
+  the header's controls share one middle line.
+- No accent colour in the chrome: the selection is a grey fill. The only colour is the spoken word.
 - With the sidebar hidden the reader takes the whole width (the column still at most 660 pt,
-  centred), the sidebar toggle stays right of the traffic lights and the header's title starts right
-  of it. The toggle's click slides the sidebar (200 ms ease-out, none with Reduce Motion); ⌃⌘S and
+  centred), the header starts right of the traffic lights, with the sidebar toggle first. The toggle's click slides the sidebar (200 ms ease-out, none with Reduce Motion); ⌃⌘S and
   the View menu switch it at once.
 
 ## Focus while listening
@@ -55,7 +57,7 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
 {
   "items": [
     { "id": "UUID", "title": "Pride and Prejudice", "author": "Jane Austen", "detail": "12% · 5 h 10 min left",
-      "cover": "/abs/path/cover.jpg" }
+      "cover": "/abs/path/cover.jpg", "progress": 0.12 }
   ],
   "selection": "UUID",
   "importing": false,

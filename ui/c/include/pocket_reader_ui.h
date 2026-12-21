@@ -68,10 +68,14 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 #define PR_EVENT_DISMISS 15u
 /// The notice capsule was clicked.
 #define PR_EVENT_DISMISS_NOTICE 16u
-/// The sidebar toggle right of the traffic lights: Swift flips `sidebarShown` in the state. The
+/// The sidebar toggle at the start of the header: Swift flips `sidebarShown` in the state. The
 /// change that answers it slides (200 ms); any other change of `sidebarShown` (⌃⌘S, View menu)
 /// lands at once.
 #define PR_EVENT_TOGGLE_SIDEBAR 17u
+/// The Home row in the sidebar: clear the selection, so the home view shows.
+#define PR_EVENT_HOME 18u
+/// Play on the home view's Continue card: text = the item id. Open it and play.
+#define PR_EVENT_PLAY_ITEM 19u
 
 /// PR_EVENT_MENU kinds.
 #define PR_MENU_SPEED 1u

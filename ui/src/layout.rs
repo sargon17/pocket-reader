@@ -48,8 +48,6 @@ pub fn pane(window: (f32, f32), header: f32, sidebar: f32) -> (f32, f32) {
     ((window.0 - sidebar).max(1.0), (window.1 - header).max(1.0))
 }
 
-/// The sidebar toggle, right of the traffic lights: its left edge.
-pub fn sidebar_button_x(traffic_lights_width: f32) -> f32 { traffic_lights_width.max(8.0) + 6.0 }
 
 /// A menu's anchor packed as the header says: `(x << 32) | (y & 0xffffffff)`, whole points.
 pub fn pack_point(x: f32, y: f32) -> i64 { ((x.round() as i32 as i64) << 32) | (y.round() as i32 as u32 as i64) }

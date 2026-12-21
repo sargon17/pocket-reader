@@ -65,6 +65,7 @@ final class WindowStateTests: XCTestCase {
         XCTAssertNil(items[0]["cover"], "a pasted text has no cover file")
         let detail = try XCTUnwrap(items[0]["detail"] as? String)
         XCTAssertTrue(detail.hasPrefix("50% · ") && detail.hasSuffix(" left"), detail)
+        XCTAssertEqual(items[0]["progress"] as? Double, 0.5, "the home view's Continue card reads it")
         XCTAssertEqual(json["selection"] as? String, item.id.uuidString)
         XCTAssertEqual(json["importing"] as? Bool, true)
         XCTAssertEqual(json["dropTarget"] as? Bool, true)

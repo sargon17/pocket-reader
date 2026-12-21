@@ -81,7 +81,7 @@ macro_rules! scenes {
         })),*];
     };
 }
-scenes!("contents", "contents-empty", "cover-paused", "cover-plain", "cover-playing", "credits", "drop", "empty", "importing", "loading", "long", "longword", "notice", "pick", "playing", "reading", "scrolled", "word", "rest", "rest-nosidebar", "nosidebar");
+scenes!("contents", "contents-empty", "cover-paused", "cover-plain", "cover-playing", "credits", "drop", "empty", "importing", "loading", "long", "longword", "notice", "home", "home-nosidebar", "playing", "reading", "scrolled", "word", "rest", "rest-nosidebar", "nosidebar");
 
 fn poll(s: &mut Page, clock: f64, tx: &mut Tx) -> bool {
     if s.family == rune::Family::Sans {

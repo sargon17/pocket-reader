@@ -25,6 +25,8 @@ final class WindowController {
 
     /// The book (Books.generation) react() last opened.
     private var openedBook: Int?
+    /// Play on the Continue card: the text plays once it is open.
+    private var playOnOpen = false
     /// The voice's speed the reader last heard of. It is shared with the menu bar, so it can change
     /// outside this window; the voice and the look change only here (perform).
     private var lastRate: Float?
@@ -76,7 +78,9 @@ final class WindowController {
             openedBook = books.generation
             local.contentsOpen = false
             local.scrubbing = nil
-            if let reader = books.reader { Task { await reader.open() } }
+            let play = playOnOpen
+            playOnOpen = false
+            if let reader = books.reader { Task { await reader.open(); if play { reader.play() } } }
         }
         if let last = lastRate, last != settings.rate { books.reader?.rateChanged() }
         lastRate = settings.rate
@@ -90,6 +94,11 @@ final class WindowController {
         case .jump(let offset):
             if let reader, offset >= 0, offset < reader.book.length { reader.jump(to: offset) }
         case .select(let id): books.selection = id
+        case .playItem(let id):
+            if books.selection == id, let reader { reader.play() } else {
+                playOnOpen = true
+                books.selection = id
+            }
         case .paste: books.paste()
         case .openFile: presenter?.openFile()
         case .togglePlay: reader?.toggle()

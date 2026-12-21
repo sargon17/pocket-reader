@@ -19,6 +19,10 @@ pub const PR_EVENT_DISMISS: u32 = 15;
 pub const PR_EVENT_DISMISS_NOTICE: u32 = 16;
 /// The sidebar toggle in the toolbar: Swift flips `sidebarShown`.
 pub const PR_EVENT_TOGGLE_SIDEBAR: u32 = 17;
+/// The Home row in the sidebar: Swift clears the selection, and the home view shows.
+pub const PR_EVENT_HOME: u32 = 18;
+/// Play on the home view's Continue card: text = the item id. Swift opens it and plays.
+pub const PR_EVENT_PLAY_ITEM: u32 = 19;
 
 pub const PR_MENU_SPEED: i64 = 1;
 pub const PR_MENU_SHOW: i64 = 2;

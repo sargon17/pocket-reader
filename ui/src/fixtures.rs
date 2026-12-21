@@ -41,7 +41,8 @@ fn patches() -> Vec<(&'static str, Value)> {
         ("credits", json!({ "credits": credits })),
         ("drop", json!({ "dropTarget": true })),
         ("importing", json!({ "importing": true })),
-        ("pick", json!({ "selection": null, "reader": null, "empty": { "title": "Pick a text" } })),
+        ("home", json!({ "selection": null, "reader": null })),
+        ("home-nosidebar", json!({ "selection": null, "reader": null, "sidebarShown": false })),
         ("empty", json!({ "items": [], "selection": null, "reader": null })),
     ]
 }

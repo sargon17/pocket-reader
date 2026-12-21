@@ -268,7 +268,7 @@ fn the_header_defines_match_the_rust_constants() {
     let rust: Vec<(&str, i64)> = table![
         PR_EVENT_WORD_CLICKED, PR_EVENT_SELECT, PR_EVENT_PASTE, PR_EVENT_OPEN_FILE, PR_EVENT_TOGGLE_PLAY, PR_EVENT_BACK,
         PR_EVENT_FORWARD, PR_EVENT_VOICE, PR_EVENT_SCRUB, PR_EVENT_SCROLLED, PR_EVENT_BACK_TO_WORD, PR_EVENT_MENU,
-        PR_EVENT_CONTENTS, PR_EVENT_CHAPTER, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE, PR_EVENT_TOGGLE_SIDEBAR,
+        PR_EVENT_CONTENTS, PR_EVENT_CHAPTER, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE, PR_EVENT_TOGGLE_SIDEBAR, PR_EVENT_HOME, PR_EVENT_PLAY_ITEM,
         PR_MENU_SPEED, PR_MENU_SHOW, PR_MENU_OPTIONS, PR_MENU_ROW, PR_MENU_BACK, PR_MENU_FORWARD,
         PR_FRAME_DREW, PR_FRAME_ANIMATING, PR_MOD_SHIFT, PR_MOD_CONTROL, PR_MOD_OPTION, PR_MOD_COMMAND,
         PR_PHASE_NONE, PR_PHASE_BEGAN, PR_PHASE_CHANGED, PR_PHASE_ENDED, PR_PHASE_CANCELLED,
@@ -485,16 +485,61 @@ fn the_sidebar_toggle_asks_swift_and_hidden_the_reader_takes_the_whole_width() {
     let rows = rect(&rt, "rows");
     assert!(rows[2] <= page::COLUMN + 2.0 * page::MARGIN + 0.5, "{rows:?}");
     assert!(((rows[0] + rows[2] / 2.0) - w / 2.0).abs() < 1.0, "centred: {rows:?}");
-    // The toggle stays right of the traffic lights, and the header's title clears it.
+    // The toggle comes right after the traffic lights, on their row: the middle of the title bar,
+    // which the toolbar makes as tall as the header.
     let toggle = rect(&rt, "sidebar-toggle");
     assert!(toggle[0] >= 78.0 && toggle[0] + toggle[2] < 130.0, "{toggle:?}");
+    assert_eq!(toggle[1] + toggle[3] / 2.0, rt.state.title_bar.0 / 2.0, "{toggle:?}");
     assert_eq!(click(&mut rt, "sidebar-toggle"), vec![(PR_EVENT_TOGGLE_SIDEBAR, 0, 0, None)]);
     rt.state.sidebar.slide_next = false;
     // From the keyboard or the menu: at once.
     model.sidebar_shown = true;
     set_state(&mut rt, model);
     run(&mut rt, 1.0 / 60.0);
-    assert_eq!(rect(&rt, "detail")[0], layout::sidebar_width(w));
+    let sidebar = layout::sidebar_width(w);
+    assert_eq!(rect(&rt, "detail")[0], sidebar);
+    // With the sidebar shown, the toggle is the header's first control, out of the sidebar.
+    let toggle = rect(&rt, "sidebar-toggle");
+    assert!(toggle[0] >= sidebar && toggle[0] < sidebar + 20.0, "{toggle:?}");
+    // Paste and Open sit in the bar at the bottom of the sidebar.
+    let bar = rect(&rt, "sidebar-bar");
+    assert_eq!((bar[0], bar[1] + bar[3]), (0.0, h), "{bar:?}");
+    for key in ["paste", "open"] {
+        let r = rect(&rt, key);
+        assert!(r[1] >= bar[1] && r[0] + r[2] < sidebar / 2.0, "{key}: {r:?}");
+    }
+}
+
+#[test]
+fn home_shows_the_text_to_continue_and_the_shelf() {
+    let mut rt = runtime_at("home", (1400.0, 800.0));
+    assert!(rt.presented("header").is_none(), "no reader");
+    // The first text started and not finished, in the order Swift sends (last opened first).
+    assert_eq!(click(&mut rt, "continue-play"), vec![(PR_EVENT_PLAY_ITEM, 0, 0, Some("A".into()))]);
+    // Every text is on the shelf, and a tile opens its text.
+    for id in ["A", "B", "C", "D", "E"] {
+        assert!(rt.presented(&format!("tile-{id}")).is_some(), "tile {id}");
+    }
+    assert_eq!(click(&mut rt, "tile-D"), vec![(PR_EVENT_SELECT, 0, 0, Some("D".into()))]);
+    // The column stays at most HOME_W wide, centred in the pane.
+    let column = rect(&rt, "home-column");
+    let detail = rect(&rt, "detail");
+    assert!(column[2] <= crate::window::HOME_W, "{column:?}");
+    assert!(((column[0] + column[2] / 2.0) - (detail[0] + detail[2] / 2.0)).abs() < 1.0, "{column:?}");
+    // The header has the sidebar toggle; the Home row is selected and goes home.
+    assert!(rt.presented("sidebar-toggle").is_some());
+    assert_eq!(click(&mut rt, "home"), vec![(PR_EVENT_HOME, 0, 0, None)]);
+}
+
+#[test]
+fn home_without_a_text_started_has_no_continue_card() {
+    let mut rt = runtime_at("home", (900.0, 600.0));
+    let mut model = fixtures::model("home", "");
+    for item in &mut model.items { item.progress = if item.progress >= 1.0 { 1.0 } else { 0.0 }; }
+    set_state(&mut rt, model);
+    run(&mut rt, 0.1);
+    assert!(rt.presented("continue").is_none());
+    assert!(rt.presented("tile-A").is_some());
 }
 
 #[test]

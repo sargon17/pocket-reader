@@ -104,6 +104,12 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         }
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        // An empty unified toolbar: the title bar is as tall as Rune's header, so the traffic lights sit on
+        // the header's middle with the header's buttons.
+        let toolbar = NSToolbar(identifier: "Library")
+        toolbar.showsBaselineSeparator = false
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
         window.contentMinSize = NSSize(width: 720, height: 480)
         window.makeFirstResponder(view)
         return true
