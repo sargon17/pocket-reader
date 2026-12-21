@@ -41,6 +41,8 @@ final class WindowStateTests: XCTestCase {
         XCTAssertEqual(json["dropTarget"] as? Bool, false)
         XCTAssertNil(json["reader"], "no reader: the key is left out, which Rune reads as null")
         XCTAssertNil(json["credits"])
+        XCTAssertEqual(json["sidebarShown"] as? Bool, ReadingSettings.shared.sidebarShown)
+        XCTAssertEqual(json["chromeHeld"] as? Bool, false)
         let empty = try XCTUnwrap(json["empty"] as? [String: String])
         XCTAssertEqual(empty["title"], "Nothing to read yet")
         XCTAssertEqual(empty["body"], WindowState.emptyBody)
@@ -63,6 +65,7 @@ final class WindowStateTests: XCTestCase {
         XCTAssertNil(items[0]["cover"], "a pasted text has no cover file")
         let detail = try XCTUnwrap(items[0]["detail"] as? String)
         XCTAssertTrue(detail.hasPrefix("50% · ") && detail.hasSuffix(" left"), detail)
+        XCTAssertEqual(items[0]["progress"] as? Double, 0.5, "the home view's Continue card reads it")
         XCTAssertEqual(json["selection"] as? String, item.id.uuidString)
         XCTAssertEqual(json["importing"] as? Bool, true)
         XCTAssertEqual(json["dropTarget"] as? Bool, true)
@@ -75,5 +78,21 @@ final class WindowStateTests: XCTestCase {
         XCTAssertFalse(WindowState.detail(item, settings: .shared).contains("%"))
         item.position = 5400
         XCTAssertEqual(WindowState.detail(item, settings: .shared), "Finished")
+    }
+
+    /// A menu, a sheet or a window that is not key holds the reader's chrome (focus while listening).
+    func testChromeHeldFollowsTheMenuAndTheWindow() throws {
+        let library = Library(folder: folder)
+        func held(_ view: WindowViewState) throws -> Bool? {
+            try object(WindowState.make(library: library, selection: nil, reader: nil, importing: false, settings: .shared,
+                                        view: view, credits: "")) ["chromeHeld"] as? Bool
+        }
+        var view = WindowViewState()
+        XCTAssertEqual(try held(view), false)
+        view.menuOpen = true
+        XCTAssertEqual(try held(view), true)
+        view.menuOpen = false
+        view.windowHeld = true
+        XCTAssertEqual(try held(view), true)
     }
 }

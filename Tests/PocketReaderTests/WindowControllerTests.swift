@@ -19,12 +19,12 @@ final class WindowControllerTests: XCTestCase {
     private var books: Books!
     private var controller: WindowController!
     private var recorder: Recorder!
-    private var saved: (voiceOn: Bool, look: Look, pace: Double, textSize: Double, systemVoice: Bool, rate: Float)!
+    private var saved: (voiceOn: Bool, look: Look, pace: Double, textSize: Double, systemVoice: Bool, rate: Float, sidebarShown: Bool)!
     private let settings = ReadingSettings.shared
     private let text = "Chapter One\nIt was a fine day. The sun shone on the hills.\nChapter Two\nIt rained all night. Then it stopped."
 
     override func setUp() async throws {
-        saved = (settings.voiceOn, settings.look, settings.pace, settings.textSize, settings.systemVoice, settings.rate)
+        saved = (settings.voiceOn, settings.look, settings.pace, settings.textSize, settings.systemVoice, settings.rate, settings.sidebarShown)
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         books = Books(library: Library(folder: folder))
         controller = WindowController(books: books, settings: settings, app: .shared)
@@ -40,6 +40,7 @@ final class WindowControllerTests: XCTestCase {
         settings.textSize = saved.textSize
         settings.systemVoice = saved.systemVoice
         settings.rate = saved.rate
+        settings.sidebarShown = saved.sidebarShown
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -316,5 +317,29 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertFalse(WindowView.canRead(board))
         XCTAssertFalse(WindowView.drop(board, into: books))
         board.releaseGlobally()
+    }
+
+    /// The sidebar toggle flips the setting, keeps it in UserDefaults and sends it in the state.
+    func testToggleSidebarFlipsAndKeepsTheSetting() {
+        settings.sidebarShown = true
+        controller.perform(.toggleSidebar)
+        XCTAssertFalse(settings.sidebarShown)
+        XCTAssertEqual(UserDefaults.standard.object(forKey: "sidebarShown") as? Bool, false)
+        XCTAssertFalse(controller.state().sidebarShown)
+        controller.perform(.toggleSidebar)
+        XCTAssertTrue(controller.state().sidebarShown)
+    }
+
+    /// While a native menu runs its own loop, the reader's chrome is held up, and let go after.
+    func testChromeHeldWhileAMenuIsOpen() {
+        XCTAssertFalse(controller.state().chromeHeld)
+        var during: Bool?
+        controller.holdingChrome { during = controller.state().chromeHeld }
+        XCTAssertEqual(during, true)
+        XCTAssertFalse(controller.state().chromeHeld)
+        controller.setWindowHeld(true)
+        XCTAssertTrue(controller.state().chromeHeld, "a sheet, or the window is not key")
+        controller.setWindowHeld(false)
+        XCTAssertFalse(controller.state().chromeHeld)
     }
 }

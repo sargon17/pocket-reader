@@ -32,6 +32,9 @@ final class WindowView: RuneView, WindowPresenter {
         self.controller.presenter = self
         registerForDraggedTypes([.fileURL, .string])
         appChanges = self.controller.app.objectWillChange.sink { [weak self] _ in self?.changed() }
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(keyChanged), name: name, object: nil)
+        }
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Pocket Reader")
@@ -59,8 +62,16 @@ final class WindowView: RuneView, WindowPresenter {
         changed()
     }
 
+    /// The window became key or stopped being key: the chrome is held while it is not (willFrame).
+    @objc private func keyChanged(_ note: Notification) {
+        guard note.object as? NSWindow === window else { return }
+        changed()
+    }
+
     override func willFrame() {
         titleBarChanged()
+        // Read before every frame, so the state is right when the chrome's timer runs out.
+        if let window { controller.setWindowHeld(window.attachedSheet != nil || !window.isKeyWindow) }
         guard dirty, let ui else { return }
         dirty = false
         // A new book resets the panels first, so the state below already shows it.
@@ -178,6 +189,7 @@ final class WindowView: RuneView, WindowPresenter {
 
     /// Keys, as in other players and readers. The rest go to Rune.
     override func keyDown(with event: NSEvent) {
+        showChrome()
         guard !event.modifierFlags.contains(.command), let command = key(event) else { return super.keyDown(with: event) }
         perform(command, event)
     }
@@ -185,8 +197,16 @@ final class WindowView: RuneView, WindowPresenter {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.modifierFlags.contains(.command), window?.isKeyWindow == true, window?.attachedSheet == nil,
               let command = key(event) else { return super.performKeyEquivalent(with: event) }
+        showChrome()
         perform(command, event)
         return true
+    }
+
+    /// A key: the reader's header and control bar show at once (focus while listening).
+    private func showChrome() {
+        guard let ui else { return }
+        pr_ui_show_chrome(ui)
+        setNeedsFrame()
     }
 
     /// A held key repeats only what makes sense to repeat: back, forward and the text size.
@@ -218,7 +238,7 @@ final class WindowView: RuneView, WindowPresenter {
         later { [weak self] in
             guard let self, self.ui != nil else { return }
             let menu = MenuEntry.menu(entries) { [weak self] command in self?.controller.perform(command) }
-            menu.popUp(positioning: nil, at: point, in: self)
+            self.controller.holdingChrome { menu.popUp(positioning: nil, at: point, in: self) }
         }
     }
 
@@ -315,11 +335,16 @@ final class WindowView: RuneView, WindowPresenter {
             }
             /// A native menu opens under its control, as a click on it does.
             func below(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.minX, y: frame.maxY + 2) }
+            element("sidebar-toggle", state.sidebarShown ? "Hide Sidebar" : "Show Sidebar") { _ in .toggleSidebar }
             element("paste", "Paste") { _ in .paste }
             element("open", "Open File…") { _ in .openFile }
+            element("home", "Library", value: state.selection == nil ? "Selected" : nil) { _ in .select(nil) }
             for item in state.items {
                 let label = [item.title, item.author, item.detail].compactMap { $0 }.joined(separator: ", ")
                 element("row-" + item.id, label, value: state.selection == item.id ? "Selected" : nil) { _ in .select(UUID(uuidString: item.id)) }
+            }
+            if state.reader == nil, let next = state.items.first(where: { $0.progress > 0 && $0.progress < 1 }), let id = UUID(uuidString: next.id) {
+                element("continue-play", "Play \(next.title)") { _ in .playItem(id) }
             }
             if let reader = state.reader {
                 element("contents", "Contents", value: reader.pageLabel) { _ in .toggleContents }

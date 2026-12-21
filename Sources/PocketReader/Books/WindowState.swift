@@ -10,6 +10,8 @@ struct WindowState: Encodable, Equatable {
         var author: String?
         var detail: String
         var cover: String?
+        /// How far, 0 to 1: the home view's Continue card picks the first text started and not finished.
+        var progress: Double
     }
 
     struct Empty: Encodable, Equatable {
@@ -68,6 +70,11 @@ struct WindowState: Encodable, Equatable {
     var empty: Empty
     var reader: ReaderState?
     var credits: String?
+    /// Whether the sidebar shows (ReadingSettings.sidebarShown).
+    var sidebarShown: Bool
+    /// A native menu, the open panel or a sheet is up, or the window is not key: the reader's header and
+    /// control bar stay (focus while listening, ui/CONTRACT.md).
+    var chromeHeld: Bool
 
     /// The JSON Rune takes, or nil (logged) when it can't be made: the caller keeps the last good one.
     func json() -> Data? {
@@ -87,6 +94,12 @@ struct WindowViewState: Equatable {
     /// 0...1 while the scrubber is dragged: the labels show the target.
     var scrubbing: Double?
     var dropTarget = false
+    /// A native menu of the window is open (it runs its own event loop).
+    var menuOpen = false
+    /// A sheet (the open panel, an alert) is on the window, or the window is not key.
+    var windowHeld = false
+
+    var chromeHeld: Bool { menuOpen || windowHeld }
 }
 
 @MainActor
@@ -100,14 +113,16 @@ extension WindowState {
         return WindowState(
             items: library.items.map { item in
                 Item(id: item.id.uuidString, title: item.title, author: item.author, detail: detail(item, settings: settings),
-                     cover: cover(item))
+                     cover: cover(item), progress: item.progress.isFinite ? min(max(item.progress, 0), 1) : 0)
             },
             selection: selection?.uuidString,
             importing: importing,
             dropTarget: view.dropTarget,
             empty: Empty(title: library.items.isEmpty ? "Nothing to read yet" : "Pick a text", body: emptyBody),
             reader: reader.map { readerState($0, library: library, settings: settings, view: view, cover: cover(library.item($0.item.id) ?? $0.item)) },
-            credits: view.creditsOpen ? credits : nil)
+            credits: view.creditsOpen ? credits : nil,
+            sidebarShown: settings.sidebarShown,
+            chromeHeld: view.chromeHeld)
     }
 
     /// The cover file's path, when it is there.

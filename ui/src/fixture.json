@@ -5,6 +5,7 @@
    "title": "Pride and Prejudice",
    "author": "Jane Austen",
    "detail": "12% · 5 h 10 min left",
+   "progress": 0.12,
    "cover": "@COVER@"
   },
   {
@@ -12,6 +13,7 @@
    "title": "The Extraordinarily Long Title of a Treatise on the Natural History of Everything Under the Sun and Moon",
    "author": "Prof. Dr. Maximilian Alexander von Hohenzollern-Sigmaringen the Third",
    "detail": "Finished",
+   "progress": 1.0,
    "cover": null
   },
   {
@@ -19,6 +21,7 @@
    "title": "Notes",
    "author": null,
    "detail": "2 min left",
+   "progress": 0.0,
    "cover": null
   },
   {
@@ -26,6 +29,7 @@
    "title": "Moby-Dick; or, The Whale",
    "author": "Herman Melville",
    "detail": "41% · 9 h 2 min left",
+   "progress": 0.41,
    "cover": "@COVER@"
   },
   {
@@ -33,6 +37,7 @@
    "title": "Ulysses",
    "author": null,
    "detail": "3 h 12 min left",
+   "progress": 0.0,
    "cover": null
   }
  ],

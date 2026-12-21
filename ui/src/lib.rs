@@ -8,6 +8,7 @@
 
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
+pub mod chrome;
 pub mod events;
 pub mod glyphs;
 pub mod layout;
@@ -85,6 +86,11 @@ pub struct PRUi {
     /// took it: Rune runs `on_press` handlers then, not inside `pointer_up`.
     click: Option<i64>,
     born: Instant,
+}
+
+impl PRUi {
+    /// The clock the chrome's timer and fades run on: seconds since the handle was made.
+    fn now(&self) -> f64 { self.born.elapsed().as_secs_f64() }
 }
 
 struct SendPtr(*mut c_void);
@@ -255,7 +261,9 @@ pub extern "C" fn pr_ui_set_appearance(ui: *mut PRUi, dark: bool, reduce_motion:
 pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64) -> u32 {
     with(ui, |ui| {
         let now = Instant::now();
+        let clock = ui.now();
         let rt = ui.host.runtime_mut();
+        let focus = before_frame(rt, clock);
         // A cover was still decoding at the last build: the image cache's waker brought us here, so
         // build the view again to show it (nothing else in the state changed).
         if rt.state.images_waiting.get() {
@@ -289,23 +297,62 @@ pub unsafe extern "C" fn pr_ui_frame(ui: *mut PRUi, wake_after: *mut f64) -> u32
             let turns = now.duration_since(ui.born).as_secs_f32() * 1.2;
             s.spin.set(turns.fract() * std::f32::consts::TAU);
         }
-        let animating = frame.animating || s.glide.is_some() || s.place.is_some() || importing;
+        let animating = frame.animating || s.glide.is_some() || s.place.is_some() || importing || focus.animating;
         if !wake_after.is_null() {
+            // The chrome's timer: a frame when it runs out, to start the fade.
+            let timer = focus.due.map(|due| (due - clock).max(0.0));
+            let wake = match (frame.wake_after_secs, timer) {
+                (Some(a), Some(b)) => a.min(b),
+                (a, b) => a.or(b).unwrap_or(-1.0),
+            };
             // SAFETY: Swift passes a valid pointer or null.
-            unsafe { *wake_after = frame.wake_after_secs.unwrap_or(-1.0) };
+            unsafe { *wake_after = wake };
         }
         (if frame.drew { PR_FRAME_DREW } else { 0 }) | (if animating { PR_FRAME_ANIMATING } else { 0 })
     })
     .unwrap_or(0)
 }
 
+/// Once a frame, before Rune steps it: the chrome's fade (chrome.rs) and the sidebar's slide. `now` is
+/// on the chrome's clock. Builds the view again when the chrome starts or stops taking clicks, and
+/// lays the pane out again while the sidebar slides (and once when it lands).
+pub fn before_frame(rt: &mut rune::Runtime<Page>, now: f64) -> FrameFocus {
+    rt.state.now = now;
+    let step = chrome::step(&mut rt.state, now);
+    let s = &rt.state;
+    let sliding = s.sidebar.sliding(now);
+    let pane = layout::pane(s.viewport, s.header(), s.sidebar_width());
+    if step.rebuild || pane != s.pane {
+        rt.update(relayout);
+    }
+    FrameFocus { animating: step.animating || sliding, due: step.due }
+}
+
+/// What `before_frame` found: a fade or slide is running; when the chrome's timer runs out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameFocus {
+    pub animating: bool,
+    pub due: Option<f64>,
+}
+
+/// The pane follows the window and the sidebar; the word goes back on the reading line if it moved.
+fn relayout(s: &mut Page, tx: &mut rune::Tx) {
+    let before = s.pane;
+    s.set_viewport(s.viewport);
+    if s.pane != before {
+        s.place = Some(Placement::Instant);
+        page::place(s, tx);
+    }
+}
+
 /// Whether a click at (`x`, `y`) lands on the page's text: the page is the view, nothing is open
-/// over it, and the point is in its pane above the control bar.
+/// over it, and the point is in its pane above the control bar (to the bottom while it is hidden).
 fn page_hit(s: &Page, x: f32, y: f32) -> bool {
     let Some(r) = &s.model.reader else { return false };
     if !r.loaded || r.look != model::Look::Page || r.contents.open || s.model.credits.is_some() { return false; }
     let left = s.viewport.0 - s.pane.0;
-    x >= left && y >= s.header() && y < s.viewport.1 - layout::BAR_H
+    let bar = if s.chrome.hit { layout::BAR_H } else { 0.0 };
+    x >= left && y >= s.header() && y < s.viewport.1 - bar
 }
 
 /// A scroll over the page by hand (not momentum): the page stops following the word at once, and
@@ -333,9 +380,21 @@ fn mods(bits: u32) -> Mods {
 #[unsafe(no_mangle)]
 pub extern "C" fn pr_ui_pointer_move(ui: *mut PRUi, x: f32, y: f32) {
     with(ui, |ui| {
+        let now = ui.now();
         let rt = ui.host.runtime_mut();
         rt.state.pointer = (x, y);
+        chrome::pointer_moved(&mut rt.state, x, y, now);
         rt.pointer_move(x, y);
+    });
+}
+
+/// A key went down: the reader's header and control bar show at once (Swift calls this from
+/// keyDown, before it acts on the key).
+#[unsafe(no_mangle)]
+pub extern "C" fn pr_ui_show_chrome(ui: *mut PRUi) {
+    with(ui, |ui| {
+        let now = ui.now();
+        chrome::show_now(&mut ui.host.runtime_mut().state, now);
     });
 }
 
@@ -344,6 +403,7 @@ pub extern "C" fn pr_ui_pointer_leave(ui: *mut PRUi) {
     with(ui, |ui| {
         let rt = ui.host.runtime_mut();
         window::end_scrub(&mut rt.state);
+        chrome::pointer_left(&mut rt.state);
         rt.pointer_leave();
     });
 }
@@ -593,7 +653,11 @@ pub unsafe extern "C" fn pr_ui_set_state(ui: *mut PRUi, json: *const u8, len: us
         Err(error) => return eprintln!("pocket_reader_ui: bad state: {error}"),
     };
     with(ui, |ui| {
-        ui.host.runtime_mut().update(move |s, tx| apply_model(s, tx, model));
+        let now = ui.now();
+        ui.host.runtime_mut().update(move |s, tx| {
+            s.now = now;
+            apply_model(s, tx, model);
+        });
     });
 }
 
@@ -606,6 +670,14 @@ fn apply_model(s: &mut Page, tx: &mut rune::Tx, model: model::Model) {
     let opened = !open(&s.model) && open(&model);
     s.model = model;
     if opened { window::show_current_chapter(s, tx); }
+    // The sidebar: it slides when its toolbar button asked for this change, otherwise (⌃⌘S, the View
+    // menu) it switches at once.
+    let shown = s.model.sidebar_shown;
+    if (s.sidebar.to > 0.5) != shown {
+        let slide = std::mem::take(&mut s.sidebar.slide_next) && !s.reduce_motion;
+        s.sidebar.go(shown, s.now, slide);
+        relayout(s, tx);
+    }
     if was != now && s.follows != now {
         s.follows = now;
         s.glide = None;
@@ -622,12 +694,7 @@ pub extern "C" fn pr_ui_set_title_bar(ui: *mut PRUi, height: f32, traffic_lights
     with(ui, |ui| {
         ui.host.runtime_mut().update(|s, tx| {
             s.title_bar = (height.max(0.0), traffic_lights_width.max(0.0));
-            let before = s.pane;
-            s.set_viewport(s.viewport);
-            if s.pane != before {
-                s.place = Some(Placement::Instant);
-                page::place(s, tx);
-            }
+            relayout(s, tx);
         });
     });
 }

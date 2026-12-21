@@ -39,6 +39,8 @@ final class ReadingSettings {
     var textSize: Double { didSet { store.set(textSize, forKey: "textSize") } }
     /// Read books with the Mac voice instead of Pocket TTS.
     var systemVoice: Bool { didSet { store.set(systemVoice, forKey: "bookSystemVoice") } }
+    /// Whether the library window shows its sidebar (⌃⌘S, View > Show Sidebar, the toolbar button).
+    var sidebarShown: Bool { didSet { store.set(sidebarShown, forKey: "sidebarShown") } }
 
     private init() {
         voiceOn = store.object(forKey: "voiceOn") as? Bool ?? true
@@ -48,6 +50,7 @@ final class ReadingSettings {
         pace = store.object(forKey: "pace") as? Double ?? 250
         textSize = store.object(forKey: "textSize") as? Double ?? 19
         systemVoice = store.bool(forKey: "bookSystemVoice")
+        sidebarShown = store.object(forKey: "sidebarShown") as? Bool ?? true
     }
 
     /// Speed of the voice, shared with the menu bar.

@@ -35,6 +35,10 @@ enum WindowCommand: Equatable {
     /// A voice id, or `WindowCommand.macVoice`.
     case pickVoice(String)
     case credits
+    /// Show or hide the sidebar (the toolbar button, ⌃⌘S, View > Show Sidebar).
+    case toggleSidebar
+    /// Play on the home view's Continue card: open the text and play it.
+    case playItem(UUID)
 
     static let macVoice = "system"
 
@@ -61,6 +65,10 @@ enum WindowCommand: Equatable {
         case PR_EVENT_CHAPTER: return .chapter(Int(a))
         case PR_EVENT_DISMISS: return .dismiss
         case PR_EVENT_DISMISS_NOTICE: return .dismissNotice
+        case PR_EVENT_TOGGLE_SIDEBAR: return .toggleSidebar
+        // The Library row: no text selected, so the home view shows.
+        case PR_EVENT_HOME: return .select(nil)
+        case PR_EVENT_PLAY_ITEM: return text.flatMap(UUID.init(uuidString:)).map { .playItem($0) }
         default: return nil
         }
     }
@@ -69,6 +77,7 @@ enum WindowCommand: Equatable {
     /// `overlayOpen`: the contents panel or the credits show, so Esc closes them. `selection`: what Delete deletes.
     static func key(code: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags, overlayOpen: Bool, selection: UUID? = nil) -> WindowCommand? {
         let flags = modifiers.intersection([.command, .option, .control, .shift])
+        if flags == [.command, .control] { return characters?.lowercased() == "s" ? .toggleSidebar : nil }
         if flags.contains(.command) {
             guard flags.subtracting(.shift) == .command, let key = characters else { return nil }
             switch key {

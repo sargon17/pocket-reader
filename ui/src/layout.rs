@@ -43,10 +43,11 @@ pub fn bar_items(pane_w: f32, page_label: &str, time_left: &str, speed: &str) ->
     BarItems { page_label: page, time_left: time }
 }
 
-/// Where the detail pane starts and its size: right of the sidebar, below the header.
-pub fn pane(window: (f32, f32), header: f32) -> (f32, f32) {
-    ((window.0 - sidebar_width(window.0)).max(1.0), (window.1 - header).max(1.0))
+/// The detail pane's size: right of the sidebar (`sidebar` wide as drawn, 0 when hidden), below the header.
+pub fn pane(window: (f32, f32), header: f32, sidebar: f32) -> (f32, f32) {
+    ((window.0 - sidebar).max(1.0), (window.1 - header).max(1.0))
 }
+
 
 /// A menu's anchor packed as the header says: `(x << 32) | (y & 0xffffffff)`, whole points.
 pub fn pack_point(x: f32, y: f32) -> i64 { ((x.round() as i32 as i64) << 32) | (y.round() as i32 as u32 as i64) }

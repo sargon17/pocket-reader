@@ -12,6 +12,9 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertEqual(event(PR_EVENT_SELECT, text: id.uuidString), .select(id))
         XCTAssertNil(event(PR_EVENT_SELECT), "no id: a broken event, not \"select nothing\"")
         XCTAssertNil(event(PR_EVENT_SELECT, text: "not a uuid"))
+        XCTAssertEqual(event(PR_EVENT_HOME), .select(nil), "the Home row clears the selection")
+        XCTAssertEqual(event(PR_EVENT_PLAY_ITEM, text: id.uuidString), .playItem(id))
+        XCTAssertNil(event(PR_EVENT_PLAY_ITEM), "Play needs the text's id")
         XCTAssertEqual(event(PR_EVENT_PASTE), .paste)
         XCTAssertEqual(event(PR_EVENT_OPEN_FILE), .openFile)
         XCTAssertEqual(event(PR_EVENT_TOGGLE_PLAY), .togglePlay)
@@ -27,6 +30,7 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertEqual(event(PR_EVENT_CHAPTER, 3), .chapter(3))
         XCTAssertEqual(event(PR_EVENT_DISMISS), .dismiss)
         XCTAssertEqual(event(PR_EVENT_DISMISS_NOTICE), .dismissNotice)
+        XCTAssertEqual(event(PR_EVENT_TOGGLE_SIDEBAR), .toggleSidebar)
         XCTAssertNil(event(99))
     }
 
@@ -68,5 +72,10 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertNil(key(9, "v", [.command, .option]))
         XCTAssertNil(key(12, "q", .command), "⌘Q stays the app's")
         XCTAssertNil(key(0, "a"), "other keys go to Rune")
+        XCTAssertEqual(key(1, "s", [.command, .control]), .toggleSidebar, "⌃⌘S, as in other Mac apps")
+        XCTAssertEqual(key(1, "S", [.command, .control, .capsLock]), .toggleSidebar)
+        XCTAssertNil(key(1, "s", .command), "⌘S alone is not the sidebar")
+        XCTAssertNil(key(1, "s", [.command, .control, .shift]))
+        XCTAssertNil(key(17, "t", [.command, .control]), "⌃⌘ with another key is nothing")
     }
 }

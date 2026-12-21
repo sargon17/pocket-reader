@@ -9,7 +9,7 @@
 //! fixture state (`fixtures::names()`; `@COVER@` in it becomes `PR_COVER`), `PR_BOOK` the text of the page (UTF-8, paragraphs on lines), `PR_AT` a
 //! UTF-16 offset in it for the word, `PR_TITLEBAR` "height,lights" (default "52,78").
 
-use pocket_reader_ui::{fixtures, page, text, window};
+use pocket_reader_ui::{chrome, fixtures, page, text, window};
 use page::{Colors, Page, Placement};
 use rune::{App, AppSpec, Color, Tx};
 
@@ -52,10 +52,19 @@ fn init() -> Page {
     let name = std::env::var("PR_FIXTURE").unwrap_or_else(|_| "reading".into());
     s.model = fixtures::model(&name, &std::env::var("PR_COVER").unwrap_or_default());
     s.follows = s.model.reader.as_ref().is_none_or(|r| r.follows);
+    fixture_extras(&mut s, &name);
     s.shade.word = (start, end - start);
     s.shade.sentence = (sentence_start, sentence_end);
     s.place = Some(Placement::Instant);
     s
+}
+
+/// What a fixture's name asks of the view state beyond the JSON: the sidebar as the state says, and the
+/// "rest" scenes with the reader's header and bar already faded out.
+fn fixture_extras(s: &mut Page, name: &str) {
+    s.sidebar.go(s.model.sidebar_shown, s.now, false);
+    if name.starts_with("rest") { chrome::hide_now(s, s.now); }
+    s.set_viewport(s.viewport);
 }
 
 fn dark_theme() -> bool { std::env::args().zip(std::env::args().skip(1)).any(|(a, b)| a == "--theme" && b == "dark") }
@@ -68,19 +77,24 @@ macro_rules! scenes {
         const SCENES: &[(&str, fn(&mut Page))] = &[$(($name, |s: &mut Page| {
             s.model = fixtures::model($name, &cover());
             s.follows = s.model.reader.as_ref().is_none_or(|r| r.follows);
+            fixture_extras(s, $name);
         })),*];
     };
 }
-scenes!("contents", "contents-empty", "cover-paused", "cover-plain", "cover-playing", "credits", "drop", "empty", "importing", "loading", "long", "longword", "notice", "pick", "playing", "reading", "scrolled", "word");
+scenes!("contents", "contents-empty", "cover-paused", "cover-plain", "cover-playing", "credits", "drop", "empty", "importing", "loading", "long", "longword", "notice", "home", "home-nosidebar", "playing", "reading", "scrolled", "word", "rest", "rest-nosidebar", "nosidebar");
 
-fn poll(s: &mut Page, _: f64, tx: &mut Tx) -> bool {
+fn poll(s: &mut Page, clock: f64, tx: &mut Tx) -> bool {
     if s.family == rune::Family::Sans {
         let path = std::env::var("PR_FONT").unwrap_or_else(|_| page::SERIF_FILE.into());
         eprintln!("font {path}: {}", page::use_font(s, tx, &path));
     }
     let placing = s.place.is_some();
     page::place(s, tx);
-    placing
+    // Focus while listening runs on the preview's clock, so a --script run shows the fade.
+    s.now = clock;
+    let step = chrome::step(s, clock);
+    if step.animating { tx.wake_at(clock + 1.0 / 60.0) } else if let Some(due) = step.due { tx.wake_at(due) }
+    placing || step.rebuild
 }
 
 fn main() {

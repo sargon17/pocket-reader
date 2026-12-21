@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Model {
     pub items: Vec<Item>,
@@ -14,6 +14,29 @@ pub struct Model {
     pub empty: Empty,
     pub reader: Option<Reader>,
     pub credits: Option<String>,
+    /// Whether the sidebar shows (Swift keeps it in UserDefaults). Missing: shown.
+    #[serde(rename = "sidebarShown")]
+    pub sidebar_shown: bool,
+    /// A native menu, the open panel or a sheet is up, or the window is not key: the reader's
+    /// chrome stays (chrome.rs).
+    #[serde(rename = "chromeHeld")]
+    pub chrome_held: bool,
+}
+
+impl Default for Model {
+    fn default() -> Self {
+        Model {
+            items: Vec::new(),
+            selection: None,
+            importing: false,
+            drop_target: false,
+            empty: Empty::default(),
+            reader: None,
+            credits: None,
+            sidebar_shown: true,
+            chrome_held: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -24,6 +47,8 @@ pub struct Item {
     pub author: Option<String>,
     pub detail: String,
     pub cover: Option<String>,
+    /// How far, 0 to 1 (the home view's Continue card).
+    pub progress: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -134,6 +159,9 @@ mod tests {
     fn missing_keys_fall_back_and_garbage_is_an_error() {
         let m = Model::parse(b"{}").unwrap();
         assert!(m.items.is_empty() && m.reader.is_none() && m.selection.is_none());
+        assert!(m.sidebar_shown && !m.chrome_held, "the sidebar shows and nothing holds the chrome by default");
+        let m = Model::parse(br#"{"sidebarShown":false,"chromeHeld":true}"#).unwrap();
+        assert!(!m.sidebar_shown && m.chrome_held);
         assert!(Model::parse(b"{not json").is_err());
     }
 }

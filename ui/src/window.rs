@@ -11,8 +11,8 @@ use crate::model::{Item, Look, Reader};
 use crate::page::{self, Page};
 
 use crate::events::{
-    PR_EVENT_BACK, PR_EVENT_BACK_TO_WORD, PR_EVENT_CHAPTER, PR_EVENT_CONTENTS, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE, PR_EVENT_FORWARD, PR_EVENT_MENU,
-    PR_EVENT_OPEN_FILE, PR_EVENT_PASTE, PR_EVENT_SCRUB, PR_EVENT_SELECT, PR_EVENT_TOGGLE_PLAY, PR_EVENT_VOICE, PR_MENU_BACK, PR_MENU_FORWARD, PR_MENU_OPTIONS,
+    PR_EVENT_BACK, PR_EVENT_BACK_TO_WORD, PR_EVENT_CHAPTER, PR_EVENT_CONTENTS, PR_EVENT_DISMISS, PR_EVENT_DISMISS_NOTICE, PR_EVENT_FORWARD, PR_EVENT_HOME, PR_EVENT_MENU,
+    PR_EVENT_OPEN_FILE, PR_EVENT_PLAY_ITEM, PR_EVENT_PASTE, PR_EVENT_SCRUB, PR_EVENT_SELECT, PR_EVENT_TOGGLE_PLAY, PR_EVENT_TOGGLE_SIDEBAR, PR_EVENT_VOICE, PR_MENU_BACK, PR_MENU_FORWARD, PR_MENU_OPTIONS,
     PR_MENU_ROW, PR_MENU_SHOW, PR_MENU_SPEED,
 };
 
@@ -28,14 +28,15 @@ pub struct Pal {
     pub separator: Color,
     pub hover: Color,
     pub control: Color,
-    pub accent: Color,
+    /// The selected row: a grey fill, no colour. The only colour in the window is the spoken word.
+    pub selected: Color,
     pub bar: Color,
     pub panel: Color,
     pub scrim: Color,
 }
 
 impl Pal {
-    pub fn new(s: &Page, dark: bool, accent: Color) -> Pal {
+    pub fn new(s: &Page, dark: bool) -> Pal {
         let t = s.colors.text;
         let high = s.shade.high_contrast;
         let fade = |k: f32| t.alpha((t.a * k).min(1.0));
@@ -50,7 +51,7 @@ impl Pal {
             separator: t.alpha(if high { 0.4 } else { 0.12 }),
             hover: t.alpha(0.07),
             control: if dark { Color::WHITE.alpha(0.1) } else { Color::BLACK.alpha(0.055) },
-            accent,
+            selected: if dark { Color::WHITE.alpha(0.1) } else { Color::BLACK.alpha(0.075) },
             bar: page.alpha(if dark { 0.8 } else { 0.78 }),
             panel: if dark { Color::srgb_u8(44, 44, 46) } else { Color::srgb_u8(252, 252, 253) },
             scrim: Color::BLACK.alpha(if dark { 0.45 } else { 0.25 }),
@@ -63,18 +64,18 @@ fn tnum(size: f32, weight: f32) -> TextStyle { TextStyle::new(size, weight).feat
 
 pub fn view(s: &Page, cx: &mut Cx<Page>) -> El {
     let dark = cx.system_dark();
-    let p = Pal::new(s, dark, cx.accent());
+    let p = Pal::new(s, dark);
     s.images_waiting.set(false);
     let (w, h) = s.viewport;
-    let sidebar_w = layout::sidebar_width(w);
+    let sidebar_w = s.sidebar_width();
     let mut root = el().key("window").w_full().h_full().fill(p.sidebar);
-    root = root.child(
-        row()
-            .key("split")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
-            .child(sidebar(s, cx, &p, sidebar_w, h))
-            .child(detail(s, cx, &p)),
-    );
+    let mut split = row().key("split").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+    if sidebar_w > 0.0 {
+        // While it slides, the sidebar keeps its width and its left part goes out of view.
+        let full = sidebar(s, cx, &p, layout::sidebar_width(w), h).pin(None, Some(0.0), Some(0.0), Some(0.0));
+        split = split.child(el().key("sidebar-slot").w(sidebar_w).h_full().clip_x().child(full));
+    }
+    root = root.child(split.child(detail(s, cx, &p)));
     let m = &s.model;
     if let Some(r) = m.reader.as_ref().filter(|r| r.contents.open) {
         root = root.child(contents_panel(s, &p, r));
@@ -86,7 +87,7 @@ pub fn view(s: &Page, cx: &mut Cx<Page>) -> El {
         root = root.child(credits_sheet(credits, &p, w, h));
     }
     if m.drop_target {
-        root = root.child(el().key("drop").pin(Some(4.0), Some(4.0), Some(4.0), Some(4.0)).radius(12.0).border(3.0, p.accent).inert());
+        root = root.child(el().key("drop").pin(Some(4.0), Some(4.0), Some(4.0), Some(4.0)).radius(12.0).border(3.0, p.label.alpha(0.35)).inert());
     }
     root
 }
@@ -147,49 +148,96 @@ pub fn cover(s: &Page, p: &Pal, path: Option<&str>, title: &str, author: Option<
     if side < 120.0 {
         return base.child(icon(&g::TEXT_COVER, side * 0.34).color(p.secondary));
     }
-    let serif = TextStyle::new(side * 0.075, 600.0).family(s.family);
-    let mut inner = col().w_full().h_full().center().gap(side * 0.03).padding(side * 0.07);
+    // From the width: a long word must fit across the cover.
+    let serif = TextStyle::new(w * 0.1, 600.0).family(s.family);
+    let mut inner = col().w_full().h_full().center().gap(side * 0.03).padding(w * 0.09);
     inner = inner.child(text(title.to_string()).font(serif).color(p.label).wrap().max_lines(6).align(Align::Center).w_full());
     if let Some(author) = author {
-        inner = inner.child(text(author.to_string()).font(SANS(side * 0.042, 400.0)).color(p.secondary).wrap().max_lines(2).align(Align::Center).w_full());
+        inner = inner.child(text(author.to_string()).font(SANS(w * 0.06, 400.0)).color(p.secondary).wrap().max_lines(2).align(Align::Center).w_full());
     }
     base.child(inner)
 }
 
 // MARK: Sidebar
 
+/// The sidebar toggle, the first control of the header (the reader's and the home view's). A click
+/// slides the sidebar; ⌃⌘S and the View menu (Swift) switch it at once.
+fn sidebar_toggle(s: &Page, p: &Pal) -> El {
+    let label = if s.model.sidebar_shown { "Hide Sidebar" } else { "Show Sidebar" };
+    glyph_button(p, "sidebar-toggle", &g::SIDEBAR, 16.0, BUTTON, p.secondary, label, |s| {
+        s.sidebar.slide_next = true;
+        s.emit(PR_EVENT_TOGGLE_SIDEBAR, 0, 0, None);
+    })
+}
+
+/// Where a header's content starts: clear of the traffic lights while the sidebar is hidden (or
+/// sliding), a small inset next to the sidebar.
+fn header_start(s: &Page) -> f32 { (s.title_bar.1 + 12.0 - s.sidebar_width()).max(10.0) }
+
 fn sidebar(s: &Page, cx: &mut Cx<Page>, p: &Pal, width: f32, _h: f32) -> El {
     let m = &s.model;
-    let header = s.header();
-    let toolbar = row()
-        .key("toolbar")
-        .w_full()
-        .h(header)
-        .pl(s.title_bar.1)
-        .pr(10.0)
-        .items_center()
-        .justify_end()
-        .gap(2.0)
-        .child(glyph_button(p, "paste", &g::PASTE, 15.0, BUTTON, p.secondary, "Paste", |s| s.emit(PR_EVENT_PASTE, 0, 0, None)))
-        .child(glyph_button(p, "open", &g::PLUS, 15.0, BUTTON, p.secondary, "Open File…", |s| s.emit(PR_EVENT_OPEN_FILE, 0, 0, None)));
+    // The top is the traffic lights' row only; Paste and Open sit in a bar at the bottom.
+    let top = el().w_full().h(s.header());
+    let home = home_row(p, m.selection.is_none());
     let list: El = if m.items.is_empty() {
         col().w_full().grow(1.0).center().child(text("No texts").font(SANS(13.0, 400.0)).color(p.tertiary))
     } else {
         let rows = m.items.iter().map(|item| library_row(s, cx, p, item, m.selection.as_deref() == Some(item.id.as_str())));
         col().key("library").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(col().w_full().px(8.0).pb(8.0).gap(2.0).children(rows))
     };
+    let bottom = row()
+        .key("sidebar-bar")
+        .w_full()
+        .h(40.0)
+        .px(8.0)
+        .items_center()
+        .gap(2.0)
+        // Rune's sides are top, right, bottom, left.
+        .border_sides([0.5, 0.0, 0.0, 0.0], p.separator)
+        .child(glyph_button(p, "paste", &g::PASTE, 15.0, BUTTON, p.secondary, "Paste", |s| s.emit(PR_EVENT_PASTE, 0, 0, None)))
+        .child(glyph_button(p, "open", &g::PLUS, 15.0, BUTTON, p.secondary, "Open File…", |s| s.emit(PR_EVENT_OPEN_FILE, 0, 0, None)));
     col()
         .key("sidebar")
         .w(width)
         .h_full()
         .fill(p.sidebar)
-        .border_sides([0.0, 0.0, 1.0, 0.0], p.separator)
-        .child(toolbar)
+        .border_sides([0.0, 0.5, 0.0, 0.0], p.separator)
+        .child(top)
+        .child(home)
         .child(list)
+        .child(bottom)
+}
+
+/// The Library row above the texts: selected while no text is.
+fn home_row(p: &Pal, selected: bool) -> El {
+    let mut r = row()
+        .key("home")
+        .role("row")
+        .label("Library")
+        .w_full()
+        .px(8.0)
+        .pb(6.0)
+        .child(
+            row()
+                .key("home-row")
+                .w_full()
+                .h(32.0)
+                .px(10.0)
+                .gap(10.0)
+                .items_center()
+                .radius(8.0)
+                .cursor(Cursor::Pointer)
+                .fill(if selected { p.selected } else { Color::TRANSPARENT })
+                .hover_fill(if selected { p.selected } else { p.hover })
+                .child(icon(&g::BOOKS, 16.0).color(p.secondary))
+                .child(text("Library").font(SANS(13.0, 500.0)).color(p.label)),
+        );
+    r = r.cursor(Cursor::Pointer);
+    pressable(r, |s| s.emit(PR_EVENT_HOME, 0, 0, None))
 }
 
 fn library_row(s: &Page, _cx: &mut Cx<Page>, p: &Pal, item: &Item, selected: bool) -> El {
-    let (title, secondary, tertiary) = if selected { (Color::WHITE, Color::WHITE.alpha(0.85), Color::WHITE.alpha(0.65)) } else { (p.label, p.secondary, p.tertiary) };
+    let (title, secondary, tertiary) = (p.label, p.secondary, p.tertiary);
     let mut lines = col().grow(1.0).min_w(0.0).gap(2.0).child(text(item.title.clone()).font(SANS(13.0, 500.0)).color(title).wrap().max_lines(2).w_full());
     if let Some(author) = &item.author {
         lines = lines.child(text(author.clone()).font(SANS(12.0, 400.0)).color(secondary).truncate().w_full());
@@ -213,7 +261,7 @@ fn library_row(s: &Page, _cx: &mut Cx<Page>, p: &Pal, item: &Item, selected: boo
         })
         .child(cover(s, p, item.cover.as_deref(), &item.title, item.author.as_deref(), 36.0, 52.0))
         .child(lines);
-    r = if selected { r.fill(p.accent) } else { r.hover_fill(p.hover) };
+    r = if selected { r.fill(p.selected) } else { r.hover_fill(p.hover) };
     pressable(r, move |s| s.emit(PR_EVENT_SELECT, 0, 0, Some(id.clone())))
 }
 
@@ -222,7 +270,8 @@ fn library_row(s: &Page, _cx: &mut Cx<Page>, p: &Pal, item: &Item, selected: boo
 fn detail(s: &Page, cx: &mut Cx<Page>, p: &Pal) -> El {
     let mut d = el().key("detail").grow(1.0).min_w(0.0).h_full().fill(p.page);
     let Some(r) = s.model.reader.as_ref() else {
-        return d.child(empty_state(s, p));
+        let body = if s.model.items.is_empty() { empty_state(s, p) } else { home(s, cx, p) };
+        return d.child(body).child(home_header(s, p));
     };
     let header = s.header();
     if r.loaded {
@@ -232,10 +281,33 @@ fn detail(s: &Page, cx: &mut Cx<Page>, p: &Pal) -> El {
             Look::Cover => cover_view(s, cx, p, r),
         });
     }
-    d = d.child(header_bar(s, cx, p, r));
+    d = d.child(chrome(header_bar(s, cx, p, r), s));
     d = d.child(capsules(s, cx, p, r));
-    d = d.child(control_bar(s, cx, p, r));
+    if r.loaded {
+        d = d.child(progress_line(s, p, r.progress));
+    }
+    d = d.child(chrome(control_bar(s, cx, p, r), s));
     d
+}
+
+/// The header or the bar under focus while listening (chrome.rs): its opacity follows the fade, and
+/// once it is mostly gone it takes no clicks, which then go to the page.
+fn chrome(bar: El, s: &Page) -> El {
+    let bar = bar.live_opacity(&s.chrome.opacity);
+    if s.chrome.hit { bar } else { bar.inert() }
+}
+
+/// What stays while the chrome is hidden: a 2 pt line along the bottom of the pane, the part read a
+/// little stronger than the rest. No labels.
+fn progress_line(s: &Page, p: &Pal, progress: f64) -> El {
+    let shown = s.scrub.unwrap_or(progress).clamp(0.0, 1.0) as f32;
+    el().key("progress-line")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .h(2.0)
+        .fill(p.label.alpha(0.1))
+        .live_opacity(&s.chrome.rest)
+        .inert()
+        .child(el().w_frac(shown).h_full().fill(p.label.alpha(0.4)))
 }
 
 fn empty_state(s: &Page, p: &Pal) -> El {
@@ -267,6 +339,117 @@ fn empty_state(s: &Page, p: &Pal) -> El {
         .child(row().gap(8.0).mt(8.0).child(button("empty-paste", "Paste Text", PR_EVENT_PASTE)).child(button("empty-open", "Open File…", PR_EVENT_OPEN_FILE)))
 }
 
+// MARK: Home
+
+/// The home view's header: the sidebar toggle and "Library", on the same backdrop as the reader's.
+fn home_header(s: &Page, p: &Pal) -> El {
+    row()
+        .key("home-header")
+        .pin(Some(0.0), Some(0.0), Some(0.0), None)
+        .h(s.header())
+        .pl(header_start(s))
+        .pr(14.0)
+        .items_center()
+        .fill(p.bar)
+        .backdrop_blur(24.0)
+        .child(el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(0.5).fill(p.separator))
+        .child(sidebar_toggle(s, p))
+        .child(text("Library").font(SANS(13.0, 600.0)).color(p.label).ml(8.0))
+}
+
+/// The widest the home view's column gets, and the space between shelf tiles.
+pub const HOME_W: f32 = 880.0;
+const TILE_GAP: f32 = 24.0;
+const TILE_W: f32 = 132.0;
+
+/// No text selected: the last text started and not finished (Continue), then every text as a cover.
+fn home(s: &Page, cx: &mut Cx<Page>, p: &Pal) -> El {
+    let m = &s.model;
+    let width = (s.pane.0 - 64.0).clamp(160.0, HOME_W);
+    let mut column = col().key("home-column").w(width).gap(32.0);
+    if let Some(item) = m.items.iter().find(|i| i.progress > 0.0 && i.progress < 1.0) {
+        column = column.child(col().gap(12.0).child(section_label(p, "Continue")).child(continue_card(s, p, item)));
+    }
+    let columns = (((width + TILE_GAP) / (TILE_W + TILE_GAP)).floor() as usize).max(1);
+    let tile_w = ((width - TILE_GAP * (columns - 1) as f32) / columns as f32).min(TILE_W * 1.25);
+    let rows = m.items.chunks(columns).map(|chunk| row().w_full().gap(TILE_GAP).items_start().children(chunk.iter().map(|item| shelf_tile(s, cx, p, item, tile_w))));
+    // No heading: the header already says Library.
+    column = column.child(col().key("shelf").w_full().gap(28.0).children(rows));
+    col()
+        .key("home")
+        .pin(Some(0.0), Some(s.header()), Some(0.0), Some(0.0))
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(col().w_full().items_center().pt(28.0).pb(40.0).child(column))
+}
+
+fn section_label(p: &Pal, title: &str) -> El { text(title.to_string()).font(SANS(15.0, 600.0)).color(p.label) }
+
+/// The last text started: its cover, title, author, how far, and Play.
+fn continue_card(s: &Page, p: &Pal, item: &Item) -> El {
+    let id = item.id.clone();
+    let play_id = item.id.clone();
+    let (y, blur, alpha) = if p.dark { (3.0, 10.0, 0.3) } else { (4.0, 14.0, 0.18) };
+    let cover = pressable(
+        cover(s, p, item.cover.as_deref(), &item.title, item.author.as_deref(), 96.0, 140.0).shadow(y, blur, Color::BLACK.alpha(alpha)).cursor(Cursor::Pointer),
+        move |s| s.emit(PR_EVENT_SELECT, 0, 0, Some(id.clone())),
+    );
+    let mut lines = col().grow(1.0).min_w(0.0).gap(4.0).child(text(item.title.clone()).font(SANS(20.0, 600.0)).color(p.label).wrap().max_lines(2).w_full());
+    if let Some(author) = &item.author {
+        lines = lines.child(text(author.clone()).font(SANS(13.0, 400.0)).color(p.secondary).truncate().w_full());
+    }
+    let shown = item.progress.clamp(0.0, 1.0) as f32;
+    let bar = el().w(240.0).h(4.0).radius(2.0).fill(p.separator).mt(10.0).child(el().w_frac(shown).h_full().radius(2.0).fill(p.label.alpha(0.55)));
+    lines = lines.child(bar).child(text(item.detail.clone()).font(tnum(12.0, 400.0)).color(p.tertiary).truncate().w_full());
+    let play = row()
+        .key("continue-play")
+        .role("button")
+        .label(format!("Play {}", item.title))
+        .h(30.0)
+        .px(14.0)
+        .gap(6.0)
+        .mt(12.0)
+        .items_center()
+        .radius(15.0)
+        .fill(p.label)
+        .cursor(Cursor::Pointer)
+        .child(icon(&g::PLAY, 12.0).color(p.page))
+        .child(text("Play").font(SANS(13.0, 500.0)).color(p.page));
+    lines = lines.child(row().child(pressable(play, move |s| s.emit(PR_EVENT_PLAY_ITEM, 0, 0, Some(play_id.clone())))));
+    row().key("continue").w_full().padding(20.0).gap(24.0).items_center().radius(14.0).fill(p.control).child(cover).child(lines)
+}
+
+/// A text on the shelf: its cover, title and how far. A click opens it; a right click is its menu.
+fn shelf_tile(s: &Page, _cx: &mut Cx<Page>, p: &Pal, item: &Item, w: f32) -> El {
+    let id = item.id.clone();
+    let menu_id = item.id.clone();
+    let tile = col()
+        .key(format!("tile-{}", item.id))
+        .role("button")
+        .label(item.title.clone())
+        .w(w)
+        .gap(4.0)
+        .cursor(Cursor::Pointer)
+        .on_secondary_press(move |s: &mut Page, at: PointerPress, _: &mut Tx| {
+            s.emit(PR_EVENT_MENU, PR_MENU_ROW, layout::pack_point(at.x, at.y), Some(menu_id.clone()));
+        })
+        .child(shelf_cover(s, p, item, w, (w * 1.45).round()).mb(6.0))
+        .child(text(item.title.clone()).font(SANS(12.0, 500.0)).color(p.label).wrap().max_lines(2).w_full())
+        .child(text(item.detail.clone()).font(tnum(11.0, 400.0)).color(p.tertiary).truncate().w_full());
+    pressable(tile, move |s| s.emit(PR_EVENT_SELECT, 0, 0, Some(id.clone())))
+}
+
+/// A cover in its shelf box, at its own shape and on the box's bottom, as books stand on a shelf.
+/// One image request, at the box's size, as `cover` makes it: a second size would load again.
+fn shelf_cover(s: &Page, p: &Pal, item: &Item, w: f32, h: f32) -> El {
+    let plain = || cover(s, p, item.cover.as_deref(), &item.title, item.author.as_deref(), w, h);
+    let Some(image) = item.cover.as_deref().map(|path| s.images.file_resized(path, [w, h], s.scale, SurfaceFit::Fit)) else { return plain() };
+    // Until the image is in, its size can be missing or zero: `cover` draws the box and asks for a frame.
+    let Some([iw, ih]) = image.intrinsic_size().filter(|[iw, ih]| image.is_ready() && image.error().is_none() && *iw >= 1.0 && *ih >= 1.0) else { return plain() };
+    let (cw, ch) = fit_box(iw / ih, w, h);
+    let radius = (cw.max(ch) * 0.02).max(3.0);
+    col().w(w).h(h).justify_end().items_start().child(el().w(cw.round()).h(ch.round()).radius(radius).pixels_fit(image.pixels(), SurfaceFit::Fit))
+}
+
 fn header_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
     let mut titles = col().grow(1.0).min_w(0.0).gap(1.0).child(text(r.title.clone()).font(SANS(13.0, 600.0)).color(p.label).truncate().w_full());
     if !r.subtitle.is_empty() {
@@ -279,14 +462,15 @@ fn header_bar(s: &Page, cx: &mut Cx<Page>, p: &Pal, r: &Reader) -> El {
         .key("header")
         .pin(Some(0.0), Some(0.0), Some(0.0), None)
         .h(s.header())
-        .px(20.0)
+        .pl(header_start(s))
         .pr(14.0)
         .items_center()
         .gap(2.0)
         .fill(p.bar)
         .backdrop_blur(24.0)
         .child(el().pin(Some(0.0), None, Some(0.0), Some(0.0)).h(0.5).fill(p.separator))
-        .child(titles)
+        .child(sidebar_toggle(s, p))
+        .child(titles.ml(8.0))
         .child(contents)
         .child(options)
 }
@@ -562,9 +746,9 @@ fn credits_sheet(credits: &str, p: &Pal, w: f32, h: f32) -> El {
         .h(26.0)
         .center()
         .radius(7.0)
-        .fill(p.accent)
+        .fill(p.label)
         .cursor(Cursor::Pointer)
-        .child(text("Done").font(SANS(13.0, 500.0)).color(Color::WHITE));
+        .child(text("Done").font(SANS(13.0, 500.0)).color(p.page));
     // The page under the sheet must not take this click as a word click once the sheet is gone.
     let done = pressable(done, |s| s.emit(PR_EVENT_DISMISS, 0, 0, None));
     let sheet = col()
