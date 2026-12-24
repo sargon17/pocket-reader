@@ -1,4 +1,4 @@
-# Pocket Reader — Website Plan & Copy (v0.3.0)
+# Pocket Reader — Website Plan & Copy (v0.4.0)
 
 Target URL: `pocket-reader.tymofyeyev.com`
 Format: One-page static macOS app download website (monochrome on pure black, one accent of light, generous space, live interactive Word Reader demo).
@@ -90,7 +90,7 @@ no second download button. The licences require the credits; they sit behind "Cr
 
 - **AI writes faster than you read. Catch up.**
   Highlight text, press ⌥Esc, and hear it at up to 2× while you follow every word.
-  Free. Apple chip, macOS 14 or later.
+  Free. Apple chip, macOS 14.4 or later.
   Free. Open this page on your Mac to download it.
   Average reader 240 words a minute Pocket Reader at 2× 340
 - **Works in any app. Works offline. Nothing leaves your Mac.**
@@ -102,7 +102,7 @@ no second download button. The licences require the credits; they sit behind "Cr
   340 is our own test. Adults read non-fiction at 238 words a minute on average.
   Made by Mykhaylo Tymofyeyev
 - **Credits**
-  Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).
+  Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, Blood, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). The optional Blue voices are BlueTTS (MIT; its audio decoder is under OpenRAIL-M, with use restrictions). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).
 
 ---
 
