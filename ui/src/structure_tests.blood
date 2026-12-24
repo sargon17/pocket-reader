@@ -1,0 +1,40 @@
+namespace pr
+
+fn plain_set() -> Setting { setting(.None, Faces {}, 20.0, 0.38) }
+
+test "the contract's structure parses, and unknown keys are skipped" {
+    let s = Structure.parse(r#"{"blocks":[{"row":0,"role":"heading","level":1,"quote":0,"continued":false},{"row":2,"role":"item","level":1,"marker":"3.","later":1}],"runs":[{"row":1,"at":4,"len":5,"style":3}],"notes":[{"row":1,"at":9,"label":"1"}],"figures":[{"row":2,"w":640,"h":480,"path":"/a.jpg","ready":true}]}"#)?
+    assert s.blocks.len() == 2
+    assert s.blocks[0].role == .Heading
+    assert s.blocks[1].marker is .Some(m) && m == "3."
+    assert s.runs[0].style == ITALIC | BOLD
+    assert s.figures[0].ready
+}
+
+test "every paragraph finds its own parts, and late pictures go to the end" {
+    let s = Structure.parse(r#"{"blocks":[{"row":1,"role":"caption"},{"row":9,"role":"code"}],"runs":[{"row":0,"at":0,"len":1,"style":1},{"row":1,"at":0,"len":1,"style":1},{"row":1,"at":3,"len":1,"style":2}],"figures":[{"row":1,"w":9,"h":9},{"row":7,"w":9,"h":9}]}"#)?
+    let rows = s.rows(2)
+    assert rows.len() == 3
+    assert rows[0].block == 0 && rows[0].runs_end - rows[0].runs == 1
+    assert rows[1].block == 1 && rows[1].runs_end - rows[1].runs == 2
+    assert rows[1].figures_end - rows[1].figures == 1
+    assert rows[2].figures_end - rows[2].figures == 1
+}
+
+test "headings are larger, and closer to their text than to what is above" {
+    let body = plain_set()
+    let head = setting(.Some(Block { role: .Heading, level: 2, marker: .None }), Faces {}, 20.0, 0.38)
+    assert head.size > body.size && head.bold
+    let above = gap(Neighbour { set: body }, Neighbour { set: head }, 20.0)
+    let below = gap(Neighbour { set: head }, Neighbour { set: body }, 20.0)
+    assert above >= 2.5 * below
+}
+
+test "lists and quotes step in with their depth" {
+    let one = setting(.Some(Block { role: .Item, level: 1, marker: .None }), Faces {}, 20.0, 0.38)
+    let two = setting(.Some(Block { role: .Item, level: 2, marker: .None }), Faces {}, 20.0, 0.38)
+    let quoted = setting(.Some(Block { role: .Item, level: 1, quote: 1, marker: .None }), Faces {}, 20.0, 0.38)
+    assert plain_set().indent == 0.0
+    assert two.indent > one.indent && one.indent > 0.0
+    assert quoted.indent > one.indent
+}

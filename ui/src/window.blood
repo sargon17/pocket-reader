@@ -393,15 +393,21 @@ fn bottom_box(mut v: ui.View<Msg>, inset: f32, align: ui.Align) -> ui.Box {
     ui.Box { style: st, w: .Fill, h: .Fill, justify: .End, align, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: inset } }
 }
 
-fn bar_style(mut v: ui.View<Msg>, p: Pal, opacity: f32) -> ui.StyleId {
-    v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.bar), frost: 1.0, opacity })
+/// The bars blur what is under them. Not between a dark page and a light sidebar (or the other way round):
+/// the blur reads past the bar's edge and would pull the sidebar's colour into it.
+fn bar_style(mut v: ui.View<Msg>, a: App, p: Pal, opacity: f32) -> ui.StyleId {
+    let clear = p.dark == a.tone.dark
+    v.style(ui.Style {
+        overlay: true, blocks_input: false, bg: .Some(if clear { p.bar } else { p.bar.with_alpha(1.0) })
+        frost: if clear { 1.0 } else { 0.0 }, opacity
+    })
 }
 
 /// The header: the sidebar toggle, then the reader's title and buttons, or "Library" at home.
 fn header(mut v: ui.View<Msg>, a: App, p: Pal) {
     let home = a.model.reader is .None
     let on = home || a.chrome.hit
-    let st = bar_style(mut v, p, if home { 1.0 } else { a.chrome.opacity })
+    let st = bar_style(mut v, a, p, if home { 1.0 } else { a.chrome.opacity })
     v.col("header", ui.Box { style: st, w: .Fill, h: .Fixed(a.header()) }) { mut v =>
         v.row("row", ui.Box { w: .Fill, h: .Fixed(a.header() - 0.5), align: .Center, gap: 2.0, pad: ui.Insets { left: header_start(a), top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
             sidebar_toggle(mut v, a, p, on)
@@ -558,7 +564,7 @@ fn control_bar(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
     let items = bar_items(a.page.pane_w, r.page_label, r.time_left, r.speed)
     let on = a.chrome.hit
     let sec = p.secondary
-    let st = bar_style(mut v, p, a.chrome.opacity)
+    let st = bar_style(mut v, a, p, a.chrome.opacity)
     let place = bottom_box(mut v, 0.0, .Start)
     v.col("bottom", place) { mut v =>
         v.col("bar", ui.Box { style: st, w: .Fill, h: .Fixed(BAR_H) }) { mut v =>

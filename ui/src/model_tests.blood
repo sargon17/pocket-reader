@@ -33,3 +33,17 @@ test "missing keys fall back and garbage is an error" {
     assert (try pr.Model.parse("{not json")).is_err()
     assert (try pr.Model.parse("")).is_err()
 }
+
+test "the library's sections parse" {
+    let m = pr.Model.parse(r#"{"stage":"/s","items":[{"id":"A","article":true,"shown":false,"hue":0.5,"number":"№ 01","picture":"/p.jpg"}],
+      "home":{"section":"stats","counts":["Reading 1"],"filters":["All"],"filter":0,"queueLine":null,
+        "queue":[{"id":"Q","host":"example.com","note":"No","failed":true}],
+        "stats":{"minutes":"12","minutesLabel":"min today","heat":[0,4,5],"today":1,"canBack":true,"dots":true,
+          "bars":[{"letter":"M","minutes":12.5,"current":true}]}}}"#)?
+    assert m.items[0].article && !m.items[0].shown
+    let .Some(h) = m.home else { assert false; return }
+    assert h.section == pr.Section.Stats && h.queue[0].failed
+    let .Some(s) = h.stats else { assert false; return }
+    assert s.heat.len() == 3 && s.today == 1 && s.picked == -1
+    assert s.can_back && !s.can_forward && s.bars[0].current
+}
