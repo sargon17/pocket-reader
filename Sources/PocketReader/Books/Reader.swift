@@ -41,6 +41,8 @@ final class ReadingSettings {
     var font: PageFont { didSet { store.set(font.rawValue, forKey: "font") } }
     var spacing: PageSpacing { didSet { store.set(spacing.rawValue, forKey: "spacing") } }
     var margins: PageMargins { didSet { store.set(margins.rawValue, forKey: "margins") } }
+    /// The section the library's page shows.
+    var section: HomeSection { didSet { store.set(section.rawValue, forKey: "librarySection") } }
     /// Read books with the Mac voice instead of Pocket TTS.
     var systemVoice: Bool { didSet { store.set(systemVoice, forKey: "bookSystemVoice") } }
     /// Whether the library window shows its sidebar (⌃⌘S, View > Show Sidebar, the toolbar button).
@@ -57,6 +59,7 @@ final class ReadingSettings {
         font = store.string(forKey: "font").flatMap(PageFont.init) ?? .newYork
         spacing = store.string(forKey: "spacing").flatMap(PageSpacing.init) ?? .normal
         margins = store.string(forKey: "margins").flatMap(PageMargins.init) ?? .normal
+        section = store.string(forKey: "librarySection").flatMap(HomeSection.init) ?? .books
         systemVoice = store.bool(forKey: "bookSystemVoice")
         sidebarShown = store.object(forKey: "sidebarShown") as? Bool ?? true
     }

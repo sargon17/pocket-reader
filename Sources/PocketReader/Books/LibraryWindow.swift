@@ -23,6 +23,8 @@ final class Books {
     private(set) var pending: [ArticleInbox.Entry] = []
     private(set) var articleErrors: [UUID: String] = [:]
     private(set) var isFetching = false
+    /// Goes up when a link is added, so the window can show it waiting among the articles.
+    private(set) var linksAdded = 0
     /// The link pasted last: its article opens when it is in.
     private var openArticle: UUID?
     /// Where links wait, and what turns one into an article. Tests give their own.
@@ -73,7 +75,12 @@ final class Books {
 
     func queue(_ url: URL) {
         do {
-            openArticle = try inbox().enqueue(url).id
+            let entry = try inbox().enqueue(url)
+            openArticle = entry.id
+            if !pending.contains(where: { $0.id == entry.id }) { pending.append(entry) }
+            // The library's page shows the link while it becomes an article, and then the article opens.
+            selection = nil
+            linksAdded += 1
             fetchArticles(retrying: openArticle)
         } catch { LibraryWindow.shared.refuse(error.localizedDescription) }
     }

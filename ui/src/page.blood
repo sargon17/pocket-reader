@@ -217,15 +217,9 @@ pub fn Page.reflow(mut p: Page) {
 /// The pane's size in points. Keeps the top row where it is when the page doesn't follow.
 pub fn Page.set_pane(mut p: Page, w: f32, h: f32) {
     if p.pane_w == w && p.pane_h == h { return }
-    let anchor = p.list.anchor
     p.pane_w = w
     p.pane_h = h
-    p.reflow()
-    let rows = p.list.len()
-    if anchor.row < rows {
-        let _ = p.list.scroll_to(p.list.rows.top(anchor.row).saturating_add(anchor.within))
-    }
-    p.place = .Some(.Instant)
+    p.restyle()
 }
 
 pub fn Page.set_text(mut p: Page, text: str) {
@@ -241,13 +235,17 @@ pub fn Page.set_text(mut p: Page, text: str) {
 pub fn Page.set_structure(mut p: Page, move s: Structure) {
     p.structure = move s
     p.rows = p.structure.rows(p.book.paragraphs.len())
-    p.reflow()
-    p.place = .Some(.Instant)
+    p.restyle()
 }
 
-/// The lines, the size, the faces or the column changed: everything is set again.
+/// The lines, the size, the faces or the column changed: everything is set again, with the same
+/// paragraph at the top when the page doesn't follow.
 pub fn Page.restyle(mut p: Page) {
+    let anchor = p.list.anchor
     p.reflow()
+    if anchor.row < p.list.len() {
+        let _ = p.list.scroll_to(p.list.rows.top(anchor.row).saturating_add(anchor.within))
+    }
     p.place = .Some(.Instant)
 }
 

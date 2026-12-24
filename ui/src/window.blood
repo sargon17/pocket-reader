@@ -322,7 +322,7 @@ fn page_view(mut v: ui.View<Msg>, a: App, p: Pal) {
             for i in 0..page.rules.len() {
                 let r = page.rules[i]
                 if r.y + shift + r.h < 0.0 || r.y + shift > page.pane_h { continue }
-                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y + shift, 2.0, r.h), fill: rule, radius: 1.0 })
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y + shift, 2.0, r.h), fill: rule })
             }
             for i in 0..page.marks.len() {
                 let m = page.marks[i]
@@ -738,6 +738,10 @@ pub fn control(a: App, key: str) -> Option<ui.Id> {
     if key == "section-books" || key == "section-articles" || key == "section-stats" { return .Some(column.child("sections").child(key)) }
     if key == "queue-line" { return .Some(column.child(key)) }
     let stats = column.child("stats")
+    if key == "stats-today" { return .Some(stats.child("hero")) }
+    if key == "stats-totals" { return .Some(stats.child("totals")) }
+    if key == "stats-texts" { return .Some(stats.child("texts")) }
+    if key == "stats-all" { return .Some(stats.child("all")) }
     if key == "heatmap" { return .Some(stats.child("days").child("weeks").child(key)) }
     if key == "stats-earlier" || key == "stats-later" { return .Some(stats.child("history").child("periods").child(key)) }
     if key.starts_with("filter-") { return .Some(column.child("filters").index(std.num.parse_u64(key[7..]) ?? 0)) }

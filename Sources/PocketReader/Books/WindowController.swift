@@ -7,6 +7,10 @@ import ReaderCore
 protocol WindowPresenter: AnyObject {
     func openFile()
     func confirmDelete(_ item: LibraryItem)
+    func showNote(_ note: Note, at point: CGPoint)
+    func showPicture(_ url: URL, title: String?)
+    /// Picture `index` of the page has its file now.
+    func pictureReady(_ index: Int, _ url: URL)
     func showMenu(_ entries: [MenuEntry], at point: CGPoint)
     /// The window's own state changed: send the state again.
     func changed()
@@ -33,6 +37,12 @@ final class WindowController {
     /// Whether each text's cover file is there, so building the state (once a word) reads no files.
     /// Checked again when the text is opened again (a new import can bring a cover).
     private var covers: [UUID: (opened: Date, path: String?)] = [:]
+    /// The first picture of each article, looked up away from the main thread.
+    private var pictures: [UUID: (opened: Date, path: String?)] = [:]
+    /// The links Books had added when react() last looked.
+    private var linksSeen = 0
+    /// How the open text is set, and for which text and pictures that was made.
+    private var page: (book: Int, revision: Int, structure: PageStructure)?
 
     init(books: Books, settings: ReadingSettings, app: AppState) {
         self.books = books
@@ -58,7 +68,31 @@ final class WindowController {
 
     func state() -> WindowState {
         WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
-                         settings: settings, view: local, credits: Credits.text, cover: coverPath)
+                         settings: settings, view: local, credits: Credits.text,
+                         queue: ArticleQueue(pending: books.pending, errors: books.articleErrors, isFetching: books.isFetching),
+                         cover: coverPath, picture: picturePath)
+    }
+
+    private func picturePath(_ item: LibraryItem) -> String? {
+        // Only the posters show it.
+        guard books.reader == nil, settings.section == .articles else { return nil }
+        if let known = pictures[item.id], known.opened == item.opened { return known.path }
+        pictures[item.id] = (item.opened, pictures[item.id]?.path)
+        Task {
+            guard let file = await books.library.articleThumbnail(item.id) else { return }
+            pictures[item.id] = (item.opened, file.path)
+            presenter?.changed()
+        }
+        return pictures[item.id]?.path
+    }
+
+    /// How the open text is set; nil until it is loaded, and for a text with no structure.
+    func pageStructure() -> PageStructure? {
+        guard let reader = books.reader, !reader.book.paragraphs.isEmpty, let structure = reader.structure else { return nil }
+        if let page, page.book == books.generation, page.revision == reader.pageRevision { return page.structure }
+        let made = PageStructure(book: reader.book, structure: structure, file: reader.figureFile)
+        page = (books.generation, reader.pageRevision, made)
+        return made
     }
 
     private func coverPath(_ item: LibraryItem) -> String? {
@@ -81,6 +115,11 @@ final class WindowController {
             let play = playOnOpen
             playOnOpen = false
             if let reader = books.reader { Task { await reader.open(); if play { reader.play() } } }
+        }
+        if books.linksAdded != linksSeen {
+            linksSeen = books.linksAdded
+            settings.section = .articles
+            local.filter = .all
         }
         if let last = lastRate, last != settings.rate { books.reader?.rateChanged() }
         lastRate = settings.rate
@@ -155,7 +194,47 @@ final class WindowController {
             reader?.restart()
         case .credits: local.creditsOpen = true
         case .toggleSidebar: settings.sidebarShown.toggle()
+        case .note(let i, let point):
+            if let notes = pageStructure()?.noteTexts, notes.indices.contains(i) { presenter?.showNote(notes[i], at: point) }
+        case .figure(let i):
+            if let reader, let (figure, url) = picture(i) {
+                let caption = figure.caption.map { reader.book.paragraphs[reader.book.paragraph(at: $0)].text }
+                presenter?.showPicture(url, title: caption ?? (figure.alt?.isEmpty == false ? figure.alt : nil) ?? reader.item.title)
+            }
+        case .figureShown(let i):
+            guard let (figure, url) = picture(i), let region = figure.region else { return }
+            let book = books.generation
+            Task {
+                await PictureCutter.shared.ensure(url, region)
+                if books.generation == book { presenter?.pictureReady(i, url) }
+            }
+        case .figureFailed: reader?.figureUnavailable()
+        case .retryImages: if let reader { Task { await reader.retryImages() } }
+        case .section(let section):
+            settings.section = section
+            // The line about a failed import leads to it, whatever the filter was.
+            if section == .articles, !books.pending.isEmpty { local.filter = .all }
+        case .filter(let filter): local.filter = filter
+        case .retryArticle(let id): books.fetchArticles(retrying: id)
+        case .removeArticle(let id): books.removeArticle(id)
+        case .statsDay(let i):
+            let today = Day(Date()), day = StatsState.firstDay(today: today).adding(days: i)
+            if day <= today { local.statsDay = local.statsDay == day ? nil : day }
+        case .statsPeriod(let period):
+            (local.statsPeriod, local.statsOffset, local.statsBar) = (period, 0, nil)
+        case .statsStep(let step):
+            (local.statsOffset, local.statsBar) = (min(local.statsOffset + step, 0), nil)
+        case .statsBar(let i): local.statsBar = local.statsBar == i ? nil : i
+        case .theme(let theme): settings.theme = theme
+        case .font(let font): settings.font = font
+        case .spacing(let spacing): settings.spacing = spacing
+        case .margins(let margins): settings.margins = margins
         }
+    }
+
+    private func picture(_ index: Int) -> (Figure, URL)? {
+        guard let reader = books.reader, let figures = pageStructure()?.pictures, figures.indices.contains(index) else { return nil }
+        return (figures[index], reader.figureFile(figures[index]))
     }
 
     // MARK: Menus
@@ -179,7 +258,12 @@ final class WindowController {
                 MenuEntry(title: "\($0.name) · \(app.voices.availability(of: $0).label)", checked: current == $0.id, command: .pickVoice($0.id))
             } + [.separator, MenuEntry(title: "Mac Voice", checked: current == WindowCommand.macVoice, command: .pickVoice(WindowCommand.macVoice))]
             let sizes = ReadingSettings.sizes.map { MenuEntry(title: "\(Int($0)) pt", checked: settings.textSize == $0, command: .setTextSize($0)) }
-            return [MenuEntry(title: "Voice", submenu: voices), MenuEntry(title: "Text Size", submenu: sizes), .separator,
+            return [MenuEntry(title: "Voice", submenu: voices), .separator,
+                    MenuEntry(title: "Page Colour", submenu: PageTheme.allCases.map { MenuEntry(title: $0.label, checked: settings.theme == $0, command: .theme($0)) }),
+                    MenuEntry(title: "Font", submenu: PageFont.allCases.map { MenuEntry(title: $0.label, checked: settings.font == $0, command: .font($0)) }),
+                    MenuEntry(title: "Text Size", submenu: sizes),
+                    MenuEntry(title: "Line Spacing", submenu: PageSpacing.allCases.map { MenuEntry(title: $0.label, checked: settings.spacing == $0, command: .spacing($0)) }),
+                    MenuEntry(title: "Margins", submenu: PageMargins.allCases.map { MenuEntry(title: $0.label, checked: settings.margins == $0, command: .margins($0)) }), .separator,
                     MenuEntry(title: "Credits…", command: .credits)]
         case PR_MENU_ROW:
             guard let item = id.flatMap(UUID.init(uuidString:)).flatMap(books.library.item) else { return nil }

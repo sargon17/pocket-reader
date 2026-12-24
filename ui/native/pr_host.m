@@ -4,6 +4,7 @@
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/QuartzCore.h>
+#include <sys/stat.h>
 #include <stdatomic.h>
 
 // pkg/ui/mac/ui_abi.h, the part used here. The package's own header is not on this package's path.
@@ -495,13 +496,19 @@ static uint64_t picture(PRHost *h, NSString *key, float *out, size_t cap, bool (
     return (uint64_t)c->state << 32 | c->slot;
 }
 
+/// When the file last changed: part of a picture's name, so a file that came or was replaced is read again.
+static long changed_at(NSString *file) {
+    struct stat st;
+    return stat(file.fileSystemRepresentation, &st) == 0 ? st.st_mtimespec.tv_sec : 0;
+}
+
 static NSString *string_of(const uint8_t *s, size_t len) { return [[NSString alloc] initWithBytes:s length:len encoding:NSUTF8StringEncoding]; }
 
 /// The picture file at `path` in a box of `w` x `h` pixels, as `mode` says.
 uint64_t pr_host_cover(uint64_t host, const uint8_t *path, size_t len, uint32_t w, uint32_t hgt, uint32_t mode, float *out, size_t cap) {
     NSString *file = string_of(path, len);
     if (!file) return (uint64_t)CoverFailed << 32;
-    NSString *key = [NSString stringWithFormat:@"%u|%u|%u|%@", mode, w, hgt, file];
+    NSString *key = [NSString stringWithFormat:@"%u|%u|%u|%ld|%@", mode, w, hgt, file.length ? changed_at(file) : 0, file];
     return picture((__bridge PRHost *)(void *)host, key, out, cap, ^bool(PRCover *c) { return decode(c, file, w, hgt, mode); });
 }
 
@@ -512,6 +519,6 @@ uint64_t pr_host_book(uint64_t host, const uint8_t *spec, size_t len, uint32_t w
     if (said.count != 4) return (uint64_t)CoverFailed << 32;
     // The ribbon moves in steps of a hundredth: a page turned makes no new picture.
     BookLook look = { hue, progress <= 0 || progress >= 1 ? -1 : fmaxf(roundf(progress * 100) / 100, .001f), accent, straight };
-    NSString *key = [NSString stringWithFormat:@"book|%u|%u|%.3f|%.3f|%x|%d|%@", w, hgt, hue, look.progress, accent, straight, text];
+    NSString *key = [NSString stringWithFormat:@"book|%u|%u|%.3f|%.3f|%x|%d|%ld|%@", w, hgt, hue, look.progress, accent, straight, said[1].length ? changed_at(said[1]) : 0, text];
     return picture((__bridge PRHost *)(void *)host, key, out, cap, ^bool(PRCover *c) { return compose_book(c, said, look, w, hgt); });
 }

@@ -9,9 +9,13 @@ import XCTest
 final class WindowControllerTests: XCTestCase {
     private final class Recorder: WindowPresenter {
         var opened = 0, deleting: [PocketReader.LibraryItem] = [], menus: [([MenuEntry], CGPoint)] = [], changes = 0
+        var notes: [(Note, CGPoint)] = [], pictures: [(URL, String?)] = [], ready: [(Int, URL)] = []
         func openFile() { opened += 1 }
         func confirmDelete(_ item: PocketReader.LibraryItem) { deleting.append(item) }
         func showMenu(_ entries: [MenuEntry], at point: CGPoint) { menus.append((entries, point)) }
+        func showNote(_ note: Note, at point: CGPoint) { notes.append((note, point)) }
+        func showPicture(_ url: URL, title: String?) { pictures.append((url, title)) }
+        func pictureReady(_ index: Int, _ url: URL) { ready.append((index, url)) }
         func changed() { changes += 1 }
     }
 
@@ -20,11 +24,13 @@ final class WindowControllerTests: XCTestCase {
     private var controller: WindowController!
     private var recorder: Recorder!
     private var saved: (voiceOn: Bool, look: Look, pace: Double, textSize: Double, systemVoice: Bool, rate: Float, sidebarShown: Bool)!
+    private var savedPage: (section: HomeSection, theme: PageTheme, font: PageFont, spacing: PageSpacing, margins: PageMargins)!
     private let settings = ReadingSettings.shared
     private let text = "Chapter One\nIt was a fine day. The sun shone on the hills.\nChapter Two\nIt rained all night. Then it stopped."
 
     override func setUp() async throws {
         saved = (settings.voiceOn, settings.look, settings.pace, settings.textSize, settings.systemVoice, settings.rate, settings.sidebarShown)
+        savedPage = (settings.section, settings.theme, settings.font, settings.spacing, settings.margins)
         folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         books = Books(library: Library(folder: folder))
         controller = WindowController(books: books, settings: settings, app: .shared)
@@ -41,6 +47,8 @@ final class WindowControllerTests: XCTestCase {
         settings.systemVoice = saved.systemVoice
         settings.rate = saved.rate
         settings.sidebarShown = saved.sidebarShown
+        (settings.section, settings.theme, settings.font) = (savedPage.section, savedPage.theme, savedPage.font)
+        (settings.spacing, settings.margins) = (savedPage.spacing, savedPage.margins)
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -87,7 +95,7 @@ final class WindowControllerTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(controller.state().json())) as? [String: Any])
         let object = try XCTUnwrap(json["reader"] as? [String: Any])
         XCTAssertEqual(Set(object.keys), ["title", "subtitle", "loaded", "look", "playing", "loading", "follows", "voiceOn", "progress",
-                                          "pageLabel", "timeLeft", "speed", "word", "before", "letter", "after", "hasPreviousChapter", "hasNextChapter",
+                                          "pageLabel", "timeLeft", "speed", "word", "before", "letter", "after", "hasPreviousChapter", "hasNextChapter", "missingImages", "fetchingImages",
                                           "contents"], "cover and notice are left out while null")
         XCTAssertEqual(object["title"] as? String, "Chapter One")
         XCTAssertEqual(object["subtitle"] as? String, "Chapter One")
@@ -227,6 +235,128 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertNotNil(books.library.item(reader.item.id), "deleting waits for the sheet")
     }
 
+    // MARK: The page's parts
+
+    func testNotesAndPicturesOfThePage() async throws {
+        let body = "One line with a note.\nA caption."
+        var imported = try Importer.paste(body)
+        imported.details.structure = Structure(
+            blocks: [Block(at: 22, kind: .caption)],
+            figures: [Figure(at: 22, asset: "dot.png", width: 1, height: 1), Figure(at: 22, asset: "photo.png", width: 40, height: 30, caption: 22)],
+            notes: [Note(at: 21, label: "1", text: "What the note says.")])
+        func png(_ width: Int, _ height: Int) throws -> Data {
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                       isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            return try XCTUnwrap(rep?.representation(using: .png, properties: [:]))
+        }
+        imported.assets = ["dot.png": try png(1, 1), "photo.png": try png(40, 30)]
+        controller.perform(.select(try await books.library.add(imported).id))
+        let reader = try XCTUnwrap(books.reader)
+        XCTAssertNil(controller.pageStructure(), "not loaded yet")
+        await reader.open()
+        let page = try XCTUnwrap(controller.pageStructure())
+        XCTAssertEqual(page.figures.map(\.path), [reader.figureFile(page.pictures[0]).path], "a spacer of one pixel is no picture")
+        controller.perform(.note(0, CGPoint(x: 3, y: 4)))
+        controller.perform(.note(1, .zero))
+        XCTAssertEqual(recorder.notes.map(\.0.text), ["What the note says."])
+        XCTAssertEqual(recorder.notes.first?.1, CGPoint(x: 3, y: 4))
+        controller.perform(.figure(0))
+        controller.perform(.figure(-1))
+        XCTAssertEqual(recorder.pictures.map(\.1), ["A caption."])
+        XCTAssertEqual(recorder.pictures.first?.0.lastPathComponent, "photo.png")
+        controller.perform(.figureShown(0))
+        XCTAssertTrue(recorder.ready.isEmpty, "only a picture of a PDF is cut")
+        controller.perform(.figureFailed(0))
+        XCTAssertFalse(controller.state().reader?.missingImages ?? true, "only an article can fetch its pictures again")
+    }
+
+    // MARK: The library's page
+
+    func testTheSectionsAndTheStats() async throws {
+        XCTAssertNil(controller.state().home, "nothing in the library: the empty state")
+        settings.section = .books
+        let item = try await books.library.add(Importer.paste(text))
+        XCTAssertEqual(controller.state().home?.section, "books")
+        XCTAssertEqual(controller.state().home?.counts, ["Reading 0", "Up next 1", "Finished 0"])
+        controller.perform(.section(.articles))
+        XCTAssertEqual(settings.section, .articles)
+        XCTAssertEqual(controller.state().home?.empty, "Share a web article, or paste its link.")
+        controller.perform(.section(.stats))
+        XCTAssertNotNil(controller.state().home?.stats?.empty)
+        books.library.setPosition(20, of: item.id, units: 20, seconds: 600)
+        let stats = try XCTUnwrap(controller.state().home?.stats)
+        XCTAssertNil(stats.empty)
+        XCTAssertEqual(stats.minutes, "10")
+        XCTAssertEqual(stats.heat.count, 26 * 7)
+        XCTAssertEqual(stats.heat[stats.today], Spent(units: 20, seconds: 600).heat)
+        XCTAssertEqual(stats.heat.suffix(from: stats.today + 1).filter { $0 != 5 }.count, 0, "the days to come")
+        XCTAssertEqual(stats.texts.map(\.label), [item.title])
+        XCTAssertFalse(stats.canForward || stats.canBack)
+
+        controller.perform(.statsDay(stats.today))
+        XCTAssertEqual(controller.state().home?.stats?.picked, stats.today)
+        XCTAssertTrue(controller.state().home?.stats?.dayLine.contains("10 min") ?? false)
+        controller.perform(.statsDay(stats.today))
+        XCTAssertEqual(controller.state().home?.stats?.dayLine, "Click a day")
+        controller.perform(.statsDay(26 * 7 + 3))
+        XCTAssertNil(controller.local.statsDay, "a day to come")
+
+        let current = try XCTUnwrap(stats.bars.firstIndex(where: \.current))
+        controller.perform(.statsBar(current))
+        XCTAssertTrue(controller.state().home?.stats?.line.contains("10 min") ?? false)
+        controller.perform(.statsPeriod(.year))
+        XCTAssertNil(controller.local.statsBar)
+        XCTAssertEqual(controller.state().home?.stats?.bars.count, Day(Date()).month)
+        controller.perform(.statsStep(-1))
+        XCTAssertEqual(controller.state().home?.stats?.canForward, true)
+        XCTAssertEqual(controller.state().home?.stats?.textsEmpty, "Nothing read in this range.")
+        controller.perform(.statsStep(1))
+        controller.perform(.statsStep(1))
+        XCTAssertEqual(controller.local.statsOffset, 0, "never past today")
+
+        books.library.delete(item.id)
+        XCTAssertEqual(controller.state().home?.stats?.texts.map(\.label), ["Deleted texts"])
+    }
+
+    func testAPastedLinkShowsAmongTheArticlesAndTheFiltersPick() async throws {
+        let links = folder.appendingPathComponent("Links", isDirectory: true)
+        books.inbox = { try ArticleInbox(folder: links) }
+        books.fetch = { _ in throw ImportError.empty }
+        settings.section = .books
+        _ = try await open()
+        books.addText("https://www.example.com/a")
+        XCTAssertNil(books.reader, "the link shows while it becomes an article")
+        controller.react()
+        while books.isFetching { await Task.yield() }
+        var home = try XCTUnwrap(controller.state().home)
+        XCTAssertEqual(home.section, "articles")
+        XCTAssertEqual(home.queue.map(\.host), ["www.example.com"])
+        XCTAssertEqual(home.queue.map(\.failed), [true])
+        controller.perform(.section(.books))
+        XCTAssertEqual(controller.state().home?.queueLine, "1 import failed · Show")
+
+        books.fetch = { url in
+            var details = Details()
+            details.source = url
+            return ImportedText(title: "The article", body: "A first line.\nAnd a second one.", details: details)
+        }
+        let id = try XCTUnwrap(books.pending.first?.id)
+        controller.perform(WindowCommand.event(PR_EVENT_ARTICLE_RETRY, 0, 0, id.uuidString)!)
+        while books.isFetching { await Task.yield() }
+        controller.perform(.select(nil))
+        controller.perform(.section(.articles))
+        let row = try XCTUnwrap(controller.state().items.first(where: \.article))
+        XCTAssertEqual(row.publisher, "example.com")
+        XCTAssertEqual(row.number, "№ 01")
+        XCTAssertTrue(row.line?.hasPrefix("Unread · ") ?? false)
+        controller.perform(.filter(.finished))
+        home = try XCTUnwrap(controller.state().home)
+        XCTAssertEqual(home.empty, "Nothing here yet.")
+        XCTAssertEqual(controller.state().items.first(where: \.article)?.shown, false)
+        controller.perform(.filter(.unread))
+        XCTAssertNil(controller.state().home?.empty)
+    }
+
     // MARK: Menus
 
     func testTheSpeedMenuHasTheRatesWithTheVoiceAndThePacesWithout() {
@@ -256,17 +386,24 @@ final class WindowControllerTests: XCTestCase {
         settings.systemVoice = true
         settings.textSize = 21
         let items = try XCTUnwrap(controller.menu(PR_MENU_OPTIONS, id: nil))
-        XCTAssertEqual(items.map(\.title), ["Voice", "Text Size", "-", "Credits…"])
+        XCTAssertEqual(items.map(\.title), ["Voice", "-", "Page Colour", "Font", "Text Size", "Line Spacing", "Margins", "-", "Credits…"])
         let voices = try XCTUnwrap(items[0].submenu)
         let app = AppState.shared
         XCTAssertEqual(voices.count, app.voices.voices.count + 2)
         XCTAssertEqual(voices.first?.title, app.voices.voices.first.map { "\($0.name) · \(app.voices.availability(of: $0).label)" })
         XCTAssertEqual(voices.last, MenuEntry(title: "Mac Voice", checked: true, command: .pickVoice(WindowCommand.macVoice)))
         XCTAssertEqual(voices.filter(\.checked).count, 1)
-        let sizes = try XCTUnwrap(items[1].submenu)
+        let sizes = try XCTUnwrap(items[4].submenu)
         XCTAssertEqual(sizes.map(\.title), ReadingSettings.sizes.map { "\(Int($0)) pt" })
         XCTAssertEqual(sizes.filter(\.checked).map(\.title), ["21 pt"])
-        XCTAssertEqual(items[3].command, .credits)
+        XCTAssertEqual(items[8].command, .credits)
+        // Each choice of the page is in its submenu, and picking it checks it.
+        for (command, row, title) in [(WindowCommand.theme(.paper), 2, "Paper"), (.font(.charter), 3, "Charter"), (.spacing(.loose), 5, "Loose"), (.margins(.wide), 6, "Wide")] {
+            controller.perform(command)
+            let menu = try XCTUnwrap(controller.menu(PR_MENU_OPTIONS, id: nil)?[row].submenu)
+            XCTAssertEqual(menu.filter(\.checked).map(\.title), [title])
+            XCTAssertEqual(menu.filter(\.checked).map(\.command), [command])
+        }
     }
 
     func testTheRowAndChapterMenus() async throws {
