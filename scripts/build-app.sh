@@ -1,11 +1,11 @@
 #!/bin/bash
 # Builds build/Pocket Reader.app (release config) and signs it.
 #
-# The bundle holds the C++/ONNX engine: the two dylibs in Contents/Frameworks, the models and
+# The bundle holds the C++/ONNX engine: its dylibs in Contents/Frameworks, the models and
 # the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
 # and scripts/export-models.sh makes the models; scripts/build-aligner.sh builds the word
-# aligner dylib for the word reader; scripts/build-ui.sh builds the Rust library that draws the
-# library window with Rune, linked statically (all skip when nothing changed).
+# aligner dylib for the word reader; scripts/build-ui.sh builds the dylib that draws the
+# library window (all skip when nothing changed).
 #
 # Development (default): signs with the "Apple Development" identity, so the
 # Accessibility grant survives rebuilds (an ad-hoc signature changes every build
@@ -46,8 +46,8 @@ cp third_party/PocketTTS.cpp/LICENSE "$LIC/PocketTTS.cpp-LICENSE.txt"
 
 cp build/aligner/audio.cpp-LICENSE.txt build/aligner/audio.cpp-ThirdPartyNotices.txt "$LIC/"
 
-# Engine: dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.
-cp build/aligner/libaudiocpp.dylib build/engine/libpocket_tts.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
+# The window's and the engine's dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.
+cp build/ui/libpocket_reader_ui.dylib build/aligner/libaudiocpp.dylib build/engine/libpocket_tts.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
 ENGINE="$APP/Contents/Resources/Engine"
 mkdir -p "$ENGINE/models" "$ENGINE/voices"
 for f in flow_lm_main.onnx flow_lm_flow_int8.onnx mimi_decoder_int8.onnx text_conditioner.onnx tokenizer.model; do
@@ -71,11 +71,14 @@ if [ -z "$IDENTITY" ]; then
   if [ "${DISTRIBUTION:-0}" = "1" ]; then echo "error: no \"$KIND\" identity in the keychain" >&2; exit 1; fi
   IDENTITY="-"; echo "No $KIND identity: ad-hoc signing (Accessibility grant resets each build)"
 fi
-# Inside-out: the dylibs first, then the app. Hardened runtime, no entitlements: the app dlopens
+# Inside-out: the dylibs first, then the app. Hardened runtime, no entitlements: the app loads
 # the dylibs, which library validation allows because they carry the same signing identity.
+# An ad-hoc signature has no identity, so the hardened runtime would refuse them and the app would not start.
+HARDENED="--options runtime"
+[ "$IDENTITY" = "-" ] && HARDENED=""
 for d in "$APP/Contents/Frameworks/"*.dylib; do
-  codesign --force --options runtime $TIMESTAMP --sign "$IDENTITY" "$d"
+  codesign --force $HARDENED $TIMESTAMP --sign "$IDENTITY" "$d"
 done
-codesign --force --options runtime $TIMESTAMP --sign "$IDENTITY" "$APP"
+codesign --force $HARDENED $TIMESTAMP --sign "$IDENTITY" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 echo "Built $APP ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST") build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"), signed with: $IDENTITY)"

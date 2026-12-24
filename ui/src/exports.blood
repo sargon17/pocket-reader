@@ -1,6 +1,6 @@
 /// The C interface of ui/c/include/pocket_reader_ui.h. Swift owns the window, the layer, the display
 /// link and the app's state; it feeds this library input and what to show, and hears what the user did
-/// through the event callback. Every function runs on the main thread. Port of ui/src/lib.rs.
+/// through the event callback. Every function runs on the main thread.
 ///
 /// `pkg/ui` draws into windows it opens itself. Here a tiny headless one measures text and steps the
 /// scene, and native/pr_host.m puts its frames on Swift's layer.
@@ -19,11 +19,10 @@ pub struct Handle {
     /// `pr_ui_destroy` came from an event handler: the handle goes when the delivery ends.
     destroyed: bool = false
     press: Option<(f32, f32)>
-    /// A click on a word, sent after the next frame, as the Rust library does.
+    /// A click on a word, sent after the next frame.
     click: Option<i64>
     /// The control a right button went down on.
     right: Option<(i64, Option<str>)>
-    /// The importing spinner, a fade or a slide runs: draw every frame.
     born_ns: u64
 }
 
@@ -37,8 +36,9 @@ fn channel(v: f32) -> u8 { std.f32.round(fclamp(v, 0.0, 1.0) * 255.0).to_u8() }
 fn whole(v: f32) -> u32 { std.f32.ceil(fmax(v, 1.0)).to_u32() }
 
 const PHASE_NONE: u32 = 0
+const PHASE_ENDED: u32 = 3
 const PHASE_CANCELLED: u32 = 4
-/// A notched wheel moves 40 points a line, as Rune's own macOS windows do.
+/// A notched wheel moves 40 points a line, as other macOS windows do.
 const LINE: f32 = 40.0
 
 fn Handle.tick(mut h: Handle) needs { ui.WindowHost } {
@@ -250,7 +250,7 @@ fn frame(ui_: u64, wake_after: u64) -> u32 needs { ui.WindowHost, PrHost } {
     let drew = !(kind is .Idle)
     if drew { h.present() }
     if h.click.take() is .Some(at) { h.app.emit(EVENT_WORD_CLICKED, at, 0) }
-    let animating = step.animating || sliding || h.app.page.glide is .Some(_) || h.app.page.place is .Some(_)
+    let animating = step.animating || sliding || h.app.page.glide is .Some(_) || (h.app.page.stretch != 0.0 && !h.app.page.pulled) || h.app.page.place is .Some(_)
         || h.app.model.importing || h.app.dirty || h.scene.wants_frame()
     PrHost.put_f64(wake_after, if step.due >= 0.0 { std.num.max<f64>(step.due - now, 0.0) } else { -1.0 })
     (if drew { FRAME_DREW } else { 0 }) | (if animating { FRAME_ANIMATING } else { 0 })
@@ -392,8 +392,15 @@ pub fn pr_ui_scroll(ui_: u64, x: f32, y: f32, dx: f32, dy: f32, precise: bool, p
         if !momentum { h.app.hand_scroll(x, y, dx, dy) }
         if h.app.page_hit(x, y) {
             // A glide after "Back to the Word" is not stopped by the tail of an older flick.
-            if h.app.page.glide is .None && h.app.page.scroll(-dy * k) { h.app.dirty = true }
+            if h.app.page.glide is .None {
+                let now = h.app.now
+                let done = if momentum { momentum_phase >= PHASE_ENDED } else { phase >= PHASE_ENDED }
+                let touch = precise && (momentum || phase != PHASE_NONE)
+                if if touch { h.app.page.pull(-dy * k, !momentum && !done, now) } else { h.app.page.scroll(-dy * k) } { h.app.dirty = true }
+            }
         } else {
+            // Fingers up over something else: a stretched page still lets go.
+            if h.app.page.pulled && phase >= PHASE_ENDED { h.app.page.let_go(h.app.now) }
             let at = phase_of(if momentum { PHASE_NONE } else { phase })
             h.input(.Wheel { x, y, dy: -dy * k, dx: -dx * k, phase: at, momentum_phase: phase_of(momentum_phase), precise })
         }
@@ -472,8 +479,12 @@ pub fn pr_page_set_font(ui_: u64, path: Option<std.ffi.CStr>) -> bool needs { ui
     let file = p.to_str() ?? ""
     let ok = PrHost.font(h.host, FACE_SERIF.to_u32(), std.bytes.of_str(file), 0) == 1 && h.shell.font(FACE_SERIF, file, 0)
     if !ok { return false }
-    let _ = PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(file), 2)
-    let _ = h.shell.font(FACE_SERIF_BOLD, file, 2)
+    // A face from a file is its first, regular one. The family's name finds the semibold.
+    let bold = ".New York"
+    if PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(bold), 2) == 0 || !h.shell.font(FACE_SERIF_BOLD, bold, 2) {
+        let _ = PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(file), 2)
+        let _ = h.shell.font(FACE_SERIF_BOLD, file, 2)
+    }
     h.app.serif = true
     h.app.page.reflow()
     h.app.page.place = .Some(.Instant)

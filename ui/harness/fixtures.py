@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The states of ui/src/fixtures.rs as JSON files: fixtures.py OUTDIR COVER.
-One base state (ui/src/fixture.json) and a small RFC 7386 merge patch for each."""
+"""The states of the window as JSON files: fixtures.py OUTDIR COVER.
+One base state (fixture.json) and a small RFC 7386 merge patch for each."""
 import copy, json, pathlib, sys
 
 credits = ("Voices by the Kokoro project, licensed under Apache 2.0.\n\nSpeech engine built on ONNX Runtime and espeak-ng.\n\n"
@@ -40,7 +40,7 @@ def merge(target, patch):
 
 out, cover = pathlib.Path(sys.argv[1]), sys.argv[2]
 out.mkdir(parents=True, exist_ok=True)
-base = json.loads((pathlib.Path(__file__).parents[2] / "ui/src/fixture.json").read_text())
+base = json.loads((pathlib.Path(__file__).parent / "fixture.json").read_text())
 for name, patch in PATCHES.items():
     text = json.dumps(merge(copy.deepcopy(base), patch), ensure_ascii=False).replace("@COVER@", cover)
     (out / f"{name}.json").write_text(text)
@@ -52,3 +52,6 @@ prose = ("It is a truth universally acknowledged, that a single man in possessio
          "Mr. Bennet replied that he had not — and went on reading, half-hidden behind his well-thumbed newspaper.",
          "“But it is,” returned she; “for Mrs. Long has just been here, and she told me all about it.” This was invitation enough.")
 (out / "book.txt").write_text("\n".join(f"{prose[i % 4]} {prose[(i * 7 + 1) % 4]} ({i})" for i in range(4000)))
+rtl = ("שלום עולם, זה ספר קצר על אדם אחד ועל הבית שלו ליד הים.", "הוא קרא את Pride and Prejudice בשנת 1998, ואז כתב מכתב ארוך לאחותו.",
+       "كان الرجل يقرأ كل مساء قرب النافذة، ثم يطفئ المصباح وينام.", "An English line stands between them.")
+(out / "book-rtl.txt").write_text("\n".join(f"{rtl[i % 4]} {rtl[i % 4]} ({i})" for i in range(1200)))

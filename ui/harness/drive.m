@@ -1,8 +1,8 @@
-// Drives either library (ui/ in Rust, ui-blood/ in Blood) through the one C header, on a CAMetalLayer
-// of its own, with no window:
+// Drives the library through its C header, on a CAMetalLayer of its own, with no window:
 //   drive LIB FIXTURES snap OUT.png SCENE WxH light|dark
-//   drive LIB FIXTURES check
+//   drive LIB FIXTURES check [controls|page|scenes|focus|reentry]
 //   drive LIB FIXTURES bench
+// BOOK=book-rtl.txt shows another text of FIXTURES. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
@@ -10,6 +10,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <dlfcn.h>
 #include <libproc.h>
+#include <objc/runtime.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <sys/resource.h>
@@ -23,7 +24,7 @@ FNS(DECL)
 
 // MARK: The layer
 
-/// Keeps the last drawable's texture, so a frame can be read back whichever library drew it.
+/// Keeps the last drawable's texture, so a frame can be read back .
 @interface TapLayer : CAMetalLayer
 @property (strong) id<MTLTexture> last;
 @property BOOL tap;
@@ -300,6 +301,18 @@ static void check_page(void) {
     run(ui, .8);
     click_at(ui, 300 + 70, line, 0);
     expect(event_n == 1 && NSLocationInRange((NSUInteger)events[0].a, [book paragraphRangeForRange:NSMakeRange(next, 0)]), [@"the page follows: " stringByAppendingString:said()]);
+    // Pulled past its start the page stretches, holds, and springs back when the fingers lift.
+    word(ui, 0);
+    run(ui, .8);
+    p_pr_ui_scroll(ui, 600, 300, 0, 30, true, PR_PHASE_BEGAN, PR_PHASE_NONE, 0);
+    for (int i = 0; i < 6; i++) p_pr_ui_scroll(ui, 600, 300, 0, 60, true, PR_PHASE_CHANGED, PR_PHASE_NONE, 0);
+    run(ui, .3);
+    double wake;
+    expect(!(p_pr_ui_frame(ui, &wake) & PR_FRAME_ANIMATING), @"a stretched page holds still under the fingers");
+    p_pr_ui_scroll(ui, 600, 300, 0, 0, true, PR_PHASE_ENDED, PR_PHASE_NONE, 0);
+    expect(p_pr_ui_frame(ui, &wake) & PR_FRAME_ANIMATING, @"it springs back when they lift");
+    run(ui, 1.5);
+    expect(!(p_pr_ui_frame(ui, &wake) & PR_FRAME_ANIMATING), @"and comes to rest");
     // A state that does not parse is ignored.
     p_pr_ui_set_state(ui, (const uint8_t *)"{\"items\": 3}", 12);
     run(ui, .05);
@@ -452,7 +465,7 @@ static double footprint_mb(void) {
     return info.phys_footprint / 1048576.0;
 }
 typedef void (^Step)(int i);
-/// `n` ticks 8 ms apart. As in the app (RuneView.swift), a tick asks for a frame only after `prep`
+/// `n` ticks 8 ms apart. As in the app (CanvasView.swift), a tick asks for a frame only after `prep`
 /// did something or while the library says it animates; other ticks count as zero.
 static void ticks(PRUi *ui, const char *name, int n, bool (^prep)(int i)) {
     double cpu[n], all = now_ms(CLOCK_PROCESS_CPUTIME_ID);
@@ -517,8 +530,15 @@ static void bench(void) {
     p_pr_ui_destroy(ui);
 }
 
+static int refused;
+static id refuse(id self, SEL cmd, dispatch_data_t data, NSError **error) { refused++; return nil; }
+
 int main(int argc, char **argv) {
     @autoreleasepool {
+        if (getenv("NO_METALLIB")) {
+            Class c = object_getClass(MTLCreateSystemDefaultDevice());
+            class_replaceMethod(c, @selector(newLibraryWithData:error:), (IMP)refuse, "@@:@^@");
+        }
         if (argc < 4) { fprintf(stderr, "drive LIB FIXTURES snap|check|bench ...\n"); return 2; }
         [NSApplication sharedApplication].activationPolicy = NSApplicationActivationPolicyProhibited;
         void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
@@ -526,13 +546,14 @@ int main(int argc, char **argv) {
 #define LOAD(f) if (!(p_##f = dlsym(lib, #f))) { fprintf(stderr, "missing %s\n", #f); return 2; }
         FNS(LOAD)
         fixtures = @(argv[2]);
-        book = [[NSString alloc] initWithData:file(@"book.txt") encoding:NSUTF8StringEncoding];
+        book = [[NSString alloc] initWithData:file(getenv("BOOK") ? @(getenv("BOOK")) : @"book.txt") encoding:NSUTF8StringEncoding];
         if (!strcmp(argv[3], "snap") && argc == 8) {
             float w = 900, h = 600;
             sscanf(argv[6], "%fx%f", &w, &h);
             Win win = open_window(argv[5], w, h, !strcmp(argv[7], "dark"), true);
             run(win.ui, 1.0);
             bool ok = save(win.layer, @(argv[4]));
+            if (getenv("NO_METALLIB")) printf("prebuilt shaders refused: %d\n", refused);
             p_pr_ui_destroy(win.ui);
             return ok ? 0 : 1;
         }

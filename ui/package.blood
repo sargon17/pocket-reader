@@ -1,4 +1,4 @@
-/// Pocket Reader's window in Blood: the same C interface as ui/ (Rust), drawn with Blood's `ui`.
+/// Pocket Reader's library window, drawn with Blood's `ui` behind c/include/pocket_reader_ui.h.
 Package {
     name: "pr"
     src: "src"

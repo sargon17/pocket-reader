@@ -1,5 +1,5 @@
 /// Focus while listening: the reader's header and control bar fade out while it plays and nobody
-/// touches the window, and only a thin progress line stays. Port of ui/src/chrome.rs. Time is plain
+/// touches the window, and only a thin progress line stays. Time is plain
 /// seconds on one clock the caller picks, so the tests need no waiting.
 namespace pr
 

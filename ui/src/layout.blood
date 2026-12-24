@@ -1,4 +1,4 @@
-/// Sizes and the responsive rules of the window (ui/CONTRACT.md). Port of ui/src/layout.rs.
+/// Sizes and the responsive rules of the window (ui/CONTRACT.md).
 namespace pr
 
 pub const BAR_H: f32 = 80.0

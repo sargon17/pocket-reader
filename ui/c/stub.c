@@ -1,5 +1,5 @@
-// Stands in for the Rust library (scripts/build-ui.sh) when it has not been built, so `swift build`
-// and `swift test` link without Rust: pr_ui_create returns NULL and the library window says it can't draw.
+// Stands in for the Blood library (scripts/build-ui.sh) when it has not been built, so `swift build`
+// and `swift test` link without Blood: pr_ui_create returns NULL and the library window says it can't draw.
 // Package.swift defines PR_UI_LINKED when build/ui/libpocket_reader_ui.a is there.
 #ifndef PR_UI_LINKED
 #include "pocket_reader_ui.h"

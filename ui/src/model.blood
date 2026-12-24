@@ -1,5 +1,5 @@
 /// The window's state as Swift sends it (`pr_ui_set_state`, ui/CONTRACT.md). Unknown keys are
-/// skipped; every key may be missing. Port of ui/src/model.rs.
+/// skipped; every key may be missing.
 namespace pr
 
 @derive(std.Json)

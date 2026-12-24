@@ -77,7 +77,7 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertEqual(controller.title, "Pocket Reader")
     }
 
-    /// The whole reader object, as Rune gets it, for a known text and known settings.
+    /// The whole reader object, as Blood gets it, for a known text and known settings.
     func testTheReaderJSONIsExactlyTheContract() async throws {
         settings.voiceOn = false
         settings.pace = 250

@@ -1,6 +1,6 @@
 /// The book's text, one row per paragraph, and the map between the UTF-16 offsets the Swift side
 /// speaks (positions in the whole text, paragraphs joined with "\n") and the UTF-8 byte offsets
-/// inside each paragraph that the drawing speaks. Port of ui/src/text.rs.
+/// inside each paragraph that the drawing speaks.
 namespace pr
 
 pub struct Paragraph {

@@ -1,5 +1,4 @@
-/// The window's state and what each click does to it: the parts of ui/src/lib.rs and page.rs that
-/// need no window, so the tests drive them alone.
+/// The window's state and what each click does to it. None of it needs a window, so the tests drive it alone.
 namespace pr
 
 /// A cover as the native host has it: its image slot, and the size of its file.

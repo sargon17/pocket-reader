@@ -1,8 +1,8 @@
 import Foundation
 import ReaderCore
 
-/// Everything the Rune window shows except the page text and the word (ui/CONTRACT.md), with every label
-/// ready to show. Rune does no formatting: the strings here are the ones the SwiftUI views showed.
+/// Everything the drawn window shows except the page text and the word (ui/CONTRACT.md), with every label
+/// ready to show. Blood does no formatting: the strings here are the ones the SwiftUI views showed.
 struct WindowState: Encodable, Equatable {
     struct Item: Encodable, Equatable {
         var id: String
@@ -76,12 +76,12 @@ struct WindowState: Encodable, Equatable {
     /// control bar stay (focus while listening, ui/CONTRACT.md).
     var chromeHeld: Bool
 
-    /// The JSON Rune takes, or nil (logged) when it can't be made: the caller keeps the last good one.
+    /// The JSON Blood takes, or nil (logged) when it can't be made: the caller keeps the last good one.
     func json() -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         do { return try encoder.encode(self) } catch {
-            Log.info("rune: the window state did not encode: \(error)")
+            Log.info("ui: the window state did not encode: \(error)")
             return nil
         }
     }

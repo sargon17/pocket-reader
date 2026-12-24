@@ -1,5 +1,5 @@
 /// The reader's page: the whole book in one column, the word being read in the accent colour, the
-/// rest shaded by distance, the line of the word kept on the reading line. Port of ui/src/page.rs.
+/// rest shaded by distance, the line of the word kept on the reading line.
 /// `pkg/ui` has no coloured spans, so this file breaks the lines itself and hands the view one flat
 /// mark per run of equal ink.
 namespace pr
@@ -32,6 +32,8 @@ pub struct Piece {
     pub at16: u64
     pub x: f32 = 0.0
     pub end_x: f32 = 0.0
+    /// In a right-to-left paragraph: a word of a left-to-right script.
+    pub ltr: bool = false
 }
 
 @derive(Copy)
@@ -41,6 +43,8 @@ pub struct Line { pub first: u64, pub end: u64 }
 pub struct Laid {
     pub pieces: Vec<Piece> = []
     pub lines: Vec<Line> = []
+    /// Right to left (Hebrew, Arabic): the pieces' x runs from the right edge.
+    pub rtl: bool = false
 }
 
 /// A run of one ink on one line, placed in the pane for the scroll offset `Page.base`.
@@ -80,6 +84,10 @@ pub struct Page {
     /// The offset the marks were placed for, and whether they must be made again.
     pub base: f32 = 0.0
     pub dirty: bool = true
+    /// How far the page is pulled past its start (negative) or its end, and whether a hand holds it there.
+    pub stretch: f32 = 0.0
+    pub pulled: bool = false
+    pub stretch_at: f64 = 0.0
 }
 
 pub fn Page.new() -> Page {
@@ -197,21 +205,26 @@ pub fn pieces_of(s: str) -> Vec<Piece> {
 /// Breaks a paragraph into lines `width` points wide, greedily.
 pub fn lay_out(s: str, width: f32) -> Laid needs { Measure } {
     let pieces = pieces_of(s)
-    let stops: Vec<u64> = []
-    for i in 0..pieces.len() {
-        stops.push(pieces[i].from)
-        stops.push(pieces[i].end)
-    }
-    let xs = Measure.offsets(s, stops)
-    if xs.len() == stops.len() {
+    let rtl = is_rtl(s)
+    if rtl {
+        measure_apart(s, mut pieces)
+    } else {
+        let stops: Vec<u64> = []
         for i in 0..pieces.len() {
-            pieces[i].x = xs[i * 2]
-            pieces[i].end_x = xs[i * 2 + 1]
+            stops.push(pieces[i].from)
+            stops.push(pieces[i].end)
+        }
+        let xs = Measure.offsets(s, stops)
+        if xs.len() == stops.len() {
+            for i in 0..pieces.len() {
+                pieces[i].x = xs[i * 2]
+                pieces[i].end_x = xs[i * 2 + 1]
+            }
         }
     }
     let wide = false
     for i in 0..pieces.len() { if pieces[i].end_x - pieces[i].x > width { wide = true } }
-    let laid = Laid { pieces: if wide { split_wide(s, pieces, width) } else { move pieces } }
+    let laid = Laid { pieces: if wide { split_wide(s, pieces, width) } else { move pieces }, rtl }
     let first: u64 = 0
     for i in 0..laid.pieces.len() {
         if i > first && laid.pieces[i].end_x - laid.pieces[first].x > width {
@@ -232,27 +245,119 @@ fn split_wide(s: str, pieces: Vec<Piece>, width: f32) -> Vec<Piece> needs { Meas
             out.push(p)
             continue
         }
-        let stops: Vec<u64> = []
-        let at = p.from
-        while at < p.end {
-            stops.push(at)
-            at += char_len(s.byte(at))
-        }
-        stops.push(p.end)
-        let xs = Measure.offsets(s, stops)
+        let stops = letters(s, p.from, p.end)
+        let xs = Measure.offsets(s[p.from..p.end].clone(), stops)
         if xs.len() != stops.len() {
             out.push(p)
             continue
         }
         let first: u64 = 0
         for k in 1..stops.len() {
-            if k > first + 1 && xs[k] - xs[first] > width {
+            if k > first + 1 && std.f32.abs(xs[k] - xs[first]) > width {
                 let cut = k - 1
-                out.push(Piece { from: stops[first], end: stops[cut], next: stops[cut], at16: p.at16 + units_between(s, p.from, stops[first]), x: xs[first], end_x: xs[cut] })
+                out.push(Piece {
+                    from: p.from + stops[first], end: p.from + stops[cut], next: p.from + stops[cut], ltr: p.ltr
+                    at16: p.at16 + units_between(s, p.from, p.from + stops[first])
+                    x: p.x + std.f32.abs(xs[first] - xs[0]), end_x: p.x + std.f32.abs(xs[cut] - xs[0])
+                })
                 first = cut
             }
         }
-        out.push(Piece { from: stops[first], end: p.end, next: p.next, at16: p.at16 + units_between(s, p.from, stops[first]), x: xs[first], end_x: p.end_x })
+        out.push(Piece {
+            from: p.from + stops[first], end: p.end, next: p.next, ltr: p.ltr
+            at16: p.at16 + units_between(s, p.from, p.from + stops[first])
+            x: p.x + std.f32.abs(xs[first] - xs[0]), end_x: p.end_x
+        })
+    }
+    out
+}
+
+/// Where each letter of `s[from..end]` starts, counted from `from`, and its end.
+fn letters(s: str, from: u64, end: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = from
+    while at < end {
+        out.push(at - from)
+        at += char_len(s.byte(at))
+    }
+    out.push(end - from)
+    out
+}
+
+const NEUTRAL: u8 = 0
+const LTR: u8 = 1
+const RTL: u8 = 2
+
+/// The direction the character at byte `at` asks for: Hebrew, Arabic and their neighbours are RTL,
+/// other letters LTR, digits, spaces and punctuation neither.
+fn direction(s: str, at: u64) -> u8 {
+    let b = s.byte(at)
+    if b < 0x80 {
+        return if (b >= 0x41 && b <= 0x5A) || (b >= 0x61 && b <= 0x7A) { LTR } else { NEUTRAL }
+    }
+    let c: u8 = if at + 1 < s.len() { s.byte(at + 1) } else { 0 }
+    let d: u8 = if at + 2 < s.len() { s.byte(at + 2) } else { 0 }
+    if (b == 0xD6 && c >= 0x90) || (b >= 0xD7 && b <= 0xDF) { return RTL }
+    // U+0800...U+08FF, U+FB1D...U+FDFF, U+FE70...U+FEFE.
+    if b == 0xE0 && c >= 0xA0 && c <= 0xA3 { return RTL }
+    if b == 0xEF && ((c == 0xAC && d >= 0x9D) || (c >= 0xAD && c <= 0xB7) || (c == 0xB9 && d >= 0xB0) || c == 0xBA || (c == 0xBB && d < 0xBF)) { return RTL }
+    if b == 0xF0 && ((c == 0x90 && d >= 0xA0) || (c == 0x9E && d >= 0xA0)) { return RTL }
+    // Latin-1 signs, general punctuation and symbols, CJK punctuation, emoji.
+    if b == 0xC2 || b == 0xE2 || b == 0xEF || (b == 0xE3 && c == 0x80) || (b == 0xF0 && c == 0x9F) { return NEUTRAL }
+    LTR
+}
+
+/// The first letter with a direction, from `from` to `end`.
+fn direction_in(s: str, from: u64, end: u64) -> u8 {
+    let at = from
+    while at < end {
+        let d = direction(s, at)
+        if d != NEUTRAL { return d }
+        at += char_len(s.byte(at))
+    }
+    NEUTRAL
+}
+
+/// A paragraph runs right to left when its first letter does.
+pub fn is_rtl(s: str) -> bool { direction_in(s, 0, s.len()) == RTL }
+
+/// The pieces of a right-to-left paragraph, each measured alone (offsets in the whole line jump where
+/// the direction changes): x is the distance from the right edge.
+fn measure_apart(s: str, mut pieces: Vec<Piece>) needs { Measure } {
+    let gap: Vec<u64> = [1, 2]
+    let g = Measure.offsets("a a", gap)
+    let space = if g.len() == 2 { g[1] - g[0] } else { 0.0 }
+    let x: f32 = 0.0
+    let n = pieces.len()
+    for i in 0..n {
+        let p = pieces[i]
+        let ends: Vec<u64> = [0, p.end - p.from]
+        let w = Measure.offsets(s[p.from..p.end].clone(), ends)
+        pieces[i].x = x
+        if w.len() == 2 { x += std.f32.abs(w[1] - w[0]) }
+        pieces[i].end_x = x
+        x += space * (p.next - p.end).to_f32()
+        pieces[i].ltr = direction_in(s, p.from, p.end) == LTR
+    }
+    // A number or a sign between two left-to-right words belongs to their phrase.
+    for i in 1..n {
+        if i + 1 < n && !pieces[i].ltr && pieces[i - 1].ltr && pieces[i + 1].ltr
+            && direction_in(s, pieces[i].from, pieces[i].end) == NEUTRAL { pieces[i].ltr = true }
+    }
+}
+
+/// The left edge of each piece of a right-to-left line that ends at `right`. A left-to-right phrase
+/// keeps its own order.
+fn placed(laid: Laid, line: Line, right: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let x0 = laid.pieces[line.first].x
+    let i = line.first
+    while i < line.end {
+        let j = i + 1
+        while laid.pieces[i].ltr && j < line.end && laid.pieces[j].ltr { j += 1 }
+        let left = right - (laid.pieces[j - 1].end_x - x0)
+        for k in i..j { out.push(left + laid.pieces[k].x - laid.pieces[i].x) }
+        i = j
     }
     out
 }
@@ -307,6 +412,7 @@ fn Page.target(mut p: Page) -> Option<f32> needs { Measure } {
 /// Puts the word's line on the reading line at once.
 fn Page.jump(mut p: Page) needs { Measure } {
     p.glide = .None
+    p.stretch = 0.0
     for _ in 0..8 {
         let .Some(to) = p.target() else { return }
         let _ = p.list.scroll_to(ui.engine.units(to))
@@ -327,6 +433,7 @@ pub fn Page.step(mut p: Page, now: f64) -> bool needs { Measure } {
         return was
     }
     let before = p.offset()
+    let sprung = p.relax(now)
     let how = p.place.take()
     if how is .Some(h) && p.follows {
         if h is .Instant || p.reduce_motion {
@@ -343,7 +450,7 @@ pub fn Page.step(mut p: Page, now: f64) -> bool needs { Measure } {
     }
     let _ = p.realize_shown()
     let at = p.offset()
-    let moved = at != before || p.dirty
+    let moved = at != before || p.dirty || sprung
     if p.dirty || std.f32.abs(at - p.base) > OVER - 8.0 { p.remake() }
     moved
 }
@@ -378,7 +485,11 @@ fn Page.remake(mut p: Page) needs { Measure } {
         let row = r - 1
         let top = ui.engine.points(p.list.rows.top(r)) - p.base
         let .Some(laid) = p.laid[row] else { continue }
-        marks_of(p.book.paragraphs[row], laid, p.shade, row, left, top, lh, mut p.marks)
+        if laid.rtl {
+            marks_rtl(p.book.paragraphs[row], laid, p.shade, row, left + p.column(), top, lh, mut p.marks)
+        } else {
+            marks_of(p.book.paragraphs[row], laid, p.shade, row, left, top, lh, mut p.marks)
+        }
     }
 }
 
@@ -429,6 +540,68 @@ fn marks_of(para: Paragraph, laid: Laid, shade: Shade, row: u64, left: f32, top:
     }
 }
 
+/// The marks of a right-to-left paragraph: one per piece, or more where the spoken word ends inside it.
+fn marks_rtl(para: Paragraph, laid: Laid, shade: Shade, row: u64, right: f32, top: f32, lh: f32, mut out: Vec<Mark>) needs { Measure } {
+    let s = para.text.clone()
+    let has_word = shade.word < para.start16 + para.len16 + 1 && shade.word_end > para.start16
+    let w0 = if has_word && shade.word > para.start16 { byte_at(s, shade.word - para.start16) } else { 0 }
+    let w1 = if has_word { byte_at(s, shade.word_end - para.start16) } else { 0 }
+    for li in 0..laid.lines.len() {
+        let line = laid.lines[li]
+        let y = top + li.to_f32() * lh
+        let xs = placed(laid, line, right)
+        for pi in line.first..line.end {
+            let piece = laid.pieces[pi]
+            let x = xs[pi - line.first]
+            let cuts: Vec<u64> = [0]
+            let inks: Vec<u32> = [shade.ink(para.start16 + piece.at16)]
+            for c in 0..2 {
+                let at = if c == 0 { w0 } else { w1 }
+                if has_word && at > piece.from && at < piece.end {
+                    cuts.push(at - piece.from)
+                    inks.push(shade.ink(if c == 0 { shade.word } else { shade.word_end }))
+                }
+            }
+            if cuts.len() == 1 {
+                out.push(Mark { row, from: piece.from, to: piece.end, x, y, ink: inks[0] })
+                continue
+            }
+            cuts.push(piece.end - piece.from)
+            let at = Measure.offsets(s[piece.from..piece.end].clone(), cuts)
+            if at.len() != cuts.len() { continue }
+            let zero = fmin(at[0], at[at.len() - 1])
+            for k in 0..inks.len() {
+                out.push(Mark { row, from: piece.from + cuts[k], to: piece.from + cuts[k + 1], x: x + fmin(at[k], at[k + 1]) - zero, y, ink: inks[k] })
+            }
+        }
+    }
+}
+
+/// The byte of a right-to-left line under `x`.
+fn hit_rtl(s: str, laid: Laid, line: Line, right: f32, x: f32) -> u64 needs { Measure } {
+    let xs = placed(laid, line, right)
+    let best = line.first
+    let far: f32 = 1000000.0
+    for pi in line.first..line.end {
+        let left = xs[pi - line.first]
+        let wide = laid.pieces[pi].end_x - laid.pieces[pi].x
+        let d = fmax(fmax(left - x, x - left - wide), 0.0)
+        if d < far {
+            far = d
+            best = pi
+        }
+    }
+    let piece = laid.pieces[best]
+    let stops = letters(s, piece.from, piece.end)
+    let at = Measure.offsets(s[piece.from..piece.end].clone(), stops)
+    if at.len() != stops.len() || at.len() < 2 { return piece.from }
+    let px = x - xs[best - line.first] + fmin(at[0], at[at.len() - 1])
+    for k in 0..at.len() - 1 {
+        if px >= fmin(at[k], at[k + 1]) && px < fmax(at[k], at[k + 1]) { return piece.from + stops[k] }
+    }
+    piece.from
+}
+
 /// The word being read and its sentence, as UTF-16 offsets.
 pub fn Page.set_word(mut p: Page, word: u64, word_end: u64, sentence: u64, sentence_end: u64) {
     p.shade.word = word
@@ -442,13 +615,55 @@ pub fn Page.set_word(mut p: Page, word: u64, word_end: u64, sentence: u64, sente
 /// Moves the page by hand.
 pub fn Page.scroll(mut p: Page, dy: f32) -> bool { p.list.scroll_by(dy) }
 
+/// Moves the page with a trackpad: past its ends it stretches, less the further it goes, and springs
+/// back once the hand lets go. `held` is false for the flick that follows.
+pub fn Page.pull(mut p: Page, dy: f32, held: bool, now: f64) -> bool {
+    p.pulled = held
+    p.stretch_at = now
+    let left = dy
+    if p.stretch != 0.0 && (p.stretch > 0.0) != (dy > 0.0) {
+        // Back towards the text first.
+        let back = p.stretch + dy
+        if (back > 0.0) == (p.stretch > 0.0) {
+            p.stretch = back
+            return true
+        }
+        p.stretch = 0.0
+        left = back
+    }
+    let before = p.offset()
+    let moved = p.list.scroll_by(left)
+    let over = left - (p.offset() - before)
+    if p.reduce_motion || std.f32.abs(over) < 0.5 { return moved }
+    let room = p.pane_h * 0.25
+    let give = fmax(1.0 - std.f32.abs(p.stretch) / room, 0.0) * (if held { 0.5 } else { 0.12 })
+    p.stretch = fclamp(p.stretch + over * give, -room, room)
+    true
+}
+
+/// The hand left the trackpad.
+pub fn Page.let_go(mut p: Page, now: f64) {
+    p.pulled = false
+    p.stretch_at = now
+}
+
+/// The spring back, once a frame.
+fn Page.relax(mut p: Page, now: f64) -> bool {
+    if p.stretch == 0.0 || p.pulled { return false }
+    let dt = std.num.min<f64>(std.num.max<f64>(now - p.stretch_at, 0.0), 0.05).to_f32()
+    p.stretch_at = now
+    p.stretch *= fmax(1.0 - dt * 10.0, 0.0)
+    if std.f32.abs(p.stretch) < 0.25 { p.stretch = 0.0 }
+    true
+}
+
 /// The UTF-16 offset (in the whole text) of the character at pane point (`x`, `y`), or of the
 /// nearest one: where a click on the page goes.
 pub fn Page.offset_at(mut p: Page, x: f32, y: f32) -> Option<u64> needs { Measure } {
     let n = p.book.paragraphs.len()
     if n == 0 { return .None }
     let _ = p.realize_shown()
-    let at = p.offset() + y
+    let at = p.offset() + p.stretch + y
     let seek = p.list.rows.seek(ui.engine.units(at))
     let r = if seek.row < 1 { 1 } else if seek.row > n { n } else { seek.row }
     let _ = p.realize(r - 1)
@@ -462,6 +677,7 @@ pub fn Page.offset_at(mut p: Page, x: f32, y: f32) -> Option<u64> needs { Measur
     let from = laid.pieces[line.first].from
     let end = laid.pieces[line.end - 1].end
     let text = p.book.paragraphs[row].text.clone()
+    if laid.rtl { return .Some(p.book.offset16(row, hit_rtl(text, laid, line, p.left() + p.column(), x))) }
     let stops: Vec<u64> = []
     let b = from
     while b < end {

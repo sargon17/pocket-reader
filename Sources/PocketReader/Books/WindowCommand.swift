@@ -1,7 +1,7 @@
 import AppKit
 import PocketReaderUI
 
-/// Something the user asked the window to do: from a Rune event (`PR_EVENT_*`), a key, or a menu item.
+/// Something the user asked the window to do: from a window event (`PR_EVENT_*`), a key, or a menu item.
 /// Plain values, so the mapping is tested without a window (WindowCommandTests).
 enum WindowCommand: Equatable {
     case jump(Int)
@@ -42,7 +42,7 @@ enum WindowCommand: Equatable {
 
     static let macVoice = "system"
 
-    /// A Rune event. Nil for an event this build does not know.
+    /// A window event. Nil for an event this build does not know.
     static func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) -> WindowCommand? {
         switch kind {
         case PR_EVENT_WORD_CLICKED: return .jump(Int(a))
@@ -73,7 +73,7 @@ enum WindowCommand: Equatable {
         }
     }
 
-    /// The window's keys, as ReaderView.shortcuts and LibraryView had them. Nil: the key goes to Rune.
+    /// The window's keys, as ReaderView.shortcuts and LibraryView had them. Nil: the key goes to Blood.
     /// `overlayOpen`: the contents panel or the credits show, so Esc closes them. `selection`: what Delete deletes.
     static func key(code: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags, overlayOpen: Bool, selection: UUID? = nil) -> WindowCommand? {
         let flags = modifiers.intersection([.command, .option, .control, .shift])

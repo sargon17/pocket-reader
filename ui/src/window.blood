@@ -1,6 +1,6 @@
 /// The whole window: the sidebar, the empty state, the reader (header, page, one word, cover,
 /// control bar, capsules) and what goes over them (contents, credits, importing, drop highlight).
-/// Everything shown comes from `App`; every click is a `Msg`. Port of ui/src/window.rs.
+/// Everything shown comes from `App`; every click is a `Msg`.
 ///
 /// `pkg/ui` blurs only under its overlay layer, so the header, the capsules, the bar and everything
 /// over them are overlays, in this order; the sidebar and the page are the layer below.
@@ -71,7 +71,7 @@ struct Ink { face: u8, size: f32, color: ui.Color, align: ui.TextAlign = ui.Text
 
 fn font_of(i: Ink) -> ui.Font { ui.Font { face: i.face, size_pt: i.size, align: i.align, explicit_face: true } }
 
-/// The height of one line of text, as Rune sets it.
+/// The height of one line of text, as Core Text sets it.
 fn line_h(size: f32) -> f32 { std.f32.round(size * 1.27 * 4.0) / 4.0 }
 
 /// One line of text, cut with "…" at `w`.
@@ -304,7 +304,7 @@ fn page_view(mut v: ui.View<Msg>, a: App, p: Pal) {
     let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.page, to: p.page.with_alpha(0.0), vertical: true }) })
     let page = a.page
     let lh = page.line_height()
-    let shift = page.base - page.offset()
+    let shift = page.base - page.offset() - page.stretch
     let font = ui.Font { face: if a.serif { FACE_SERIF } else { ui.FACE_REGULAR }, size_pt: page.size, explicit_face: true }
     v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: a.header(), right: 0.0, bottom: 0.0 } }) { mut v =>
         v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v =>
