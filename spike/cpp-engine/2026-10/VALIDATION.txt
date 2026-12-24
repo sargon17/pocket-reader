@@ -1,0 +1,94 @@
+Validation of the files in this folder and ../voices/michael.kv. 2026-12-18, brick (Ryzen 5 PRO 4650GE).
+Reference: unmodified pocket-tts 4.0.1 (a922b91), torch 2.16.0, onnxruntime 1.32.0.
+
+How to read it
+- FP32: every line is a pass/fail check, except "free" (only EOS is judged) and "control".
+- MIXED = FP32 flow_lm_main + INT8 flow head + INT8 Mimi decoder. Its differences are REPORTED, NOT JUDGED:
+  a tick there only means that every chunk reached EOS. Whisper decides about its words.
+- "forced" feeds the stock latents back at each step: it measures the graphs.
+  "free" feeds back its own latents, like the runtime. Small rounding differences grow in that loop. The "control"
+  line shows the same growth inside stock PyTorch when only the voice state is rounded to fp16.
+
+============================================================
+PocketTTS ONNX Export — pocket-tts 4.0.1, english (2026-10)
+============================================================
+  ✓ weights /home/mykha/swarm/work-A/hf/hub/models--kyutai--pocket-tts-without-voice-cloning/snapshots/a7056f505a4a8ca72d8b5fb1440071d6f1a35739/languages/english/model.safetensors
+  ✓ out/models/tokenizer.model
+Loading model...
+  ✓ out/models/model.cfg: temperature=0.3, eos_threshold=-4.0, pad_short_inputs=0, min_frames_before_eos=6, max_chunk_tokens=50
+  ✓ out/voices/michael.kv (3.6 MB, 145 positions)
+
+Export
+----------------------------------------
+  ✓ text_conditioner.onnx (16.4 MB)
+  ✓ flow_lm_main.onnx (302.4 MB)
+  ✓ flow_lm_flow.onnx (39.1 MB)
+  ✓ mimi_decoder.onnx (41.4 MB)
+
+INT8 Quantization
+----------------------------------------
+  ✓ flow_lm_flow.onnx → flow_lm_flow_int8.onnx (9.9 MB, 25%)
+  ✓ mimi_decoder.onnx → mimi_decoder_int8.onnx (22.6 MB, 55%)
+
+Output: /home/mykha/swarm/work-A/out/models
+  flow_lm_flow.onnx                 39.08 MB
+  flow_lm_flow_int8.onnx             9.94 MB
+  flow_lm_main.onnx                302.37 MB
+  mimi_decoder.onnx                 41.43 MB
+  mimi_decoder_int8.onnx            22.64 MB
+  model.cfg                          0.00 MB
+  text_conditioner.onnx             16.39 MB
+  tokenizer.model                    0.06 MB
+  TOTAL                            431.90 MB
+
+Validation (FP32)
+----------------------------------------
+  text_conditioner: ✓ embeddings abs=0.00e+00 rel=0.00e+00
+  flow_lm_flow: ✓ flow_dir abs=7.75e-07 rel=4.78e-07
+  flow_lm_main text: ✓ kv_cache_L0_K abs=3.81e-06 rel=6.56e-07
+  flow_lm_main AR: ✓ conditioning abs=4.90e-04 rel=4.93e-04
+  flow_lm_main AR: ✓ eos_logit abs=1.05e-03 rel=1.52e-04
+  mimi_decoder: ✓ frame_0 abs=6.20e-05 rel=4.76e-05
+  mimi_decoder: ✓ frame_1 abs=1.77e-05 rel=1.89e-05
+  mimi_decoder: ✓ frame_2 abs=2.57e-05 rel=3.41e-05
+  mimi_decoder: ✓ frame_3 abs=5.29e-06 rel=1.68e-05
+  mimi_decoder: ✓ frame_4 abs=5.98e-07 rel=1.09e-05
+  voice e2e (flow_lm_main.onnx): ✓ conditioning worst rel over 40 steps=2.80e-04
+  voice e2e (flow_lm_main.onnx): ✓ eos_logit worst rel over 40 steps=1.10e-04
+  voice e2e (flow_lm_main.onnx): ✓ latent worst rel over 40 steps=1.07e-03
+  voice e2e (flow_lm_main.onnx): ✓ EOS decisions identical (threshold -4.0), max eos_logit pt=-7.11 ort=-7.11
+  mimi vs stock (mimi_decoder.onnx): ✓ 40 real latents in calls of [1, 15, 15, 9] rel=9.91e-04 SNR=72.3 dB
+  full run 0 forced: ✓ 6 chars, 1 chunks: frame count equal in 1/1 (16 vs 16 frames), EOS in all, latent rel worst=3.4e-04 median=3.4e-04, audio SNR=61.8 dB
+  full run 0 free: ✓ 6 chars, 1 chunks: frame count equal in 1/1 (16 vs 16 frames), EOS in all, latent rel worst=5.4e-04 median=5.4e-04, audio SNR=57.6 dB
+  full run 0 control: stock PyTorch vs itself, voice in fp16: frame count equal in 1/1 comparable chunks, latent rel worst=7.5e-04 median=7.5e-04
+  full run 1 forced: ✓ 62 chars, 1 chunks: frame count equal in 1/1 (53 vs 53 frames), EOS in all, latent rel worst=7.4e-04 median=7.4e-04, audio SNR=50.5 dB
+  full run 1 free: ✓ 62 chars, 1 chunks: frame count equal in 1/1 (53 vs 53 frames), EOS in all, latent rel worst=9.8e-02 median=9.8e-02, audio SNR=18.9 dB
+  full run 1 control: stock PyTorch vs itself, voice in fp16: frame count equal in 1/1 comparable chunks, latent rel worst=9.0e-03 median=9.0e-03
+  full run 2 forced: ✓ 312 chars, 2 chunks: frame count equal in 2/2 (256 vs 256 frames), EOS in all, latent rel worst=1.7e-03 median=1.3e-03, audio SNR=54.9 dB
+  full run 2 free: ✓ 312 chars, 2 chunks: frame count equal in 2/2 (256 vs 256 frames), EOS in all, latent rel worst=1.5e-01 median=8.1e-02, audio SNR=17.0 dB
+  full run 2 control: stock PyTorch vs itself, voice in fp16: frame count equal in 2/2 comparable chunks, latent rel worst=3.8e-01 median=1.9e-01
+  full run 3 forced: ✓ 2000 chars, 17 chunks: frame count equal in 17/17 (1392 vs 1392 frames), EOS in all, latent rel worst=1.9e-03 median=1.2e-03, audio SNR=51.8 dB
+  full run 3 free: ✓ 2000 chars, 17 chunks: frame count equal in 16/17 (1392 vs 1393 frames), EOS in all, latent rel worst=8.9e-01 median=3.2e-02
+  full run 3 control: stock PyTorch vs itself, voice in fp16: frame count equal in 13/14 comparable chunks, latent rel worst=8.9e-01 median=1.3e-02
+  ✓ All FP32 checks passed
+
+Validation (MIXED)
+----------------------------------------
+  voice e2e (flow_lm_main.onnx): ✓ conditioning worst rel over 40 steps=2.80e-04
+  voice e2e (flow_lm_main.onnx): ✓ eos_logit worst rel over 40 steps=1.10e-04
+  voice e2e (flow_lm_main.onnx): ✓ latent worst rel over 40 steps=9.25e-02
+  voice e2e (flow_lm_main.onnx): ✓ EOS decisions identical (threshold -4.0), max eos_logit pt=-7.11 ort=-7.11
+  mimi vs stock (mimi_decoder_int8.onnx): ✓ 40 real latents in calls of [1, 15, 15, 9] rel=1.83e-01 SNR=21.1 dB
+  full run 0 forced: ✓ 6 chars, 1 chunks: frame count equal in 1/1 (16 vs 16 frames), EOS in all, latent rel worst=7.1e-02 median=7.1e-02, audio SNR=10.2 dB
+  full run 0 free: ✓ 6 chars, 1 chunks: frame count equal in 1/1 (16 vs 16 frames), EOS in all, latent rel worst=6.4e-01 median=6.4e-01, audio SNR=-2.7 dB
+  full run 1 forced: ✓ 62 chars, 1 chunks: frame count equal in 1/1 (53 vs 53 frames), EOS in all, latent rel worst=1.7e-01 median=1.7e-01, audio SNR=7.0 dB
+  full run 1 free: ✓ 62 chars, 1 chunks: frame count equal in 0/1 (53 vs 56 frames), EOS in all, latent rel worst=2.8e+00 median=2.8e+00
+  full run 2 forced: ✓ 312 chars, 2 chunks: frame count equal in 2/2 (256 vs 256 frames), EOS in all, latent rel worst=2.3e-01 median=1.9e-01, audio SNR=7.4 dB
+  full run 2 free: ✓ 312 chars, 2 chunks: frame count equal in 0/2 (256 vs 246 frames), EOS in all, latent rel worst=2.2e+00 median=2.1e+00
+  full run 3 forced: ✓ 2000 chars, 17 chunks: frame count equal in 17/17 (1392 vs 1392 frames), EOS in all, latent rel worst=3.7e-01 median=1.5e-01, audio SNR=7.3 dB
+  full run 3 free: ✓ 2000 chars, 17 chunks: frame count equal in 5/17 (1392 vs 1405 frames), EOS in all, latent rel worst=2.9e+00 median=2.2e+00
+  ✓ All MIXED checks passed
+
+real	13m31.237s
+user	52m38.417s
+sys	0m14.367s

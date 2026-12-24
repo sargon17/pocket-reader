@@ -1,0 +1,12 @@
+cpp2610-mixed-five-1.wav WER= 0.3% del=0 ins=0 sub=1
+cpp2610-mixed-five-2.wav WER= 0.3% del=0 ins=0 sub=1
+cpp2610-mixed-five-3.wav WER= 0.5% del=0 ins=0 sub=2
+cpp2610-mixed-paragraph-1.wav WER= 1.0% del=0 ins=0 sub=1
+cpp2610-mixed-paragraph-2.wav WER= 0.0% del=0 ins=0 sub=0
+cpp2610-mixed-paragraph-3.wav WER= 1.0% del=0 ins=0 sub=1
+cpp2610-mixed-cfe1f93-five-1.wav WER= 1.0% del=0 ins=1 sub=3
+cpp2610-mixed-cfe1f93-five-2.wav WER= 0.5% del=0 ins=0 sub=2
+cpp2610-mixed-cfe1f93-five-3.wav WER= 0.8% del=0 ins=0 sub=3
+cpp2610-mixed-cfe1f93-paragraph-1.wav WER= 0.0% del=0 ins=0 sub=0
+cpp2610-mixed-cfe1f93-paragraph-2.wav WER= 1.0% del=0 ins=0 sub=1
+cpp2610-mixed-cfe1f93-paragraph-3.wav WER= 1.0% del=0 ins=0 sub=1
