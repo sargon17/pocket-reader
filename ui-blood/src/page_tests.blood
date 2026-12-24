@@ -1,0 +1,93 @@
+namespace pr
+
+/// Every character is half the size wide: 10 points.
+layer Fixed: Measure {
+    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32> {
+        let out: Vec<f32> = []
+        for i in 0..bytes.len() { out.push(units_between(text, 0, bytes[i]).to_f32() * 10.0) }
+        out
+    }
+}
+
+fn sample(n: u64) -> str {
+    let line = "“It is a truth universally acknowledged,” said he — that a single man in possession of a good fortune must be in want of a wife."
+    let out = line.clone()
+    for _ in 1..n { out = "${out}\n${line}" }
+    out
+}
+
+test "a paragraph breaks at spaces and never past the column" {
+    provide { Fixed } {
+        let laid = lay_out("one two three four", 90.0)
+        assert laid.lines.len() == 3
+        assert laid.pieces[laid.lines[1].first].from == 8
+        for i in 0..laid.lines.len() {
+            let l = laid.lines[i]
+            assert laid.pieces[l.end - 1].end_x - laid.pieces[l.first].x <= 90.0
+        }
+    }
+}
+
+test "a word wider than the column is cut between letters" {
+    provide { Fixed } {
+        let laid = lay_out("incomprehensibilities no", 60.0)
+        assert laid.lines.len() == 4
+        assert laid.pieces[1].at16 == 6
+    }
+}
+
+test "an instant placement puts the word on the reading line" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text(sample(400))
+        let start = p.book.paragraphs[200].start16
+        p.set_word(start, start + 4, start, start + 40)
+        p.place = .Some(.Instant)
+        assert p.step(0.0)
+        assert p.offset_at(400.0, p.reading_line()) is .Some(o) && o >= start && o < start + 60
+    }
+}
+
+test "the glide lands with the word on the reading line and then rests" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text(sample(400))
+        let a = p.book.paragraphs[100].start16
+        p.set_word(a, a + 4, a, a + 40)
+        p.place = .Some(.Instant)
+        let _ = p.step(0.0)
+        let from = p.offset()
+        let b = p.book.paragraphs[101].start16
+        p.set_word(b, b + 4, b, b + 40)
+        let _ = p.step(1.0)
+        assert p.offset() == from
+        let _ = p.step(1.2)
+        assert p.offset() > from + 5.0
+        let _ = p.step(1.4)
+        assert p.glide is .None
+        assert p.offset_at(400.0, p.reading_line()) is .Some(o) && o >= b && o < b + 60
+        assert !p.step(1.5)
+    }
+}
+
+test "the spoken word is its own mark, without its comma" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text("Well, he said, no.")
+        p.set_word(0, 4, 0, 18)
+        let _ = p.step(0.0)
+        assert p.marks[0].ink == SPOKEN && p.marks[0].to == 4
+        assert p.marks[1].ink == 50 && p.marks[1].from == 4
+        assert p.marks[1].x == p.marks[0].x + 40.0
+    }
+}
+
+test "a click after curly quotes gives a UTF-16 offset" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text("“Yes” no")
+        p.set_word(0, 1, 0, 8)
+        let _ = p.step(0.0)
+        assert p.offset_at(p.left() + 61.0, p.reading_line()) is .Some(o) && o == 6
+    }
+}

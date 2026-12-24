@@ -1,0 +1,476 @@
+/// The reader's page: the whole book in one column, the word being read in the accent colour, the
+/// rest shaded by distance, the line of the word kept on the reading line. Port of ui/src/page.rs.
+/// `pkg/ui` has no coloured spans, so this file breaks the lines itself and hands the view one flat
+/// mark per run of equal ink.
+namespace pr
+
+/// Where the line being read stays, from the top of the page.
+pub const READING_LINE: f32 = 0.42
+/// The longest line, for an easy read in a wide window.
+pub const COLUMN: f32 = 660.0
+/// The smallest margin left and right of the column.
+pub const MARGIN: f32 = 28.0
+/// The scroll that follows the word: a little under the time between two lines read aloud.
+pub const FOLLOW_SECONDS: f64 = 0.35
+/// Laid out beyond each edge of the pane, so a short scroll moves the marks without making new ones.
+pub const OVER: f32 = 160.0
+
+/// Measures text: x offsets, in points, of byte positions in one unwrapped line. A service, so the
+/// tests lay out with a fixed advance and need no window.
+pub service Measure {
+    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32>
+}
+
+/// A piece of a paragraph no line breaks inside: a word with the spaces after it.
+@derive(Copy)
+pub struct Piece {
+    pub from: u64
+    /// The end without the trailing spaces, and with them.
+    pub end: u64
+    pub next: u64
+    /// UTF-16 offset of `from` in the paragraph.
+    pub at16: u64
+    pub x: f32 = 0.0
+    pub end_x: f32 = 0.0
+}
+
+@derive(Copy)
+pub struct Line { pub first: u64, pub end: u64 }
+
+/// A paragraph broken into lines.
+pub struct Laid {
+    pub pieces: Vec<Piece> = []
+    pub lines: Vec<Line> = []
+}
+
+/// A run of one ink on one line, placed in the pane for the scroll offset `Page.base`.
+@derive(Copy)
+pub struct Mark {
+    pub row: u64
+    pub from: u64
+    pub to: u64
+    pub x: f32
+    pub y: f32
+    pub ink: u32
+}
+
+/// The scroll that follows the word: `delta` points before its target at `start`, zero when it lands.
+@derive(Copy)
+pub struct Glide { pub delta: f32, pub start: f64 }
+
+pub enum Placement { Animated, Instant }
+
+pub struct Page {
+    pub book: Book = Book {}
+    pub size: f32 = 19.0
+    pub pane_w: f32 = 800.0
+    pub pane_h: f32 = 600.0
+    pub shade: Shade = Shade {}
+    pub follows: bool = true
+    pub reduce_motion: bool = false
+    pub place: Option<Placement>
+    pub glide: Option<Glide>
+    /// Where the glide was going when it was last bent.
+    pub goal: f32 = 0.0
+    /// Row 0 is the room above the first line, the last row the room below the last one.
+    pub list: ui.VList
+    pub laid: Vec<Option<Laid>> = []
+    pub laid_count: u64 = 0
+    pub marks: Vec<Mark> = []
+    /// The offset the marks were placed for, and whether they must be made again.
+    pub base: f32 = 0.0
+    pub dirty: bool = true
+}
+
+pub fn Page.new() -> Page {
+    Page { place: .None, glide: .None, list: ui.VList.from(0, 0, [], [], 600.0, OVER) }
+}
+
+pub fn Page.line_height(p: Page) -> f32 { std.f32.round(p.size * 1.2 + p.size * 0.4) }
+pub fn Page.gap(p: Page) -> f32 { std.f32.round(p.size * 0.8) }
+pub fn Page.column(p: Page) -> f32 { fmax(fmin(COLUMN, p.pane_w - 2.0 * MARGIN), 1.0) }
+pub fn Page.left(p: Page) -> f32 { (p.pane_w - p.column()) / 2.0 }
+pub fn Page.reading_line(p: Page) -> f32 { std.f32.round(p.pane_h * READING_LINE) }
+pub fn Page.offset(p: Page) -> f32 { ui.engine.points(p.list.offset()) }
+pub fn Page.max_offset(p: Page) -> f32 { fmax(ui.engine.points(p.list.rows.total()) - p.pane_h, 0.0) }
+
+/// An estimate of a paragraph's height before it is laid out, so the scroller is about right.
+fn Page.estimate(p: Page, row: u64) -> f32 {
+    let per_line = fmax(p.column() / (p.size * 0.47), 1.0)
+    let lines = std.f32.ceil(p.book.paragraphs[row].len16.to_f32() / per_line)
+    p.row_height(row, fmax(lines, 1.0))
+}
+
+fn Page.row_height(p: Page, row: u64, lines: f32) -> f32 {
+    lines * p.line_height() + (if row + 1 < p.book.paragraphs.len() { p.gap() } else { 0.0 })
+}
+
+/// Forgets every line break: the text, the size, the font or the column changed.
+pub fn Page.reflow(mut p: Page) {
+    let n = p.book.paragraphs.len()
+    p.laid.clear()
+    for _ in 0..n { p.laid.push(.None) }
+    p.laid_count = 0
+    let heights: Vec<i64> = []
+    let heads: Vec<bool> = []
+    heights.push(ui.engine.units(std.f32.round(p.pane_h * READING_LINE)))
+    heads.push(false)
+    for row in 0..n {
+        heights.push(ui.engine.units(p.estimate(row)))
+        heads.push(false)
+    }
+    heights.push(ui.engine.units(std.f32.round(p.pane_h * (1.0 - READING_LINE))))
+    heads.push(false)
+    p.list = ui.VList.from(n + 2, 0, heights, heads, p.pane_h, OVER)
+    p.dirty = true
+}
+
+/// The pane's size in points. Keeps the top row where it is when the page doesn't follow.
+pub fn Page.set_pane(mut p: Page, w: f32, h: f32) {
+    if p.pane_w == w && p.pane_h == h { return }
+    let anchor = p.list.anchor
+    p.pane_w = w
+    p.pane_h = h
+    p.reflow()
+    let rows = p.list.len()
+    if anchor.row < rows {
+        let _ = p.list.scroll_to(p.list.rows.top(anchor.row).saturating_add(anchor.within))
+    }
+    p.place = .Some(.Instant)
+}
+
+pub fn Page.set_text(mut p: Page, text: str) {
+    p.book = Book.new(text)
+    p.glide = .None
+    p.reflow()
+    p.place = .Some(.Instant)
+}
+
+@inline
+fn is_dash(s: str, at: u64) -> bool {
+    // U+2014, the em dash: E2 80 94.
+    at + 2 < s.len() && s.byte(at) == 0xE2 && s.byte(at + 1) == 0x80 && s.byte(at + 2) == 0x94
+}
+
+/// The places a line may break: after spaces, after a hyphen between letters, around an em dash.
+pub fn pieces_of(s: str) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let n = s.len()
+    let at: u64 = 0
+    let from: u64 = 0
+    let from16: u64 = 0
+    let at16: u64 = 0
+    while at < n {
+        let b = s.byte(at)
+        if b == 0x20 || b == 0x09 {
+            let end = at
+            while at < n && (s.byte(at) == 0x20 || s.byte(at) == 0x09) {
+                at += 1
+                at16 += 1
+            }
+            out.push(Piece { from, end, next: at, at16: from16 })
+            from = at
+            from16 = at16
+        } else if is_dash(s, at) {
+            at += 3
+            at16 += 1
+            let more = at < n && s.byte(at) != 0x20 && !is_dash(s, at)
+            if more {
+                out.push(Piece { from, end: at, next: at, at16: from16 })
+                from = at
+                from16 = at16
+            }
+        } else {
+            at += char_len(b)
+            at16 += char_units(b)
+            if b == 0x2D && at > from + 1 && at < n && s.byte(at) != 0x20 && s.byte(at) != 0x2D {
+                out.push(Piece { from, end: at, next: at, at16: from16 })
+                from = at
+                from16 = at16
+            }
+        }
+    }
+    if from < n || out.len() == 0 { out.push(Piece { from, end: n, next: n, at16: from16 }) }
+    out
+}
+
+/// Breaks a paragraph into lines `width` points wide, greedily.
+pub fn lay_out(s: str, width: f32) -> Laid needs { Measure } {
+    let pieces = pieces_of(s)
+    let stops: Vec<u64> = []
+    for i in 0..pieces.len() {
+        stops.push(pieces[i].from)
+        stops.push(pieces[i].end)
+    }
+    let xs = Measure.offsets(s, stops)
+    if xs.len() == stops.len() {
+        for i in 0..pieces.len() {
+            pieces[i].x = xs[i * 2]
+            pieces[i].end_x = xs[i * 2 + 1]
+        }
+    }
+    let wide = false
+    for i in 0..pieces.len() { if pieces[i].end_x - pieces[i].x > width { wide = true } }
+    let laid = Laid { pieces: if wide { split_wide(s, pieces, width) } else { move pieces } }
+    let first: u64 = 0
+    for i in 0..laid.pieces.len() {
+        if i > first && laid.pieces[i].end_x - laid.pieces[first].x > width {
+            laid.lines.push(Line { first, end: i })
+            first = i
+        }
+    }
+    laid.lines.push(Line { first, end: laid.pieces.len() })
+    laid
+}
+
+/// Cuts the pieces wider than a line (an address, a long word in a narrow window) between letters.
+fn split_wide(s: str, pieces: Vec<Piece>, width: f32) -> Vec<Piece> needs { Measure } {
+    let out: Vec<Piece> = []
+    for i in 0..pieces.len() {
+        let p = pieces[i]
+        if p.end_x - p.x <= width {
+            out.push(p)
+            continue
+        }
+        let stops: Vec<u64> = []
+        let at = p.from
+        while at < p.end {
+            stops.push(at)
+            at += char_len(s.byte(at))
+        }
+        stops.push(p.end)
+        let xs = Measure.offsets(s, stops)
+        if xs.len() != stops.len() {
+            out.push(p)
+            continue
+        }
+        let first: u64 = 0
+        for k in 1..stops.len() {
+            if k > first + 1 && xs[k] - xs[first] > width {
+                let cut = k - 1
+                out.push(Piece { from: stops[first], end: stops[cut], next: stops[cut], at16: p.at16 + units_between(s, p.from, stops[first]), x: xs[first], end_x: xs[cut] })
+                first = cut
+            }
+        }
+        out.push(Piece { from: stops[first], end: p.end, next: p.next, at16: p.at16 + units_between(s, p.from, stops[first]), x: xs[first], end_x: p.end_x })
+    }
+    out
+}
+
+/// Lays a paragraph out if it isn't yet, and gives its row the true height. True when that changed.
+fn Page.realize(mut p: Page, row: u64) -> bool needs { Measure } {
+    if p.laid[row] is .Some(_) { return false }
+    let laid = lay_out(p.book.paragraphs[row].text, p.column())
+    let h = p.row_height(row, laid.lines.len().to_f32())
+    p.laid[row] = .Some(move laid)
+    p.laid_count += 1
+    p.list.resize(row + 1, h)
+}
+
+/// Lays out every paragraph on screen (and a little beyond), until their heights settle.
+fn Page.realize_shown(mut p: Page) -> bool needs { Measure } {
+    let n = p.book.paragraphs.len()
+    if n == 0 { return false }
+    let any = false
+    for _ in 0..8 {
+        let at = p.list.shown()
+        let changed = false
+        for r in at.first..at.end {
+            if r >= 1 && r <= n && p.realize(r - 1) { changed = true }
+        }
+        if !changed { break }
+        any = true
+    }
+    any
+}
+
+/// The line of paragraph `row` that holds byte `byte`.
+fn line_of(laid: Laid, byte: u64) -> u64 {
+    let n = laid.lines.len()
+    for i in 0..n {
+        let last = laid.pieces[laid.lines[i].end - 1]
+        if byte < last.next { return i }
+    }
+    n - 1
+}
+
+/// The offset that puts the word's line on the reading line, or none without a text.
+fn Page.target(mut p: Page) -> Option<f32> needs { Measure } {
+    let .Some(at) = p.book.locate(p.shade.word) else { return .None }
+    let _ = p.realize(at.row)
+    let line: u64 = if p.laid[at.row] is .Some(laid) { line_of(laid, at.byte) } else { 0 }
+    let lh = p.line_height()
+    let y = ui.engine.points(p.list.rows.top(at.row + 1)) + line.to_f32() * lh + lh / 2.0 - p.reading_line()
+    .Some(fclamp(y, 0.0, p.max_offset()))
+}
+
+/// Puts the word's line on the reading line at once.
+fn Page.jump(mut p: Page) needs { Measure } {
+    p.glide = .None
+    for _ in 0..8 {
+        let .Some(to) = p.target() else { return }
+        let _ = p.list.scroll_to(ui.engine.units(to))
+        // Rows laid out above the word change its place: look again until none did.
+        if !p.realize_shown() { break }
+    }
+    p.dirty = true
+}
+
+/// Once a frame: places the word as asked, moves the glide and lays out what shows. True when the
+/// page has to be drawn again.
+pub fn Page.step(mut p: Page, now: f64) -> bool needs { Measure } {
+    if p.book.is_empty() {
+        let was = p.dirty
+        p.marks.clear()
+        p.place = .None
+        p.dirty = false
+        return was
+    }
+    let before = p.offset()
+    let how = p.place.take()
+    if how is .Some(h) && p.follows {
+        if h is .Instant || p.reduce_motion {
+            p.jump()
+        } else {
+            p.follow(now)
+        }
+    }
+    if p.glide is .Some(g) {
+        let t = std.num.min<f64>(std.num.max<f64>((now - g.start) / FOLLOW_SECONDS, 0.0), 1.0)
+        let left = g.delta * (1.0 - cubic_bezier(0.45, 0.0, 0.2, 1.0, t).to_f32())
+        if p.target() is .Some(to) { let _ = p.list.scroll_to(ui.engine.units(to - left)) }
+        if t >= 1.0 { p.glide = .None }
+    }
+    let _ = p.realize_shown()
+    let at = p.offset()
+    let moved = at != before || p.dirty
+    if p.dirty || std.f32.abs(at - p.base) > OVER - 8.0 { p.remake() }
+    moved
+}
+
+/// Starts, or bends, the glide to the word's line. A word out of what is laid out is jumped to.
+fn Page.follow(mut p: Page, now: f64) needs { Measure } {
+    let .Some(place) = p.book.locate(p.shade.word) else { return }
+    let shown = p.list.shown()
+    if place.row + 1 < shown.first || place.row + 1 >= shown.end {
+        p.jump()
+        return
+    }
+    let old = if p.glide is .Some(_) { p.goal } else { p.offset() }
+    let .Some(to) = p.target() else { return }
+    if std.f32.abs(to - old) > 2.0 {
+        p.goal = to
+        p.glide = .Some(Glide { delta: to - p.offset(), start: now })
+    }
+}
+
+/// Makes the marks of every line near the pane for the offset now.
+fn Page.remake(mut p: Page) needs { Measure } {
+    p.marks.clear()
+    p.base = p.offset()
+    p.dirty = false
+    let n = p.book.paragraphs.len()
+    let at = p.list.shown()
+    let left = p.left()
+    let lh = p.line_height()
+    for r in at.first..at.end {
+        if r < 1 || r > n { continue }
+        let row = r - 1
+        let top = ui.engine.points(p.list.rows.top(r)) - p.base
+        let .Some(laid) = p.laid[row] else { continue }
+        marks_of(p.book.paragraphs[row], laid, p.shade, row, left, top, lh, mut p.marks)
+    }
+}
+
+/// The marks of one paragraph: on each line, one per run of equal ink. The spoken word's own ends
+/// cut a piece ("word," is two inks).
+fn marks_of(para: Paragraph, laid: Laid, shade: Shade, row: u64, left: f32, top: f32, lh: f32, mut out: Vec<Mark>) needs { Measure } {
+    let has_word = shade.word < para.start16 + para.len16 + 1 && shade.word_end > para.start16
+    let w0 = if has_word && shade.word > para.start16 { byte_at(para.text, shade.word - para.start16) } else { 0 }
+    let w1 = if has_word { byte_at(para.text, shade.word_end - para.start16) } else { 0 }
+    let cut_x: Vec<f32> = if has_word {
+        let stops: Vec<u64> = [w0, w1]
+        Measure.offsets(para.text, stops)
+    } else { [] }
+    let cuts = has_word && cut_x.len() == 2
+    for li in 0..laid.lines.len() {
+        let line = laid.lines[li]
+        let y = top + li.to_f32() * lh
+        let x0 = laid.pieces[line.first].x
+        let from = laid.pieces[line.first].from
+        let from_x = x0
+        let ink = shade.ink(para.start16 + laid.pieces[line.first].at16)
+        for pi in line.first..line.end {
+            let piece = laid.pieces[pi]
+            let here = shade.ink(para.start16 + piece.at16)
+            if piece.from > from && here != ink {
+                out.push(Mark { row, from, to: piece.from, x: left + from_x - x0, y, ink })
+                from = piece.from
+                from_x = piece.x
+            }
+            ink = here
+            if cuts {
+                for c in 0..2 {
+                    let at = if c == 0 { w0 } else { w1 }
+                    if at > piece.from && at < piece.end && at > from {
+                        let next = shade.ink(if c == 0 { shade.word } else { shade.word_end })
+                        if next != ink {
+                            out.push(Mark { row, from, to: at, x: left + from_x - x0, y, ink })
+                            from = at
+                            from_x = cut_x[c]
+                            ink = next
+                        }
+                    }
+                }
+            }
+        }
+        let end = laid.pieces[line.end - 1].end
+        if end > from { out.push(Mark { row, from, to: end, x: left + from_x - x0, y, ink }) }
+    }
+}
+
+/// The word being read and its sentence, as UTF-16 offsets.
+pub fn Page.set_word(mut p: Page, word: u64, word_end: u64, sentence: u64, sentence_end: u64) {
+    p.shade.word = word
+    p.shade.word_end = word_end
+    p.shade.sentence = sentence
+    p.shade.sentence_end = sentence_end
+    p.dirty = true
+    if p.place is .None { p.place = .Some(.Animated) }
+}
+
+/// Moves the page by hand.
+pub fn Page.scroll(mut p: Page, dy: f32) -> bool { p.list.scroll_by(dy) }
+
+/// The UTF-16 offset (in the whole text) of the character at pane point (`x`, `y`), or of the
+/// nearest one: where a click on the page goes.
+pub fn Page.offset_at(mut p: Page, x: f32, y: f32) -> Option<u64> needs { Measure } {
+    let n = p.book.paragraphs.len()
+    if n == 0 { return .None }
+    let _ = p.realize_shown()
+    let at = p.offset() + y
+    let seek = p.list.rows.seek(ui.engine.units(at))
+    let r = if seek.row < 1 { 1 } else if seek.row > n { n } else { seek.row }
+    let _ = p.realize(r - 1)
+    let inside = at - ui.engine.points(p.list.rows.top(r))
+    let px = x - p.left()
+    let row = r - 1
+    let .Some(laid) = p.laid[row] else { return .None }
+    let last = laid.lines.len() - 1
+    let li: u64 = if inside <= 0.0 { 0 } else { std.f32.floor(inside / p.line_height()).to_u64() }
+    let line = laid.lines[if li > last { last } else { li }]
+    let from = laid.pieces[line.first].from
+    let end = laid.pieces[line.end - 1].end
+    let text = p.book.paragraphs[row].text.clone()
+    let stops: Vec<u64> = []
+    let b = from
+    while b < end {
+        stops.push(b)
+        b += char_len(text.byte(b))
+    }
+    if stops.len() == 0 { return .Some(p.book.offset16(row, from)) }
+    let xs = Measure.offsets(text, stops)
+    let hit = from
+    for i in 0..xs.len() { if xs[i] - xs[0] <= px { hit = stops[i] } }
+    .Some(p.book.offset16(row, hit))
+}

@@ -1,0 +1,45 @@
+namespace pr.text_tests
+
+const TEXT: str = "“It is a truth universally acknowledged,” said he — “indeed.”\nChapter 2\nShe smiled."
+
+test "paragraphs carry UTF-16 starts" {
+    let book = pr.Book.new(TEXT)
+    assert book.paragraphs.len() == 3
+    let first = TEXT.find("\n")?
+    assert book.paragraphs[1].start16 == pr.units_between(TEXT, 0, first) + 1
+    assert book.len16 == pr.units_between(TEXT, 0, TEXT.len())
+    assert pr.Book.new("").is_empty()
+    assert pr.Book.new("a\n").paragraphs.len() == 2
+}
+
+test "curly quotes and dashes map between UTF-16 and UTF-8" {
+    let book = pr.Book.new(TEXT)
+    for (word, row) in [("said", 0u64), ("smiled", 2u64)] {
+        let at = TEXT.find(word)?
+        let at16 = pr.units_between(TEXT, 0, at)
+        let .Some(p) = book.locate(at16) else { assert false; return }
+        assert p.row == row
+        assert book.paragraphs[row].text[p.byte..].starts_with(word)
+        assert book.offset16(p.row, p.byte) == at16
+    }
+}
+
+test "emoji surrogate pairs snap to a boundary" {
+    let s = "a😀b"
+    assert pr.byte_at(s, 1) == 1
+    assert pr.byte_at(s, 2) == 1
+    assert pr.byte_at(s, 3) == 5
+    assert pr.byte_at(s, 9) == 6
+}
+
+test "shading matches the AppKit page" {
+    // "One two three four. Five six seven.": "three" (8..13), sentence 0..19.
+    let shade = pr.Shade { word: 8, word_end: 13, sentence: 0, sentence_end: 19 }
+    assert shade.ink(8) == pr.SPOKEN && shade.ink(12) == pr.SPOKEN
+    assert shade.ink(14) == 50
+    assert shade.ink(0) == 27
+    assert shade.ink(20) == 39 || shade.ink(20) == 40
+    let high = pr.Shade { high_contrast: true, ..shade }
+    assert high.ink(0) == 35 && high.ink(100000) == 35
+    assert shade.ink(100000) == 25
+}

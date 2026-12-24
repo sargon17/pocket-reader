@@ -1,0 +1,220 @@
+/// The window's state and what each click does to it: the parts of ui/src/lib.rs and page.rs that
+/// need no window, so the tests drive them alone.
+namespace pr
+
+/// A cover as the native host has it: its image slot, and the size of its file.
+@derive(Copy)
+pub struct Art {
+    pub slot: u32 = 0
+    pub state: u32 = 2
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+}
+pub const ART_PENDING: u32 = 0
+pub const ART_READY: u32 = 1
+pub const ART_FAILED: u32 = 2
+
+pub struct Arts {
+    pub rows: Vec<Art> = []
+    pub tiles: Vec<Art> = []
+    pub continued: Art = Art {}
+    pub reader: Art = Art {}
+    pub contents: Art = Art {}
+    /// One is still being decoded.
+    pub waiting: bool = false
+}
+
+pub struct App {
+    pub page: Page
+    pub model: Model
+    pub text: ui.Color
+    pub accent: ui.Color
+    pub background: ui.Color
+    pub dark: bool = false
+    pub vw: f32 = 800.0
+    pub vh: f32 = 600.0
+    pub scale: f32 = 2.0
+    pub title_h: f32 = 28.0
+    pub lights_w: f32 = 78.0
+    /// The page's own serif is registered; the system sans until then.
+    pub serif: bool = false
+    pub chrome: Chrome = Chrome {}
+    pub slide: Slide = Slide {}
+    /// The clock of the last input or frame, in seconds.
+    pub now: f64 = 0.0
+    /// The scrubber's place while it is dragged.
+    pub scrub: Option<f64>
+    /// The pointer left the view during a scrub, which then went to its place: ignore the rest of it.
+    pub scrub_ended: bool = false
+    /// A control took the click that is going on, so it is not a click on a word of the page.
+    pub swallow: bool = false
+    pub arts: Arts = Arts {}
+    pub out: Vec<Out> = []
+    /// A menu asked for in this input: its place is looked up in the drawn frame.
+    pub menu: Option<(i64, ui.Id)>
+    /// The contents panel just opened on this chapter: scroll its list there.
+    pub show_chapter: Option<u64>
+    /// The view must be built again.
+    pub dirty: bool = true
+}
+
+pub fn App.new(w: f32, h: f32, scale: f32, dark: bool) -> App {
+    let a = App {
+        page: Page.new(), model: Model.empty(), dark, scale
+        text: ui.Color.srgb(0, 0, 0, 0.85), accent: ui.Color.srgb(194, 64, 13, 1.0), background: ui.Color.srgb(255, 255, 255, 1.0)
+        scrub: .None, menu: .None, show_chapter: .None
+    }
+    a.set_viewport(w, h)
+    a
+}
+
+pub fn App.header(a: App) -> f32 { fmax(a.title_h, MIN_HEADER) }
+/// The sidebar's width as drawn now: its full width times its share while it slides.
+pub fn App.sidebar(a: App) -> f32 { std.f32.round(sidebar_width(a.vw) * a.slide.at(a.now)) }
+
+pub fn App.set_viewport(mut a: App, w: f32, h: f32) {
+    a.vw = w
+    a.vh = h
+    a.relayout()
+}
+
+/// The pane follows the window and the sidebar; the word goes back on the reading line if it moved.
+pub fn App.relayout(mut a: App) {
+    let w = fmax(a.vw - a.sidebar(), 1.0)
+    let h = fmax(a.vh - a.header(), 1.0)
+    a.page.set_pane(w, h)
+    a.dirty = true
+}
+
+pub fn App.emit(mut a: App, kind: u32, x: i64, y: i64) { a.out.push(Out { kind, a: x, b: y, text: .None }) }
+pub fn App.emit_text(mut a: App, kind: u32, x: i64, y: i64, text: str) { a.out.push(Out { kind, a: x, b: y, text: .Some(text.clone()) }) }
+
+fn model_follows(m: Model) -> bool { if m.reader is .Some(r) { r.follows } else { true } }
+fn model_open(m: Model) -> bool { if m.reader is .Some(r) { r.contents.open } else { false } }
+
+/// Takes Swift's new state. `reader.follows` is the one source of truth: when Swift changes it, the
+/// page follows suit; a state built before Swift saw a hand scroll changes nothing.
+pub fn App.apply(mut a: App, move m: Model) {
+    let was = model_follows(a.model)
+    let follows = model_follows(m)
+    let opened = !model_open(a.model) && model_open(m)
+    a.model = move m
+    a.dirty = true
+    if opened && a.model.reader is .Some(r) {
+        for i in 0..r.contents.chapters.len() {
+            if r.contents.chapters[i].current { a.show_chapter = .Some(i) }
+        }
+    }
+    let shown = a.model.sidebar_shown
+    if (a.slide.to > 0.5) != shown {
+        let slide = a.slide.next && !a.page.reduce_motion
+        a.slide.next = false
+        a.slide.go(shown, a.now, slide)
+        a.relayout()
+    }
+    if was != follows && a.page.follows != follows {
+        a.page.follows = follows
+        a.page.glide = .None
+        if follows { a.page.place = .Some(.Animated) }
+    }
+}
+
+/// Whether a click at (`x`, `y`) lands on the page's text: the page is the view, nothing is open over
+/// it, and the point is in its pane above the control bar (to the bottom while it is hidden).
+pub fn App.page_hit(a: App, x: f32, y: f32) -> bool {
+    let .Some(r) = a.model.reader else { return false }
+    if !r.loaded || r.look != .Page || r.contents.open || a.model.credits is .Some(_) { return false }
+    let bar: f32 = if a.chrome.hit { BAR_H } else { 0.0 }
+    x >= a.vw - a.page.pane_w && y >= a.header() && y < a.vh - bar
+}
+
+/// A scroll over the page by hand (not momentum): the page stops following the word at once, and
+/// Swift is told once.
+pub fn App.hand_scroll(mut a: App, x: f32, y: f32, dx: f32, dy: f32) {
+    if (dx == 0.0 && dy == 0.0) || !a.page_hit(x, y) { return }
+    a.page.glide = .None
+    if a.page.follows {
+        a.page.follows = false
+        a.emit(EVENT_SCROLLED, 0, 0)
+        a.dirty = true
+    }
+}
+
+/// What keeps the header and the control bar on screen.
+pub fn App.held(a: App) -> bool {
+    let .Some(r) = a.model.reader else { return true }
+    !r.playing || !r.loaded || r.contents.open || a.model.credits is .Some(_) || a.model.chrome_held || a.model.importing
+        || r.notice is .Some(_) || (r.look == .Page && !r.follows) || a.scrub is .Some(_) || a.chrome.in_zone
+}
+
+pub fn App.pointer_moved(mut a: App, x: f32, y: f32) {
+    let left = a.vw - a.page.pane_w
+    a.chrome.in_zone = x >= left && (y < TOP_ZONE || y >= a.vh - BOTTOM_ZONE)
+    a.chrome.wake(a.now)
+}
+
+pub fn scrub_place(f: f64) -> i64 { std.f64.round(f * 1000000.0).to_i64() }
+
+/// The pointer left the view while the scrubber was dragged (its release may never come): go to the
+/// last place now, as a release would, and ignore the rest of that drag.
+pub fn App.end_scrub(mut a: App) {
+    let .Some(f) = a.scrub.take() else { return }
+    a.scrub_ended = true
+    a.dirty = true
+    a.emit(EVENT_SCRUB, scrub_place(f), 1)
+}
+
+pub const SCRUB_DOWN: u8 = 0
+pub const SCRUB_MOVE: u8 = 1
+pub const SCRUB_UP: u8 = 2
+
+/// What a control asked for.
+pub fn App.on(mut a: App, move msg: Msg) {
+    a.swallow = true
+    match move msg {
+        .Plain(kind) => a.emit(kind, 0, 0)
+        .Nothing => ()
+        .ToggleSidebar => {
+            a.slide.next = true
+            a.emit(EVENT_TOGGLE_SIDEBAR, 0, 0)
+        }
+        .Select(id) => a.emit_text(EVENT_SELECT, 0, 0, id)
+        .PlayItem(id) => a.emit_text(EVENT_PLAY_ITEM, 0, 0, id)
+        .Menu { menu, id } => { a.menu = .Some((menu, id)) }
+        .Chapter(i) => a.emit(EVENT_CHAPTER, i.to_i64(), 0)
+        .Scrub { phase, at } => {
+            if phase == SCRUB_DOWN { a.scrub_ended = false }
+            if a.scrub_ended { return }
+            a.dirty = true
+            a.scrub = if phase == SCRUB_UP { .None } else { .Some(at) }
+            a.emit(EVENT_SCRUB, scrub_place(at), if phase == SCRUB_UP { 1 } else { 0 })
+        }
+    }
+}
+
+/// The home view's column: its width, how many tiles across and how wide each is.
+@derive(Copy)
+pub struct Shelf { pub width: f32, pub columns: u64, pub tile: f32 }
+pub const TILE_GAP: f32 = 24.0
+
+pub fn App.shelf(a: App) -> Shelf {
+    let width = fclamp(a.page.pane_w - 64.0, 160.0, 880.0)
+    let n = std.f32.floor((width + TILE_GAP) / (132.0 + TILE_GAP)).to_u64()
+    let columns = if n < 1 { 1 } else { n }
+    Shelf { width, columns, tile: fmin((width - TILE_GAP * (columns - 1).to_f32()) / columns.to_f32(), 165.0) }
+}
+
+/// The last text started and not finished.
+pub fn App.continued(a: App) -> Option<u64> {
+    for i in 0..a.model.items.len() {
+        let p = a.model.items[i].progress
+        if p > 0.0 && p < 1.0 { return .Some(i) }
+    }
+    .None
+}
+
+/// The one-cover view's box: its longest side in points.
+pub fn App.cover_side(a: App) -> f32 {
+    let avail = fmax(a.page.pane_h - BAR_H, 1.0)
+    fmax(fmin(avail - 64.0, (a.page.pane_w - 96.0) * 1.5), 1.0)
+}

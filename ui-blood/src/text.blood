@@ -1,0 +1,138 @@
+/// The book's text, one row per paragraph, and the map between the UTF-16 offsets the Swift side
+/// speaks (positions in the whole text, paragraphs joined with "\n") and the UTF-8 byte offsets
+/// inside each paragraph that the drawing speaks. Port of ui/src/text.rs.
+namespace pr
+
+pub struct Paragraph {
+    pub text: str
+    /// UTF-16 offset of its first character in the whole text.
+    pub start16: u64
+    /// Its length in UTF-16 units.
+    pub len16: u64
+}
+
+pub struct Book {
+    pub paragraphs: Vec<Paragraph> = []
+    /// Length of the whole text in UTF-16 units.
+    pub len16: u64 = 0
+}
+
+/// The bytes in the character that starts with `lead`.
+@inline
+pub fn char_len(lead: u8) -> u64 {
+    if lead < 0x80 { 1 } else if lead < 0xE0 { 2 } else if lead < 0xF0 { 3 } else { 4 }
+}
+
+/// The UTF-16 units of the character that starts with `lead`.
+@inline
+pub fn char_units(lead: u8) -> u64 { if lead < 0xF0 { 1 } else { 2 } }
+
+/// The UTF-16 length of `s[from..to]`; both are character boundaries.
+pub fn units_between(s: str, from: u64, to: u64) -> u64 {
+    let units: u64 = 0
+    let at = from
+    while at < to {
+        let lead = s.byte(at)
+        units += char_units(lead)
+        at += char_len(lead)
+    }
+    units
+}
+
+/// The byte offset of UTF-16 offset `at16` in `s`, rounded down to a character boundary and
+/// clamped to the end.
+pub fn byte_at(s: str, at16: u64) -> u64 {
+    let units: u64 = 0
+    let at: u64 = 0
+    let n = s.len()
+    while at < n {
+        if units >= at16 { return at }
+        let lead = s.byte(at)
+        units += char_units(lead)
+        if units > at16 { return at }
+        at += char_len(lead)
+    }
+    n
+}
+
+/// Rows are split at "\n": Swift joins its paragraphs with one, so a UTF-16 offset in the joined
+/// text is an offset here too.
+pub fn Book.new(text: str) -> Book {
+    let book = Book {}
+    let n = text.len()
+    if n == 0 { return book }
+    let start16: u64 = 0
+    let from: u64 = 0
+    loop {
+        let to = text.find_from("\n", from) ?? n
+        let line = text[from..to].clone()
+        let len16 = units_between(line, 0, line.len())
+        book.paragraphs.push(Paragraph { text: move line, start16, len16 })
+        start16 += len16 + 1
+        if to >= n { break }
+        from = to + 1
+    }
+    book.len16 = start16 - 1
+    book
+}
+
+pub fn Book.is_empty(b: Book) -> bool { b.paragraphs.len() == 0 }
+
+/// The paragraph that holds UTF-16 `offset` (the "\n" after a paragraph counts as its own).
+pub fn Book.paragraph_at(b: Book, offset: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = b.paragraphs.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if b.paragraphs[mid].start16 <= offset { lo = mid + 1 } else { hi = mid }
+    }
+    if lo == 0 { 0 } else { lo - 1 }
+}
+
+/// A place in the text: a paragraph and a UTF-8 byte offset in it.
+@derive(Copy, Eq, Show)
+pub struct Place { pub row: u64, pub byte: u64 }
+
+/// UTF-16 `offset` (in the whole text) as a place, snapped to a character boundary.
+pub fn Book.locate(b: Book, offset: u64) -> Option<Place> {
+    if b.is_empty() { return .None }
+    let row = b.paragraph_at(offset)
+    let start = b.paragraphs[row].start16
+    let inner = if offset > start { offset - start } else { 0 }
+    .Some(Place { row, byte: byte_at(b.paragraphs[row].text, inner) })
+}
+
+/// Byte offset `byte` in paragraph `row` as a UTF-16 offset in the whole text.
+pub fn Book.offset16(b: Book, row: u64, byte: u64) -> u64 {
+    let len = b.paragraphs[row].text.len()
+    let at = b.paragraphs[row].text.floor_char_boundary(if byte < len { byte } else { len })
+    b.paragraphs[row].start16 + units_between(b.paragraphs[row].text, 0, at)
+}
+
+/// The word, the sentence it is in, and the contrast setting: what decides each word's ink.
+@derive(Copy, Eq)
+pub struct Shade {
+    pub word: u64 = 0
+    pub word_end: u64 = 0
+    pub sentence: u64 = 0
+    pub sentence_end: u64 = 0
+    pub high_contrast: bool = false
+}
+
+/// The word being read, drawn in the accent. Any other ink is the text's strength in fiftieths.
+pub const SPOKEN: u32 = 1000
+
+/// The ink of the text at UTF-16 offset `at`: the word in the accent, the rest of its sentence at
+/// full strength, words already read dimmed, words still to come in between, both fading with the
+/// distance from the word.
+pub fn Shade.ink(s: Shade, at: u64) -> u32 {
+    if at >= s.word && at < s.word_end { return SPOKEN }
+    let past = at < s.word
+    if !past && at >= s.sentence && at < s.sentence_end { return 50 }
+    let distance = (if past { s.word - at } else { at - s.word }).to_f32()
+    let high = s.high_contrast
+    let near: f32 = if past { if high { 0.7 } else { 0.55 } } else { if high { 0.9 } else { 0.8 } }
+    let far: f32 = if past { if high { 0.6 } else { 0.32 } } else { if high { 0.7 } else { 0.5 } }
+    let reach: f32 = if past { 220.0 } else { 320.0 }
+    std.f32.round((far + (near - far) * std.f32.exp(-distance / reach)) * 50.0).to_u32()
+}

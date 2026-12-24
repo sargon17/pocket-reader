@@ -1,0 +1,36 @@
+/// native/pr_host.m, seen from Blood. Function pointers, the layer and out-parameters travel as `u64`.
+namespace pr
+
+pub extern service PrHost {
+    fn create(layer: u64, w: u32, h: u32, scale: f32, wake: u64, ctx: u64) -> u64 = "pr_host_create"
+    fn destroy(host: u64) = "pr_host_destroy"
+    fn resize(host: u64, w: u32, h: u32, scale: f32) = "pr_host_resize"
+    fn font(host: u64, face: u32, spec: [u8], weight: u32) -> u64 = "pr_host_font"
+    fn present(
+        host: u64
+        quads: [ui.engine.QuadInst]
+        tris: [ui.engine.TriInst]
+        icons: [ui.engine.IconRun]
+        runs: [ui.engine.TextRun]
+        text: [u8]
+        strokes: [ui.engine.StrokeInst]
+        images: [ui.engine.ImageInst]
+        clips: [ui.engine.ClipRect]
+    ) -> u64 = "pr_host_present"
+    fn emit(event: u64, ctx: u64, kind: u32, a: i64, b: i64, text: [u8], has_text: bool) = "pr_host_emit"
+    fn put_f64(at: u64, v: f64) = "pr_host_put_f64"
+    fn put_rect(at: u64, x: f32, y: f32, w: f32, h: f32) = "pr_host_put_rect"
+    fn log(text: [u8]) = "pr_host_log"
+    fn cover(host: u64, path: [u8], w: u32, h: u32, mut size: [f32]) -> u64 = "pr_host_cover"
+}
+
+/// Measures the page's text on the headless window, which has the same fonts as the renderer.
+pub layer Shaper(host: u64, size: f32, face: u64): Measure needs { ui.WindowHost } {
+    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32> {
+        let out: Vec<f32> = [0.0 for _ in 0..bytes.len()]
+        if text.is_empty() || bytes.len() == 0 { return out }
+        let n = bytes.len()
+        let _ = ui.WindowHost.field_offsets(host, std.bytes.of_str(text), size, face, bytes.view_of(), mut out[0..n])
+        out
+    }
+}

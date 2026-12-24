@@ -1,0 +1,70 @@
+/// Sizes and the responsive rules of the window (ui/CONTRACT.md). Port of ui/src/layout.rs.
+namespace pr
+
+pub const BAR_H: f32 = 80.0
+pub const MIN_HEADER: f32 = 44.0
+pub const BUTTON: f32 = 28.0
+pub const PLAY: f32 = 36.0
+pub const TRANSPORT_GAP: f32 = 20.0
+pub const BAR_PAD: f32 = 20.0
+/// One character of the bar's 13 pt monospaced-digit text, rounded up so an estimate is never short.
+pub const CHAR_W: f32 = 7.6
+
+pub fn fmin(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+pub fn fmax(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+pub fn fclamp(x: f32, lo: f32, hi: f32) -> f32 { fmax(lo, fmin(x, hi)) }
+
+/// The sidebar is 260 pt wide, and 220 pt below 860 pt of window width.
+pub fn sidebar_width(window_w: f32) -> f32 { if window_w < 860.0 { 220.0 } else { 260.0 } }
+
+/// The transport: voice, back, play, forward, show.
+pub fn transport_width() -> f32 { BUTTON * 4.0 + PLAY + TRANSPORT_GAP * 4.0 }
+
+pub fn char_count(s: str) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        at += char_len(s.byte(at))
+        n += 1
+    }
+    n
+}
+
+pub fn text_width(s: str) -> f32 { char_count(s).to_f32() * CHAR_W }
+
+/// Which of the bar's droppable labels fit. From narrow to wide, the page label goes first, then
+/// the time left; the transport and the speed always show.
+@derive(Copy, Eq, Show)
+pub struct BarItems { pub page_label: bool, pub time_left: bool }
+
+pub fn bar_items(pane_w: f32, page_label: str, time_left: str, speed: str) -> BarItems {
+    let side = pane_w / 2.0 - transport_width() / 2.0 - BAR_PAD - 16.0
+    let right = text_width(speed) + 12.0 + text_width(time_left)
+    let time = !time_left.is_empty() && right <= side
+    let page = time && !page_label.is_empty() && text_width(page_label) <= side && right + 48.0 <= side
+    BarItems { page_label: page, time_left: time }
+}
+
+/// A menu's anchor packed as the header says: `(x << 32) | (y & 0xffffffff)`, whole points.
+pub fn pack_point(x: f32, y: f32) -> i64 {
+    let hi = std.f32.round(x).to_i32().to_i64()
+    let lo = std.f32.round(y).to_i32().to_u32().to_i64()
+    (hi << 32) | lo
+}
+
+/// The one-word view: the font size and the cell width of its monospaced letters, so the focus
+/// letter sits 40 % across and long words shrink to fit.
+pub fn word_size(width: f32, before: u64, after: u64) -> (f32, f32) {
+    let x = width * 0.4
+    let margin: f32 = 24.0
+    let ratio: f32 = 0.62
+    let size = fmin(64.0, (x - margin) / (ratio * (before.to_f32() + 0.5)))
+    size = fmin(size, (width - x - margin) / (ratio * (after.to_f32() + 0.5)))
+    size = fmax(size, 8.0)
+    (size, size * ratio)
+}
+
+/// The largest box with this aspect ratio inside `w` x `h`.
+pub fn fit_box(aspect: f32, w: f32, h: f32) -> (f32, f32) {
+    if w / h > aspect { (h * aspect, h) } else { (w, w / aspect) }
+}
