@@ -10,8 +10,8 @@ Speed goes from 1.0× to 2.0× and the pitch stays the same.
 
 ## Build
 
-The app runs on macOS 14.4 or later. Building it needs macOS 15+, Apple Silicon, Xcode command-line tools, CMake and
-Blood ([install](https://blood-lang.org)). The speech engine
+The app runs on macOS 14.4 or later. Building it needs macOS 15+, Apple Silicon, Xcode command-line tools, CMake,
+Blood ([install](https://blood-lang.org)) and Rust ([rustup](https://rustup.rs), for the Blue voices). The speech engine
 ([PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp), ONNX Runtime) is built from `third_party/` and
 ships inside the app, so there is no Python, uv or server to install.
 
@@ -83,6 +83,10 @@ Voices download from the release `voices-english_2026-10` of this repository; to
 defaults write dev.pocketreader.PocketReader voiceBaseURL -string "https://example.com/voices/"
 ```
 
+**Blue** is a second set of 15 English AI voices, the same as in the iPhone app. They come in one download of 86 MB, kept in
+`~/Library/Application Support/PocketReader/blue`. The first time you pick one, the app shows the use rules of their licence
+(OpenRAIL-M) and downloads nothing before you agree. Say it is AI when you share their speech.
+
 ## Word Reader
 
 **⋯ › Word Reader** shows the words one at a time in a floating panel, in step with the voice. One letter of each
@@ -127,6 +131,8 @@ first-audio latency, underruns).
 3. **Engine** – `libpocket_tts.dylib` (PocketTTS.cpp + ONNX Runtime, in `Contents/Frameworks`) is loaded with
    `dlopen` at launch, with the models from `Contents/Resources/Engine`. One handle stays loaded, and
    every call runs on one serial queue, so a cancelled reading ends before the next one starts.
+   The Blue voices have their own library, `libpocket_blue.dylib` (`third_party/Blue`), on the same ONNX Runtime. It loads
+   when a Blue voice is selected.
 4. **Chunks** – `NLTokenizer` sentences. The first chunk is ≤ 100 chars so audio starts fast; later chunks
    pack sentences up to 400 chars, because each request has a fixed cost.
 5. **Streaming** – one engine stream per chunk (`ptt_stream_start`, then `ptt_stream_read`). The 24 kHz

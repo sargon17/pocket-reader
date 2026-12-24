@@ -48,7 +48,10 @@ Four build steps feed `scripts/build-app.sh`; it runs them for you, and each ski
 3. **Word aligner**, `scripts/build-aligner.sh`: builds audio.cpp (pinned commit, only the MMS forced aligner) into
    `build/aligner/libaudiocpp.dylib`. A cold build fetches the source with git and takes about 80 s. Its model is not
    part of the app: Word Reader downloads it.
-4. **Library window**, `scripts/build-ui.sh`: builds `ui/` into `build/ui/libpocket_reader_ui.dylib` with Blood, in the
+4. **Blue voices**, `scripts/build-blue.sh`: builds `third_party/Blue` and polyg2p (Rust, pinned SHA-256) into
+   `build/blue/libpocket_blue.dylib`. It needs Rust ([rustup](https://rustup.rs)). The voices are not part of the app: it
+   downloads them from the release `voice-blue-v3-en_2026-12`.
+5. **Library window**, `scripts/build-ui.sh`: builds `ui/` into `build/ui/libpocket_reader_ui.dylib` with Blood, in the
    version `ui/package.blood` pins. It takes about 10 s.
 
 The bundle then holds the dylibs in `Contents/Frameworks` and the models and michael in

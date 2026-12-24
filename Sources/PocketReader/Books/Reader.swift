@@ -277,9 +277,12 @@ final class Reader {
     private func voice() -> any SpeechVoice {
         let state = AppState.shared
         guard !settings.systemVoice, state.engine.status == .ready,
-              let file = state.voices.fileURL(for: state.voice) ?? state.voices.fileURL(for: Settings.defaultVoice) else {
+              let file = state.voiceFile(state.voice) ?? state.voices.fileURL(for: Settings.defaultVoice) else {
             if !settings.systemVoice { message = "The Pocket TTS voice is not ready. Reading with the Mac voice." }
             return SystemVoice()
+        }
+        if Blue.isBlue(state.voice), state.blue.status != .ready {
+            message = "\(Blue.name(state.voice)) is not downloaded yet. Reading with \(state.voices.name(of: Settings.defaultVoice))."
         }
         return PocketVoice(engine: state.engine, file: file)
     }
@@ -314,6 +317,11 @@ final class Reader {
         stopMoving()
         isPlaying = false
         if wasPlaying { play() }
+    }
+
+    /// The chosen voice came or went: a reading goes on with it from the same word.
+    func voiceArrived() {
+        if settings.voiceOn, !settings.systemVoice { restart() }
     }
 
     func rateChanged() {

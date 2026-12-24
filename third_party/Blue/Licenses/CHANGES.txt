@@ -1,0 +1,5 @@
+Pocket Reader changed these files from the BlueV3 ONNX release:
+- vocoder.onnx: matrices quantized to 8 bits; one convolution rewritten as a matrix product.
+- text_encoder.onnx: matrices quantized to 8 bits.
+- vector_estimator.onnx: matrices quantized to 4 and 8 bits; returns raw velocity.
+- *.f32: the voice JSON files stored as float32. The values are unchanged.

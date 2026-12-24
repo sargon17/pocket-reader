@@ -389,7 +389,11 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertEqual(items.map(\.title), ["Voice", "-", "Page Colour", "Font", "Text Size", "Line Spacing", "Margins", "-", "Credits…"])
         let voices = try XCTUnwrap(items[0].submenu)
         let app = AppState.shared
-        XCTAssertEqual(voices.count, app.voices.voices.count + 2)
+        XCTAssertEqual(voices.count, app.voices.voices.count + 4)
+        let blue = try XCTUnwrap(voices[voices.count - 3].submenu)
+        XCTAssertEqual(voices[voices.count - 3].title, app.blue.menuTitle)
+        XCTAssertEqual(blue.map(\.command), Blue.voices.map { .pickVoice($0) })
+        XCTAssertEqual(blue.first?.title, "Michael")
         XCTAssertEqual(voices.first?.title, app.voices.voices.first.map { "\($0.name) · \(app.voices.availability(of: $0).label)" })
         XCTAssertEqual(voices.last, MenuEntry(title: "Mac Voice", checked: true, command: .pickVoice(WindowCommand.macVoice)))
         XCTAssertEqual(voices.filter(\.checked).count, 1)

@@ -17,6 +17,14 @@ typealias SpeechStream = AsyncThrowingStream<SpeechEvent, Error>
 protocol SpeechVoice {
     /// Ending the consumer ends the speech.
     func stream(_ text: String) -> SpeechStream
+    /// The most characters of the first pieces that a reading asks for. After them it is 400.
+    var firstLimits: [Int] { get }
+}
+
+extension SpeechVoice {
+    // The first piece is short so that the voice starts soon. The next two are short too: the exact
+    // word times exist only once a piece is complete.
+    var firstLimits: [Int] { [100, 160, 160] }
 }
 
 enum SpeechError: LocalizedError {
@@ -24,10 +32,12 @@ enum SpeechError: LocalizedError {
     var errorDescription: String? { "The Mac voice made no sound." }
 }
 
-/// Pocket TTS, through the engine the menu bar uses too. After the audio it reports the silences in it.
+/// Pocket TTS or Blue, through the engine the menu bar uses too. After the audio it reports the silences in it.
 struct PocketVoice: SpeechVoice {
     let engine: SpeechEngine
     let file: URL
+    /// Blue makes its own shorter pieces, so it gets whole sentences.
+    var firstLimits: [Int] { file.pathExtension == "f32" ? [200, 200, 200] : [100, 160, 160] }
 
     func stream(_ text: String) -> SpeechStream {
         let audio = engine.stream(text: text, voiceFile: file)

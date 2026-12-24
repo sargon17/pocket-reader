@@ -41,6 +41,7 @@ struct MenuView: View {
         .animation(stateAnimation, value: state.engine.status)
         .animation(stateAnimation, value: state.trusted)
         .animation(stateAnimation, value: state.voices.isDownloading)
+        .animation(stateAnimation, value: state.blue.status)
         .animation(stateAnimation, value: state.aligner.status)
         .animation(stateAnimation, value: state.lastMessage)
         .background {
@@ -73,6 +74,18 @@ struct MenuView: View {
             Banner(icon: nil, tint: .secondary, title: "Downloading \(voice.name)…",
                    action: ("Cancel", { state.voices.cancelDownload(voice.id) }))
                 .transition(fade)
+        }
+        switch state.blue.status {
+        case .downloading(let fraction):
+            Banner(icon: nil, tint: .secondary, title: "Downloading Blue voices… \(Int(fraction * 100))%",
+                   action: ("Cancel", { state.blue.cancel() }))
+                .transition(fade)
+        case .failed(let reason):
+            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Blue voices did not download",
+                   message: reason, action: ("Retry", { state.blue.download() }))
+                .transition(fade)
+        case .absent, .ready:
+            EmptyView()
         }
         switch state.aligner.status {
         case .downloading(let fraction):
@@ -190,7 +203,7 @@ private struct NowPlayingHeader: View {
     }
 
     private var eyebrow: String {
-        let voice = state.voices.name(of: speaker.voice)
+        let voice = state.voiceName(speaker.voice)
         switch speaker.state {
         case .loading: return "Preparing · \(voice)"
         case .paused: return "Paused · \(voice)"
@@ -236,11 +249,17 @@ private struct MoreMenu: View {
                 ForEach(state.voices.voices) { voice in
                     Text("\(voice.name) · \(state.voices.availability(of: voice).label)").tag(voice.id)
                 }
+                Section(state.blue.menuTitle) {
+                    ForEach(Blue.voices, id: \.self) { Text(Blue.name($0)).tag($0) }
+                }
             }
-            if !state.voices.downloaded.isEmpty {
+            if !state.voices.downloaded.isEmpty || state.blue.status == .ready {
                 Menu("Remove Downloaded Voice") {
                     ForEach(state.voices.downloaded) { voice in
                         Button(voice.name) { state.deleteVoice(voice.id) }
+                    }
+                    if state.blue.status == .ready {
+                        Button("All Blue Voices · \(Blue.size)") { state.deleteBlue() }
                     }
                 }
             }

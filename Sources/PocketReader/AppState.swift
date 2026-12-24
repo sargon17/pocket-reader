@@ -10,6 +10,9 @@ final class AppState: ObservableObject {
 
     let engine = SpeechEngine()
     let voices = VoiceStore()
+    let blue = BluePack()
+    /// Asks for a yes to the rules of the Blue voices.
+    var agreeToBlue: (String) -> Bool = BlueTerms.ask
     let speaker = Speaker()
     let aligner = WordAligner()
     /// Show the words one at a time while reading.
@@ -28,6 +31,13 @@ final class AppState: ObservableObject {
         // Re-publish child changes so the menu redraws.
         engine.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
         voices.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
+        engine.blue = blue.core
+        blue.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
+        blue.onReady = { [weak self] in
+            guard let self, Blue.isBlue(voice) else { return }
+            blue.core.warmUp()
+            Books.shared.reader?.voiceArrived()
+        }
         voices.onError = { [weak self] message in self?.lastMessage = message }
         speaker.onError = { [weak self] message in self?.lastMessage = message }
         speaker.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
@@ -40,6 +50,10 @@ final class AppState: ObservableObject {
         if hotKey == nil { lastMessage = "Could not register \(Self.shortcutLabel)" }
         if !TextGrabber.isTrusted { TextGrabber.requestTrust() }
         engine.start()
+        if Blue.isBlue(voice) {
+            // A download that was interrupted goes on.
+            if blue.status == .ready { blue.core.warmUp() } else if Settings.blueAgreed { blue.download() }
+        }
         wordPanel = WordPanelController(state: self)
         if wordReader { setWordReader(true) }
         // Pick up the Accessibility grant without a relaunch.
@@ -82,10 +96,10 @@ final class AppState: ObservableObject {
         lastMessage = ""
         Books.shared.pause() // one voice at a time
         var id = voice
-        var file = voices.fileURL(for: id)
+        var file = voiceFile(id)
         if file == nil {
             // Not downloaded (yet): read with the bundled voice.
-            lastMessage = "\(voices.name(of: id)) is not downloaded; reading with \(voices.name(of: Settings.defaultVoice))"
+            lastMessage = "\(voiceName(id)) is not downloaded; reading with \(voices.name(of: Settings.defaultVoice))"
             id = Settings.defaultVoice
             file = voices.fileURL(for: id)
         }
@@ -98,10 +112,36 @@ final class AppState: ObservableObject {
         speaker.speak(text, voice: id, voiceFile: file, tts: engine)
     }
 
-    /// Selects a voice and starts its download when it is not on this Mac yet.
-    func selectVoice(_ id: String) {
+    /// The file that a voice reads with, or nil when it is not on this Mac.
+    func voiceFile(_ id: String) -> URL? { Blue.isBlue(id) ? blue.fileURL(for: id) : voices.fileURL(for: id) }
+    func voiceName(_ id: String) -> String { Blue.isBlue(id) ? Blue.name(id) : voices.name(of: id) }
+
+    /// Selects a voice and starts its download when it is not on this Mac yet. The first Blue voice asks for a yes to
+    /// its rules; after a no everything stays as it was, and `selected` is not called.
+    func selectVoice(_ id: String, selected: @escaping () -> Void = {}) {
+        if Blue.isBlue(id), blue.status != .ready, !Settings.blueAgreed {
+            // Later: a menu is still closing.
+            DispatchQueue.main.async { [self] in
+                guard agreeToBlue(id) else { return }
+                Settings.blueAgreed = true
+                selectVoice(id, selected: selected)
+            }
+            return
+        }
         voice = id
-        if voices.fileURL(for: id) == nil { voices.download(id) }
+        if !Blue.isBlue(id) {
+            if voices.fileURL(for: id) == nil { voices.download(id) }
+        } else if blue.status == .ready { blue.core.warmUp() } else { blue.download() }
+        selected()
+    }
+
+    /// Deletes the Blue voices; the selection falls back to the bundled one.
+    func deleteBlue() {
+        if speaker.isActive, Blue.isBlue(speaker.voice) { speaker.stop() }
+        blue.delete()
+        guard Blue.isBlue(voice) else { return }
+        voice = Settings.defaultVoice
+        Books.shared.reader?.voiceArrived()
     }
 
     /// Deletes a downloaded voice; the selection falls back to the bundled one.
