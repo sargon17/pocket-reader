@@ -19,7 +19,16 @@ final class WindowView: CanvasView, WindowPresenter {
     /// What the page was last given: the book (Books.generation), the word, the size.
     private var pageBook: Int?
     private var pageWord: Token?
-    private var pageSize = 0.0
+    private var pageRevision = 0
+    /// The look of the page Blood was last told about.
+    private struct PageStyle: Equatable {
+        var size: Double, theme: PageTheme, font: PageFont, spacing: PageSpacing, margins: PageMargins
+        @MainActor init(_ settings: ReadingSettings) {
+            (size, theme, font) = (settings.textSize, settings.theme, settings.font)
+            (spacing, margins) = (settings.spacing, settings.margins)
+        }
+    }
+    private var pageStyle: PageStyle?
     private var sentence = 0..<0
     /// The title bar Blood was last told about.
     private var sentTitleBar: (Float, Float)?
@@ -30,7 +39,7 @@ final class WindowView: CanvasView, WindowPresenter {
         self.controller = controller ?? WindowController()
         super.init(frame: frame)
         self.controller.presenter = self
-        registerForDraggedTypes([.fileURL, .string])
+        registerForDraggedTypes([.fileURL, .URL, .string])
         appChanges = self.controller.app.objectWillChange.sink { [weak self] _ in self?.changed() }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyChanged), name: name, object: nil)
@@ -52,13 +61,8 @@ final class WindowView: CanvasView, WindowPresenter {
     }
 
     override func attached() {
-        guard let ui else { return }
-        // New York, as the AppKit page's `.serif` design: Blood takes it from its file.
-        let base = NSFont.systemFont(ofSize: 19)
-        let serif = base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: 19) } ?? base
-        if let url = CTFontCopyAttribute(serif as CTFont, kCTFontURLAttribute) as? URL, !pr_page_set_font(ui, url.path) {
-            Log.info("ui: could not load \(url.path), the page uses the sans font")
-        }
+        pageStyle = nil
+        style()
         changed()
     }
 
@@ -71,7 +75,7 @@ final class WindowView: CanvasView, WindowPresenter {
     override func willFrame() {
         titleBarChanged()
         // Read before every frame, so the state is right when the chrome's timer runs out.
-        if let window { controller.setWindowHeld(window.attachedSheet != nil || !window.isKeyWindow) }
+        if let window { controller.setWindowHeld(window.attachedSheet != nil || !window.isKeyWindow || NSWorkspace.shared.isVoiceOverEnabled) }
         guard dirty, let ui else { return }
         dirty = false
         // A new book resets the panels first, so the state below already shows it.
@@ -110,8 +114,9 @@ final class WindowView: CanvasView, WindowPresenter {
     /// The state, also reading what goes to the page, so all of it is watched.
     private func watchedState() -> WindowState {
         if let reader = books.reader {
-            _ = (reader.word, reader.book.paragraphs.count, settings.textSize)
+            _ = (reader.word, reader.book.paragraphs.count, reader.pageRevision)
         }
+        _ = PageStyle(settings)
         _ = books.generation
         return controller.state()
     }
@@ -119,6 +124,7 @@ final class WindowView: CanvasView, WindowPresenter {
     /// The page, while it shows: its text once per book, then the size and the word. Whether it follows
     /// the word comes with the state (`reader.follows`).
     private func pushPage() {
+        if pageStyle != PageStyle(settings) { style() }
         guard let ui, let reader = books.reader else { pageBook = nil; return }
         guard settings.look == .page, !reader.book.paragraphs.isEmpty else { return }
         let book = reader.book
@@ -128,10 +134,13 @@ final class WindowView: CanvasView, WindowPresenter {
             sentence = 0..<0
             var text = book.paragraphs.map(\.text).joined(separator: "\n")
             text.withUTF8 { pr_page_set_text(ui, $0.baseAddress, $0.count) }
+            pageRevision = -1
         }
-        if pageSize != settings.textSize {
-            pageSize = settings.textSize
-            style()
+        if pageRevision != reader.pageRevision {
+            pageRevision = reader.pageRevision
+            if let structure = controller.pageStructure(), let json = try? JSONEncoder().encode(structure) {
+                json.withUnsafeBytes { pr_page_set_structure(ui, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+            }
         }
         let word = reader.word
         if pageWord != word {
@@ -143,15 +152,36 @@ final class WindowView: CanvasView, WindowPresenter {
 
     override func appearanceChanged() { style() }
 
-    /// The text size and the page's colours, resolved for the current look.
-    /// Also with no book open: the chrome's colours (sidebar labels, empty state) are made from these.
+    /// The colours of the window for the current look, and the page's typeface, measures and own colours.
     private func style() {
         guard let ui else { return }
-        let size = pageSize > 0 ? pageSize : settings.textSize
+        let next = PageStyle(settings)
+        if pageStyle?.font != next.font { setFonts(next.font) }
+        pageStyle = next
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            pr_page_set_style(ui, Float(size), Self.color(.labelColor), Self.color(.spoken), Self.color(.textBackgroundColor))
+            pr_ui_set_colors(ui, Self.color(.labelColor), Self.color(.spoken), Self.color(.textBackgroundColor))
+        }
+        let look = next.theme.appearance ?? effectiveAppearance
+        let dark = look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        look.performAsCurrentDrawingAppearance {
+            pr_page_set_style(ui, Float(next.size), Float(next.spacing.factor), Float(next.margins.column), dark,
+                              Self.color(next.theme.text), Self.color(.spoken), Self.color(next.theme.background))
         }
         setNeedsFrame()
+    }
+
+    /// The system's own typefaces have no name to ask for: New York's regular and both italics come from their
+    /// files, its semibold from the family. Their bold italic can't be reached and is set in the italic.
+    private func setFonts(_ font: PageFont) {
+        guard let ui else { return }
+        func file(italic: Bool) -> String? { (CTFontCopyAttribute(font.font(size: 19, italic: italic) as CTFont, kCTFontURLAttribute) as? URL)?.path }
+        func name(bold: Bool, italic: Bool) -> String { font.font(size: 19, bold: bold, italic: italic).fontName }
+        let ok = switch font {
+        case .newYork: pr_page_set_fonts(ui, file(italic: false), ".New York", file(italic: true), file(italic: true))
+        case .sans: pr_page_set_fonts(ui, nil, nil, file(italic: true), file(italic: true))
+        default: pr_page_set_fonts(ui, name(bold: false, italic: false), name(bold: true, italic: false), name(bold: false, italic: true), name(bold: true, italic: true))
+        }
+        if !ok { Log.info("ui: \(font.label) was not found, the page uses the sans font") }
     }
 
     private static func color(_ color: NSColor) -> PRColor {
@@ -261,6 +291,23 @@ final class WindowView: CanvasView, WindowPresenter {
         later { [weak self] in self?.showDeleteAlert(item) }
     }
 
+    func showNote(_ note: Note, at point: CGPoint) {
+        later { [weak self] in
+            guard let self, self.window != nil else { return }
+            NotePopover.show(note, at: point, in: self, settings: self.settings)
+        }
+    }
+
+    func showPicture(_ url: URL, title: String?) {
+        later { PictureViewer.shared.show(url, title: title) }
+    }
+
+    func pictureReady(_ index: Int, _ url: URL) {
+        guard let ui else { return }
+        pr_page_figure(ui, Int64(index), FileManager.default.fileExists(atPath: url.path) ? url.path : nil)
+        setNeedsFrame()
+    }
+
     private func showDeleteAlert(_ item: LibraryItem) {
         let alert = NSAlert()
         alert.messageText = "Delete “\(item.title)” and your place in it?"
@@ -295,15 +342,19 @@ final class WindowView: CanvasView, WindowPresenter {
             books.open(urls)
             return true
         }
+        if let link = (board.readObjects(forClasses: [NSURL.self]) as? [URL])?.first {
+            books.addText(link.absoluteString)
+            return true
+        }
         if let text = board.string(forType: .string) {
-            books.add { try Importer.paste(text) }
+            books.addText(text)
             return true
         }
         return false
     }
 
     static func canRead(_ board: NSPasteboard) -> Bool {
-        board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || board.availableType(from: [.string]) != nil
+        board.canReadObject(forClasses: [NSURL.self]) || board.availableType(from: [.string]) != nil
     }
 
     // MARK: Accessibility
@@ -319,18 +370,18 @@ final class WindowView: CanvasView, WindowPresenter {
         func update(_ view: WindowView, state: WindowState) {
             let controller = view.controller
             var list: [NSAccessibilityElement] = []
-            func element(_ key: String, _ label: String, value: String? = nil, _ command: (CGRect) -> WindowCommand) {
+            func element(_ key: String, _ label: String, value: String? = nil, role: NSAccessibility.Role = .button, _ command: (CGRect) -> WindowCommand?) {
                 guard let frame = view.rect(key) else { return }
                 let e = elements[key] ?? Element()
                 elements[key] = e
                 e.setAccessibilityParent(view)
-                e.setAccessibilityRole(.button)
+                e.setAccessibilityRole(role)
                 e.setAccessibilityEnabled(true)
                 if e.accessibilityLabel() != label { e.setAccessibilityLabel(label) }
                 if (e.accessibilityValue() as? String) != value { e.setAccessibilityValue(value) }
                 if e.accessibilityFrameInParentSpace() != frame { e.setAccessibilityFrameInParentSpace(frame) }
                 let command = command(frame)
-                e.press = { [weak controller] in controller?.perform(command) }
+                e.press = command.map { command in { [weak controller] in controller?.perform(command) } }
                 list.append(e)
             }
             /// A native menu opens under its control, as a click on it does.
@@ -343,11 +394,56 @@ final class WindowView: CanvasView, WindowPresenter {
                 let label = [item.title, item.author, item.detail].compactMap { $0 }.joined(separator: ", ")
                 element("row-" + item.id, label, value: state.selection == item.id ? "Selected" : nil) { _ in .select(UUID(uuidString: item.id)) }
             }
-            if state.reader == nil, let next = state.items.first(where: { $0.progress > 0 && $0.progress < 1 }), let id = UUID(uuidString: next.id) {
-                element("continue-play", "Play \(next.title)") { _ in .playItem(id) }
+            if let home = state.home { page(home) }
+            /// The library's page: its sections, and the texts, links or numbers of the one that shows.
+            func page(_ home: HomeState) {
+                for section in HomeSection.allCases {
+                    element("section-" + section.rawValue, section.rawValue.capitalized, value: home.section == section.rawValue ? "Selected" : nil) { _ in .section(section) }
+                }
+                if let line = home.queueLine { element("queue-line", line) { _ in .section(.articles) } }
+                if home.section == HomeSection.books.rawValue, let next = state.items.first(where: { !$0.article && $0.progress > 0 && $0.progress < 1 }),
+                   let id = UUID(uuidString: next.id) {
+                    element("continue-play", "Play \(next.title)", value: next.detail) { _ in .playItem(id) }
+                }
+                if home.section == HomeSection.articles.rawValue {
+                    for (i, filter) in ArticleFilter.allCases.enumerated() {
+                        element("filter-\(i)", filter.rawValue, value: home.filter == i ? "Selected" : nil) { _ in .filter(filter) }
+                    }
+                    for entry in home.queue where entry.failed {
+                        guard let id = UUID(uuidString: entry.id) else { continue }
+                        element("retry-" + entry.id, "Retry \(entry.host)", value: entry.note) { _ in .retryArticle(id) }
+                        element("remove-" + entry.id, "Remove \(entry.host)") { _ in .removeArticle(id) }
+                    }
+                }
+                for item in state.items where item.article == (home.section == HomeSection.articles.rawValue) && item.shown {
+                    let label = [item.title, item.publisher ?? item.author].compactMap { $0 }.joined(separator: ", ")
+                    element("tile-" + item.id, label, value: item.line ?? item.detail) { _ in .select(UUID(uuidString: item.id)) }
+                }
+                if let stats = home.stats { numbers(stats) }
+            }
+            func numbers(_ stats: StatsState) {
+                func said(_ list: [WindowState.Number]) -> String { list.map { "\($0.label): \($0.value)" }.joined(separator: ", ") }
+                element("stats-today", "\(stats.minutes) \(stats.minutesLabel), \(said(stats.facts))", role: .staticText) { _ in nil }
+                guard stats.empty == nil else { return }
+                for (i, period) in Period.allCases.enumerated() {
+                    element("period-\(i)", stats.periods[i], value: stats.period == i ? "Selected" : nil) { _ in .statsPeriod(period) }
+                }
+                if stats.canBack { element("stats-earlier", "Earlier") { _ in .statsStep(-1) } }
+                if stats.canForward { element("stats-later", "Later") { _ in .statsStep(1) } }
+                for (i, bar) in stats.bars.enumerated() { element("bar-\(i)", bar.title, value: bar.spoken) { _ in .statsBar(i) } }
+                element("stats-totals", "\(stats.range). \(said(stats.totals))", role: .staticText) { _ in nil }
+                element("stats-texts", stats.texts.isEmpty ? stats.textsEmpty : said(stats.texts), role: .staticText) { _ in nil }
+                element("stats-all", "All time. \(said(stats.all))", role: .staticText) { _ in nil }
             }
             if let reader = state.reader {
+                // The paragraph being read, as text.
+                if let open = view.books.reader, !open.book.paragraphs.isEmpty {
+                    element("page", open.book.paragraphs[open.book.paragraph(at: open.word.offset)].text, role: .staticText) { _ in nil }
+                }
                 element("contents", "Contents", value: reader.pageLabel) { _ in .toggleContents }
+                if reader.missingImages {
+                    element("retry-images", "Article images unavailable. Retry download") { _ in .retryImages }
+                }
                 element("options", "Options") { .menu(PR_MENU_OPTIONS, below($0), nil) }
                 element("voice", "Voice", value: reader.voiceOn ? "On" : "Off") { _ in .toggleVoice }
                 element("back", "Back One Sentence") { _ in .back }

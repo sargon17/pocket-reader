@@ -1,5 +1,6 @@
 import AppKit
 import PocketReaderUI
+import ReaderCore
 
 /// Something the user asked the window to do: from a window event (`PR_EVENT_*`), a key, or a menu item.
 /// Plain values, so the mapping is tested without a window (WindowCommandTests).
@@ -39,6 +40,26 @@ enum WindowCommand: Equatable {
     case toggleSidebar
     /// Play on the home view's Continue card: open the text and play it.
     case playItem(UUID)
+    /// A note's mark, at a point in the view, and a picture: their numbers in the page's structure.
+    case note(Int, CGPoint)
+    case figure(Int)
+    /// A picture that still has to be cut out of its PDF is near the screen; a picture's file can't be read.
+    case figureShown(Int)
+    case figureFailed(Int)
+    case retryImages
+    case section(HomeSection)
+    case filter(ArticleFilter)
+    case retryArticle(UUID)
+    case removeArticle(UUID)
+    /// A day of the heatmap, a period, a step back or forward in time, a bar.
+    case statsDay(Int)
+    case statsPeriod(Period)
+    case statsStep(Int)
+    case statsBar(Int)
+    case theme(PageTheme)
+    case font(PageFont)
+    case spacing(PageSpacing)
+    case margins(PageMargins)
 
     static let macVoice = "system"
 
@@ -58,9 +79,7 @@ enum WindowCommand: Equatable {
         case PR_EVENT_SCROLLED: return .stopFollowing
         case PR_EVENT_BACK_TO_WORD: return .backToWord
         case PR_EVENT_MENU:
-            // b packs the point: (x << 32) | (y & 0xffffffff), PR_POINT_X/Y.
-            let point = CGPoint(x: CGFloat(Int32(truncatingIfNeeded: b >> 32)), y: CGFloat(Int32(truncatingIfNeeded: b)))
-            return .menu(UInt32(truncatingIfNeeded: a), point, text)
+            return .menu(UInt32(truncatingIfNeeded: a), point(b), text)
         case PR_EVENT_CONTENTS: return .toggleContents
         case PR_EVENT_CHAPTER: return .chapter(Int(a))
         case PR_EVENT_DISMISS: return .dismiss
@@ -69,9 +88,29 @@ enum WindowCommand: Equatable {
         // The Library row: no text selected, so the home view shows.
         case PR_EVENT_HOME: return .select(nil)
         case PR_EVENT_PLAY_ITEM: return text.flatMap(UUID.init(uuidString:)).map { .playItem($0) }
+        case PR_EVENT_NOTE: return .note(Int(a), point(b))
+        case PR_EVENT_FIGURE: return .figure(Int(a))
+        case PR_EVENT_FIGURE_SHOWN: return .figureShown(Int(a))
+        case PR_EVENT_FIGURE_FAILED: return .figureFailed(Int(a))
+        case PR_EVENT_RETRY_IMAGES: return .retryImages
+        case PR_EVENT_SECTION: return pick(HomeSection.allCases, a).map { .section($0) }
+        case PR_EVENT_FILTER: return pick(ArticleFilter.allCases, a).map { .filter($0) }
+        case PR_EVENT_ARTICLE_RETRY: return text.flatMap(UUID.init(uuidString:)).map { .retryArticle($0) }
+        case PR_EVENT_ARTICLE_REMOVE: return text.flatMap(UUID.init(uuidString:)).map { .removeArticle($0) }
+        case PR_EVENT_STATS_DAY: return .statsDay(Int(a))
+        case PR_EVENT_STATS_PERIOD: return pick(Period.allCases, a).map { .statsPeriod($0) }
+        case PR_EVENT_STATS_STEP: return .statsStep(a < 0 ? -1 : 1)
+        case PR_EVENT_STATS_BAR: return .statsBar(Int(a))
         default: return nil
         }
     }
+
+    /// `b` packs a point: (x << 32) | (y & 0xffffffff), PR_POINT_X/Y.
+    private static func point(_ b: Int64) -> CGPoint {
+        CGPoint(x: CGFloat(Int32(truncatingIfNeeded: b >> 32)), y: CGFloat(Int32(truncatingIfNeeded: b)))
+    }
+
+    private static func pick<T>(_ all: [T], _ index: Int64) -> T? { index >= 0 && index < all.count ? all[Int(index)] : nil }
 
     /// The window's keys, as ReaderView.shortcuts and LibraryView had them. Nil: the key goes to Blood.
     /// `overlayOpen`: the contents panel or the credits show, so Esc closes them. `selection`: what Delete deletes.

@@ -21,13 +21,13 @@ final class BookTests: XCTestCase {
         XCTAssertEqual(Silences.find([0, 0, 0]), [])
     }
 
-    @MainActor func testLibraryKeepsThePlaceOfATextAddedAgain() throws {
+    @MainActor func testLibraryKeepsThePlaceOfATextAddedAgain() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let library = Library(folder: folder)
-        let first = try library.add(Importer.paste("A first line.\nAnd a second one."))
+        let first = try await library.add(Importer.paste("A first line.\nAnd a second one."))
         library.setPosition(14, of: first.id, units: 14, seconds: 3)
-        let again = try library.add(Importer.paste("A first line.\nAnd a second one."))
+        let again = try await library.add(Importer.paste("A first line.\nAnd a second one."))
         XCTAssertEqual(again.id, first.id)
         XCTAssertEqual(Library(folder: folder).position(of: first.id), 14)
         XCTAssertEqual(library.items.count, 1)

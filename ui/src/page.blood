@@ -6,7 +6,7 @@ namespace pr
 
 /// Where the line being read stays, from the top of the page.
 pub const READING_LINE: f32 = 0.42
-/// The longest line, for an easy read in a wide window.
+/// The longest line, for an easy read in a wide window, until Swift sends the margins chosen.
 pub const COLUMN: f32 = 660.0
 /// The smallest margin left and right of the column.
 pub const MARGIN: f32 = 28.0
@@ -15,10 +15,11 @@ pub const FOLLOW_SECONDS: f64 = 0.35
 /// Laid out beyond each edge of the pane, so a short scroll moves the marks without making new ones.
 pub const OVER: f32 = 160.0
 
-/// Measures text: x offsets, in points, of byte positions in one unwrapped line. A service, so the
-/// tests lay out with a fixed advance and need no window.
+/// Measures text: x offsets, in points, of byte positions in one unwrapped line, and how far a face
+/// goes above and below its baseline. A service, so the tests lay out with a fixed advance and need no window.
 pub service Measure {
-    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32>
+    fn offsets(text: str, bytes: Vec<u64>, face: u8, size: f32) -> Vec<f32>
+    fn ascent(face: u8, size: f32) -> (f32, f32)
 }
 
 /// A piece of a paragraph no line breaks inside: a word with the spaces after it.
@@ -34,6 +35,8 @@ pub struct Piece {
     pub end_x: f32 = 0.0
     /// In a right-to-left paragraph: a word of a left-to-right script.
     pub ltr: bool = false
+    /// In a right-to-left paragraph: the room of the note labels after the word.
+    pub room: f32 = 0.0
 }
 
 @derive(Copy)
@@ -45,6 +48,8 @@ pub struct Laid {
     pub lines: Vec<Line> = []
     /// Right to left (Hebrew, Arabic): the pieces' x runs from the right edge.
     pub rtl: bool = false
+    pub spans: Vec<Span> = []
+    pub labels: Vec<Label> = []
 }
 
 /// A run of one ink on one line, placed in the pane for the scroll offset `Page.base`.
@@ -56,7 +61,22 @@ pub struct Mark {
     pub x: f32
     pub y: f32
     pub ink: u32
+    pub h: f32 = 0.0
+    pub face: u8 = 0
+    pub size: f32 = 0.0
 }
+
+/// A list marker (`note` none) or a note's raised label.
+@derive(Copy)
+pub struct Sign { pub row: u64, pub note: Option<u64>, pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub face: u8, pub size: f32 }
+
+/// The rule beside a quote.
+@derive(Copy)
+pub struct Rule { pub x: f32, pub y: f32, pub h: f32 }
+
+/// A picture's box.
+@derive(Copy)
+pub struct Picture { pub figure: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
 /// The scroll that follows the word: `delta` points before its target at `start`, zero when it lands.
 @derive(Copy)
@@ -66,7 +86,15 @@ pub enum Placement { Animated, Instant }
 
 pub struct Page {
     pub book: Book = Book {}
+    pub structure: Structure = Structure {}
+    /// The structure by paragraph, and one more entry for the pictures at the end.
+    pub rows: Vec<RowInfo> = []
+    pub faces: Faces = Faces {}
     pub size: f32 = 19.0
+    /// The room between lines, as a part of the size.
+    pub spacing: f32 = 0.4
+    /// The widest the column gets.
+    pub widest: f32 = COLUMN
     pub pane_w: f32 = 800.0
     pub pane_h: f32 = 600.0
     pub shade: Shade = Shade {}
@@ -81,6 +109,9 @@ pub struct Page {
     pub laid: Vec<Option<Laid>> = []
     pub laid_count: u64 = 0
     pub marks: Vec<Mark> = []
+    pub signs: Vec<Sign> = []
+    pub rules: Vec<Rule> = []
+    pub pictures: Vec<Picture> = []
     /// The offset the marks were placed for, and whether they must be made again.
     pub base: f32 = 0.0
     pub dirty: bool = true
@@ -94,23 +125,73 @@ pub fn Page.new() -> Page {
     Page { place: .None, glide: .None, list: ui.VList.from(0, 0, [], [], 600.0, OVER) }
 }
 
-pub fn Page.line_height(p: Page) -> f32 { std.f32.round(p.size * 1.2 + p.size * 0.4) }
-pub fn Page.gap(p: Page) -> f32 { std.f32.round(p.size * 0.8) }
-pub fn Page.column(p: Page) -> f32 { fmax(fmin(COLUMN, p.pane_w - 2.0 * MARGIN), 1.0) }
+pub fn Page.column(p: Page) -> f32 { fmax(fmin(p.widest, p.pane_w - 2.0 * MARGIN), 1.0) }
 pub fn Page.left(p: Page) -> f32 { (p.pane_w - p.column()) / 2.0 }
 pub fn Page.reading_line(p: Page) -> f32 { std.f32.round(p.pane_h * READING_LINE) }
 pub fn Page.offset(p: Page) -> f32 { ui.engine.points(p.list.offset()) }
 pub fn Page.max_offset(p: Page) -> f32 { fmax(ui.engine.points(p.list.rows.total()) - p.pane_h, 0.0) }
 
+/// How paragraph `row` is set.
+pub fn Page.setting(p: Page, row: u64) -> Setting {
+    let i = if row < p.rows.len() { p.rows[row].block } else { 0 }
+    if i == 0 { return setting(.None, p.faces, p.size, p.spacing) }
+    let b = p.structure.blocks[i - 1]
+    setting(.Some(Block { row, role: b.role, level: b.level, marker: .None, quote: b.quote, continued: b.continued }), p.faces, p.size, p.spacing)
+}
+
+/// How wide the text of a paragraph may be.
+fn Page.width_of(p: Page, set: Setting) -> f32 { fmax(p.column() - set.indent, p.size * 4.0) }
+
+/// A picture's box: its own size, never wider than the column nor taller than three quarters of the
+/// pane, never scaled up. A picture of unknown size gets a box two thirds as high as it is wide.
+pub fn Page.figure_size(p: Page, i: u64) -> (f32, f32) {
+    let f = p.structure.figures[i]
+    let column = p.column()
+    if f.w <= 0.0 || f.h <= 0.0 { return (column, std.f32.round(column * 0.66)) }
+    let w = fmin(f.w, column)
+    let most = p.pane_h * 0.75
+    if w * f.h / f.w > most { w = most * f.w / f.h }
+    (std.f32.round(fmax(w, 1.0)), std.f32.round(fmax(w * f.h / f.w, 1.0)))
+}
+
+/// The room above a paragraph's first line: the gap to what is before it, and its pictures with theirs.
+/// With `out`, the pictures' boxes from `top` too.
+fn Page.head(p: Page, row: u64, top: f32, mut out: Vec<Picture>) -> f32 {
+    let last = row >= p.book.paragraphs.len()
+    let before = Neighbour { set: if row > 0 { p.setting(row - 1) } else { Setting {} } }
+    let y: f32 = 0.0
+    let any = row > 0
+    if row < p.rows.len() {
+        for i in p.rows[row].figures..p.rows[row].figures_end {
+            let (w, h) = p.figure_size(i)
+            if any { y += gap(before, Neighbour { image: true }, p.size) }
+            out.push(Picture { figure: i, x: p.left() + (p.column() - w) / 2.0, y: top + y, w, h })
+            y += h
+            before = Neighbour { image: true }
+            any = true
+        }
+    }
+    if last { return y }
+    if any { y += gap(before, Neighbour { set: p.setting(row) }, p.size) }
+    y
+}
+
+fn Page.head_height(p: Page, row: u64) -> f32 {
+    let none: Vec<Picture> = []
+    p.head(row, 0.0, mut none)
+}
+
 /// An estimate of a paragraph's height before it is laid out, so the scroller is about right.
 fn Page.estimate(p: Page, row: u64) -> f32 {
-    let per_line = fmax(p.column() / (p.size * 0.47), 1.0)
+    let set = p.setting(row)
+    let per_line = fmax(p.width_of(set) / (set.size * 0.47), 1.0)
     let lines = std.f32.ceil(p.book.paragraphs[row].len16.to_f32() / per_line)
     p.row_height(row, fmax(lines, 1.0))
 }
 
 fn Page.row_height(p: Page, row: u64, lines: f32) -> f32 {
-    lines * p.line_height() + (if row + 1 < p.book.paragraphs.len() { p.gap() } else { 0.0 })
+    let set = p.setting(row)
+    p.head_height(row) + lines * set.line
 }
 
 /// Forgets every line break: the text, the size, the font or the column changed.
@@ -127,7 +208,7 @@ pub fn Page.reflow(mut p: Page) {
         heights.push(ui.engine.units(p.estimate(row)))
         heads.push(false)
     }
-    heights.push(ui.engine.units(std.f32.round(p.pane_h * (1.0 - READING_LINE))))
+    heights.push(ui.engine.units(std.f32.round(p.pane_h * (1.0 - READING_LINE)) + p.head_height(n)))
     heads.push(false)
     p.list = ui.VList.from(n + 2, 0, heights, heads, p.pane_h, OVER)
     p.dirty = true
@@ -136,21 +217,35 @@ pub fn Page.reflow(mut p: Page) {
 /// The pane's size in points. Keeps the top row where it is when the page doesn't follow.
 pub fn Page.set_pane(mut p: Page, w: f32, h: f32) {
     if p.pane_w == w && p.pane_h == h { return }
-    let anchor = p.list.anchor
     p.pane_w = w
     p.pane_h = h
-    p.reflow()
-    let rows = p.list.len()
-    if anchor.row < rows {
-        let _ = p.list.scroll_to(p.list.rows.top(anchor.row).saturating_add(anchor.within))
-    }
-    p.place = .Some(.Instant)
+    p.restyle()
 }
 
 pub fn Page.set_text(mut p: Page, text: str) {
     p.book = Book.new(text)
+    p.structure = Structure {}
+    p.rows = p.structure.rows(p.book.paragraphs.len())
     p.glide = .None
     p.reflow()
+    p.place = .Some(.Instant)
+}
+
+/// The structure of the text that was set last.
+pub fn Page.set_structure(mut p: Page, move s: Structure) {
+    p.structure = move s
+    p.rows = p.structure.rows(p.book.paragraphs.len())
+    p.restyle()
+}
+
+/// The lines, the size, the faces or the column changed: everything is set again, with the same
+/// paragraph at the top when the page doesn't follow.
+pub fn Page.restyle(mut p: Page) {
+    let anchor = p.list.anchor
+    p.reflow()
+    if anchor.row < p.list.len() {
+        let _ = p.list.scroll_to(p.list.rows.top(anchor.row).saturating_add(anchor.within))
+    }
     p.place = .Some(.Instant)
 }
 
@@ -203,18 +298,18 @@ pub fn pieces_of(s: str) -> Vec<Piece> {
 }
 
 /// Breaks a paragraph into lines `width` points wide, greedily.
-pub fn lay_out(s: str, width: f32) -> Laid needs { Measure } {
+pub fn lay_out(s: str, width: f32, move spans: Vec<Span>, move labels: Vec<Label>) -> Laid needs { Measure } {
     let pieces = pieces_of(s)
     let rtl = is_rtl(s)
     if rtl {
-        measure_apart(s, mut pieces)
+        measure_apart(s, spans, labels, mut pieces)
     } else {
         let stops: Vec<u64> = []
         for i in 0..pieces.len() {
             stops.push(pieces[i].from)
             stops.push(pieces[i].end)
         }
-        let xs = Measure.offsets(s, stops)
+        let xs = xs_in(s, spans, stops)
         if xs.len() == stops.len() {
             for i in 0..pieces.len() {
                 pieces[i].x = xs[i * 2]
@@ -224,7 +319,7 @@ pub fn lay_out(s: str, width: f32) -> Laid needs { Measure } {
     }
     let wide = false
     for i in 0..pieces.len() { if pieces[i].end_x - pieces[i].x > width { wide = true } }
-    let laid = Laid { pieces: if wide { split_wide(s, pieces, width) } else { move pieces }, rtl }
+    let laid = Laid { pieces: if wide { split_wide(s, spans, pieces, width) } else { move pieces }, rtl, spans: move spans, labels: move labels }
     let first: u64 = 0
     for i in 0..laid.pieces.len() {
         if i > first && laid.pieces[i].end_x - laid.pieces[first].x > width {
@@ -237,7 +332,7 @@ pub fn lay_out(s: str, width: f32) -> Laid needs { Measure } {
 }
 
 /// Cuts the pieces wider than a line (an address, a long word in a narrow window) between letters.
-fn split_wide(s: str, pieces: Vec<Piece>, width: f32) -> Vec<Piece> needs { Measure } {
+fn split_wide(s: str, spans: Vec<Span>, pieces: Vec<Piece>, width: f32) -> Vec<Piece> needs { Measure } {
     let out: Vec<Piece> = []
     for i in 0..pieces.len() {
         let p = pieces[i]
@@ -246,7 +341,8 @@ fn split_wide(s: str, pieces: Vec<Piece>, width: f32) -> Vec<Piece> needs { Meas
             continue
         }
         let stops = letters(s, p.from, p.end)
-        let xs = Measure.offsets(s[p.from..p.end].clone(), stops)
+        let span = spans[span_at(spans, p.from)]
+        let xs = Measure.offsets(s[p.from..p.end].clone(), stops, span.face, span.size)
         if xs.len() != stops.len() {
             out.push(p)
             continue
@@ -264,7 +360,7 @@ fn split_wide(s: str, pieces: Vec<Piece>, width: f32) -> Vec<Piece> needs { Meas
             }
         }
         out.push(Piece {
-            from: p.from + stops[first], end: p.end, next: p.next, ltr: p.ltr
+            from: p.from + stops[first], end: p.end, next: p.next, ltr: p.ltr, room: p.room
             at16: p.at16 + units_between(s, p.from, p.from + stops[first])
             x: p.x + std.f32.abs(xs[first] - xs[0]), end_x: p.end_x
         })
@@ -323,18 +419,21 @@ pub fn is_rtl(s: str) -> bool { direction_in(s, 0, s.len()) == RTL }
 
 /// The pieces of a right-to-left paragraph, each measured alone (offsets in the whole line jump where
 /// the direction changes): x is the distance from the right edge.
-fn measure_apart(s: str, mut pieces: Vec<Piece>) needs { Measure } {
+fn measure_apart(s: str, spans: Vec<Span>, labels: Vec<Label>, mut pieces: Vec<Piece>) needs { Measure } {
     let gap: Vec<u64> = [1, 2]
-    let g = Measure.offsets("a a", gap)
+    let g = Measure.offsets("a a", gap, spans[0].face, spans[0].size)
     let space = if g.len() == 2 { g[1] - g[0] } else { 0.0 }
     let x: f32 = 0.0
     let n = pieces.len()
     for i in 0..n {
         let p = pieces[i]
         let ends: Vec<u64> = [0, p.end - p.from]
-        let w = Measure.offsets(s[p.from..p.end].clone(), ends)
+        let span = spans[span_at(spans, p.from)]
+        let w = Measure.offsets(s[p.from..p.end].clone(), ends, span.face, span.size)
         pieces[i].x = x
         if w.len() == 2 { x += std.f32.abs(w[1] - w[0]) }
+        for l in 0..labels.len() { if labels[l].at > p.from && labels[l].at <= p.end { pieces[i].room += labels[l].w } }
+        x += pieces[i].room
         pieces[i].end_x = x
         x += space * (p.next - p.end).to_f32()
         pieces[i].ltr = direction_in(s, p.from, p.end) == LTR
@@ -362,10 +461,39 @@ fn placed(laid: Laid, line: Line, right: f32) -> Vec<f32> {
     out
 }
 
+/// A paragraph's emphasis and note labels, in bytes of its text.
+fn Page.dress(p: Page, row: u64) -> (Vec<Styled>, Vec<Label>) needs { Measure } {
+    let runs: Vec<Styled> = []
+    let labels: Vec<Label> = []
+    if row >= p.rows.len() { return (runs, labels) }
+    let info = p.rows[row]
+    let text = p.book.paragraphs[row].text.clone()
+    for i in info.runs..info.runs_end {
+        let e = p.structure.runs[i]
+        let from = byte_at(text, e.at)
+        let to = byte_at(text, e.at + e.len)
+        let clear = if runs.len() == 0 { true } else { runs[runs.len() - 1].to <= from }
+        if to > from && clear { runs.push(Styled { from, to, style: e.style }) }
+    }
+    for i in info.notes..info.notes_end {
+        let label = p.structure.notes[i].label.clone()
+        let at = byte_at(text, p.structure.notes[i].at)
+        if label.is_empty() || at == 0 { continue }
+        let ends: Vec<u64> = [0, label.len()]
+        let w = Measure.offsets(label, ends, p.faces.regular, note_size(p.size))
+        labels.push(Label { at, note: i, w: (if w.len() == 2 { std.f32.ceil(std.f32.abs(w[1] - w[0])) } else { 0.0 }) + 1.0 })
+    }
+    (runs, labels)
+}
+
 /// Lays a paragraph out if it isn't yet, and gives its row the true height. True when that changed.
 fn Page.realize(mut p: Page, row: u64) -> bool needs { Measure } {
     if p.laid[row] is .Some(_) { return false }
-    let laid = lay_out(p.book.paragraphs[row].text, p.column())
+    let set = p.setting(row)
+    let (runs, labels) = p.dress(row)
+    let text = p.book.paragraphs[row].text.clone()
+    let spans = spans_of(text, set, p.faces, runs, labels)
+    let laid = lay_out(text, p.width_of(set), move spans, move labels)
     let h = p.row_height(row, laid.lines.len().to_f32())
     p.laid[row] = .Some(move laid)
     p.laid_count += 1
@@ -404,8 +532,8 @@ fn Page.target(mut p: Page) -> Option<f32> needs { Measure } {
     let .Some(at) = p.book.locate(p.shade.word) else { return .None }
     let _ = p.realize(at.row)
     let line: u64 = if p.laid[at.row] is .Some(laid) { line_of(laid, at.byte) } else { 0 }
-    let lh = p.line_height()
-    let y = ui.engine.points(p.list.rows.top(at.row + 1)) + line.to_f32() * lh + lh / 2.0 - p.reading_line()
+    let lh = p.setting(at.row).line
+    let y = ui.engine.points(p.list.rows.top(at.row + 1)) + p.head_height(at.row) + line.to_f32() * lh + lh / 2.0 - p.reading_line()
     .Some(fclamp(y, 0.0, p.max_offset()))
 }
 
@@ -474,36 +602,149 @@ fn Page.follow(mut p: Page, now: f64) needs { Measure } {
 /// Makes the marks of every line near the pane for the offset now.
 fn Page.remake(mut p: Page) needs { Measure } {
     p.marks.clear()
+    p.signs.clear()
+    p.rules.clear()
+    let pictures: Vec<Picture> = []
     p.base = p.offset()
     p.dirty = false
     let n = p.book.paragraphs.len()
     let at = p.list.shown()
-    let left = p.left()
-    let lh = p.line_height()
     for r in at.first..at.end {
-        if r < 1 || r > n { continue }
+        if r < 1 { continue }
         let row = r - 1
         let top = ui.engine.points(p.list.rows.top(r)) - p.base
-        let .Some(laid) = p.laid[row] else { continue }
-        if laid.rtl {
-            marks_rtl(p.book.paragraphs[row], laid, p.shade, row, left + p.column(), top, lh, mut p.marks)
-        } else {
-            marks_of(p.book.paragraphs[row], laid, p.shade, row, left, top, lh, mut p.marks)
+        let y = top + p.head(row, top, mut pictures)
+        if row >= n { continue }
+        p.mark_row(row, top, y)
+    }
+    p.pictures = move pictures
+}
+
+/// The marks of one paragraph, its rules, its list marker and its note labels. Its lines start at `y`.
+fn Page.mark_row(mut p: Page, row: u64, top: f32, y: f32) needs { Measure } {
+    let set = p.setting(row)
+    let .Some(laid) = p.laid[row] else { return }
+    let left = p.left() + set.indent
+    let right = p.left() + p.column()
+    let lines = laid.lines.len().to_f32() * set.line
+    for q in 0..set.quote.to_u64() {
+        // The rules of neighbours in one quote touch.
+        let joined = row > 0 && p.setting(row - 1).quote.to_u64() > q && !p.has_figures(row)
+        let from = if joined { top } else { y }
+        let x = if laid.rtl { right - q.to_f32() * (2.0 + p.size * 1.1) - 2.0 } else { p.left() + q.to_f32() * (2.0 + p.size * 1.1) }
+        p.rules.push(Rule { x, y: from, h: y + lines - from })
+    }
+    let (asc, desc) = Measure.ascent(set.face, set.size)
+    // The baseline of a line, from its top.
+    let base = (set.line + asc - desc) / 2.0
+    let marks: Vec<Mark> = []
+    if laid.rtl {
+        marks_rtl(p.book.paragraphs[row], laid, p.shade, row, right - set.indent, y, set.line, mut marks)
+    } else {
+        marks_of(p.book.paragraphs[row], laid, p.shade, row, left, y, set.line, mut marks)
+    }
+    for i in 0..marks.len() {
+        let m = marks[i]
+        let span = laid.spans[span_at(laid.spans, m.from)]
+        m.face = span.face
+        m.size = span.size
+        m.h = set.line
+        if span.face != set.face || span.size != set.size || span.rise != 0.0 {
+            // Another face or size stands on the same baseline.
+            let (a, d) = Measure.ascent(span.face, span.size)
+            m.y += base - span.rise - a
+            m.h = a + d
         }
+        p.marks.push(m)
+    }
+    if p.rows[row].block > 0 {
+        let marker = p.structure.blocks[p.rows[row].block - 1].marker.clone()
+        if marker is .Some(text) {
+            let bullet = text == "•"
+            let size = if bullet { p.size * 1.3 } else { p.size }
+            let ends: Vec<u64> = [0, text.len()]
+            let w = Measure.offsets(text, ends, p.faces.regular, size)
+            let wide = if w.len() == 2 { std.f32.abs(w[1] - w[0]) } else { size }
+            let (a, d) = Measure.ascent(p.faces.regular, size)
+            let x = if laid.rtl { right - set.indent + p.size * 0.5 } else { left - p.size * 0.5 - wide }
+            p.signs.push(Sign { row, note: .None, x, y: y + base - a, w: wide, h: a + d, face: p.faces.regular, size })
+        }
+    }
+    let size = note_size(p.size)
+    let (a, d) = Measure.ascent(p.faces.regular, size)
+    let shift: f32 = 0.0
+    for i in 0..laid.labels.len() {
+        let l = laid.labels[i]
+        shift = if i > 0 && laid.labels[i - 1].at == l.at { shift + laid.labels[i - 1].w } else { 0.0 }
+        let li = line_of(laid, l.at - 1)
+        let line = laid.lines[li]
+        let x = if laid.rtl {
+            let xs = placed(laid, line, right - set.indent)
+            let found: f32 = 0.0
+            for k in line.first..line.end { if laid.pieces[k].from < l.at && laid.pieces[k].end >= l.at { found = xs[k - line.first] } }
+            found + shift
+        } else {
+            let span = laid.spans[span_at(laid.spans, l.at)]
+            left + span.x - span.room + shift - laid.pieces[line.first].x + 0.5
+        }
+        p.signs.push(Sign {
+            row, note: .Some(l.note), x, y: y + li.to_f32() * set.line + base - set.size * 0.36 - a, w: l.w, h: a + d
+            face: p.faces.regular, size
+        })
     }
 }
 
-/// The marks of one paragraph: on each line, one per run of equal ink. The spoken word's own ends
-/// cut a piece ("word," is two inks).
+fn Page.has_figures(p: Page, row: u64) -> bool { p.rows[row].figures_end > p.rows[row].figures }
+
+/// The picture under pane point (`x`, `y`).
+pub fn Page.figure_at(p: Page, x: f32, y: f32) -> Option<u64> {
+    let at = y + p.offset() + p.stretch - p.base
+    for i in 0..p.pictures.len() {
+        let b = p.pictures[i]
+        if x >= b.x && x < b.x + b.w && at >= b.y && at < b.y + b.h { return .Some(b.figure) }
+    }
+    .None
+}
+
+/// The note whose label is under pane point (`x`, `y`), or close to it: the label is small.
+pub fn Page.note_at(p: Page, x: f32, y: f32) -> Option<u64> {
+    let at = y + p.offset() + p.stretch - p.base
+    let best: Option<u64> = .None
+    let near: f32 = 1000.0
+    for i in 0..p.signs.len() {
+        let s = p.signs[i]
+        let .Some(note) = s.note else { continue }
+        let dx = fmax(fmax(s.x - x, x - s.x - s.w), 0.0)
+        let dy = fmax(fmax(s.y - at, at - s.y - s.h), 0.0)
+        if dx <= 6.0 && dy <= 5.0 && dx + dy < near {
+            near = dx + dy
+            best = .Some(note)
+        }
+    }
+    best
+}
+
+/// A place in a paragraph where its ink or its face may change.
+@derive(Copy)
+struct Cut { at: u64, x: f32, ink: Option<u32> }
+
+/// The marks of one paragraph: on each line, one per run of equal ink and face. The spoken word's own
+/// ends cut a piece ("word," is two inks).
 fn marks_of(para: Paragraph, laid: Laid, shade: Shade, row: u64, left: f32, top: f32, lh: f32, mut out: Vec<Mark>) needs { Measure } {
     let has_word = shade.word < para.start16 + para.len16 + 1 && shade.word_end > para.start16
-    let w0 = if has_word && shade.word > para.start16 { byte_at(para.text, shade.word - para.start16) } else { 0 }
-    let w1 = if has_word { byte_at(para.text, shade.word_end - para.start16) } else { 0 }
-    let cut_x: Vec<f32> = if has_word {
+    let cuts: Vec<Cut> = []
+    for i in 1..laid.spans.len() { cuts.push(Cut { at: laid.spans[i].from, x: laid.spans[i].x, ink: .None }) }
+    if has_word {
+        let w0 = if shade.word > para.start16 { byte_at(para.text, shade.word - para.start16) } else { 0 }
+        let w1 = byte_at(para.text, shade.word_end - para.start16)
         let stops: Vec<u64> = [w0, w1]
-        Measure.offsets(para.text, stops)
-    } else { [] }
-    let cuts = has_word && cut_x.len() == 2
+        let xs = xs_in(para.text, laid.spans, stops)
+        if xs.len() == 2 {
+            add_cut(mut cuts, Cut { at: w0, x: xs[0], ink: .Some(shade.ink(shade.word)) })
+            add_cut(mut cuts, Cut { at: w1, x: xs[1], ink: .Some(shade.ink(shade.word_end)) })
+        }
+    }
+    let c: u64 = 0
     for li in 0..laid.lines.len() {
         let line = laid.lines[li]
         let y = top + li.to_f32() * lh
@@ -511,33 +752,43 @@ fn marks_of(para: Paragraph, laid: Laid, shade: Shade, row: u64, left: f32, top:
         let from = laid.pieces[line.first].from
         let from_x = x0
         let ink = shade.ink(para.start16 + laid.pieces[line.first].at16)
+        let span = span_at(laid.spans, from)
         for pi in line.first..line.end {
             let piece = laid.pieces[pi]
             let here = shade.ink(para.start16 + piece.at16)
-            if piece.from > from && here != ink {
+            let next = span_at(laid.spans, piece.from)
+            if piece.from > from && (here != ink || next != span) {
                 out.push(Mark { row, from, to: piece.from, x: left + from_x - x0, y, ink })
                 from = piece.from
                 from_x = piece.x
             }
             ink = here
-            if cuts {
-                for c in 0..2 {
-                    let at = if c == 0 { w0 } else { w1 }
-                    if at > piece.from && at < piece.end && at > from {
-                        let next = shade.ink(if c == 0 { shade.word } else { shade.word_end })
-                        if next != ink {
-                            out.push(Mark { row, from, to: at, x: left + from_x - x0, y, ink })
-                            from = at
-                            from_x = cut_x[c]
-                            ink = next
-                        }
-                    }
+            span = next
+            while c < cuts.len() && cuts[c].at <= piece.from { c += 1 }
+            while c < cuts.len() && cuts[c].at < piece.end {
+                let cut = cuts[c]
+                c += 1
+                let after = cut.ink ?? ink
+                let next = span_at(laid.spans, cut.at)
+                if after != ink || next != span {
+                    if cut.at > from { out.push(Mark { row, from, to: cut.at, x: left + from_x - x0, y, ink }) }
+                    from = cut.at
+                    from_x = cut.x
+                    ink = after
+                    span = next
                 }
             }
         }
         let end = laid.pieces[line.end - 1].end
         if end > from { out.push(Mark { row, from, to: end, x: left + from_x - x0, y, ink }) }
     }
+}
+
+/// Puts a cut in its place; at the same byte as another it replaces that one.
+fn add_cut(mut cuts: Vec<Cut>, cut: Cut) {
+    let i: u64 = 0
+    while i < cuts.len() && cuts[i].at < cut.at { i += 1 }
+    if i < cuts.len() && cuts[i].at == cut.at { cuts[i] = cut } else { cuts.insert(i, cut) ?? () }
 }
 
 /// The marks of a right-to-left paragraph: one per piece, or more where the spoken word ends inside it.
@@ -552,7 +803,8 @@ fn marks_rtl(para: Paragraph, laid: Laid, shade: Shade, row: u64, right: f32, to
         let xs = placed(laid, line, right)
         for pi in line.first..line.end {
             let piece = laid.pieces[pi]
-            let x = xs[pi - line.first]
+            // The labels of a word's notes stand on its left.
+            let x = xs[pi - line.first] + piece.room
             let cuts: Vec<u64> = [0]
             let inks: Vec<u32> = [shade.ink(para.start16 + piece.at16)]
             for c in 0..2 {
@@ -567,7 +819,8 @@ fn marks_rtl(para: Paragraph, laid: Laid, shade: Shade, row: u64, right: f32, to
                 continue
             }
             cuts.push(piece.end - piece.from)
-            let at = Measure.offsets(s[piece.from..piece.end].clone(), cuts)
+            let span = laid.spans[span_at(laid.spans, piece.from)]
+            let at = Measure.offsets(s[piece.from..piece.end].clone(), cuts, span.face, span.size)
             if at.len() != cuts.len() { continue }
             let zero = fmin(at[0], at[at.len() - 1])
             for k in 0..inks.len() {
@@ -593,9 +846,10 @@ fn hit_rtl(s: str, laid: Laid, line: Line, right: f32, x: f32) -> u64 needs { Me
     }
     let piece = laid.pieces[best]
     let stops = letters(s, piece.from, piece.end)
-    let at = Measure.offsets(s[piece.from..piece.end].clone(), stops)
+    let span = laid.spans[span_at(laid.spans, piece.from)]
+    let at = Measure.offsets(s[piece.from..piece.end].clone(), stops, span.face, span.size)
     if at.len() != stops.len() || at.len() < 2 { return piece.from }
-    let px = x - xs[best - line.first] + fmin(at[0], at[at.len() - 1])
+    let px = x - xs[best - line.first] - piece.room + fmin(at[0], at[at.len() - 1])
     for k in 0..at.len() - 1 {
         if px >= fmin(at[k], at[k + 1]) && px < fmax(at[k], at[k + 1]) { return piece.from + stops[k] }
     }
@@ -667,17 +921,18 @@ pub fn Page.offset_at(mut p: Page, x: f32, y: f32) -> Option<u64> needs { Measur
     let seek = p.list.rows.seek(ui.engine.units(at))
     let r = if seek.row < 1 { 1 } else if seek.row > n { n } else { seek.row }
     let _ = p.realize(r - 1)
-    let inside = at - ui.engine.points(p.list.rows.top(r))
-    let px = x - p.left()
     let row = r - 1
+    let set = p.setting(row)
+    let inside = at - ui.engine.points(p.list.rows.top(r)) - p.head_height(row)
+    let px = x - p.left() - set.indent
     let .Some(laid) = p.laid[row] else { return .None }
     let last = laid.lines.len() - 1
-    let li: u64 = if inside <= 0.0 { 0 } else { std.f32.floor(inside / p.line_height()).to_u64() }
+    let li: u64 = if inside <= 0.0 { 0 } else { std.f32.floor(inside / set.line).to_u64() }
     let line = laid.lines[if li > last { last } else { li }]
     let from = laid.pieces[line.first].from
     let end = laid.pieces[line.end - 1].end
     let text = p.book.paragraphs[row].text.clone()
-    if laid.rtl { return .Some(p.book.offset16(row, hit_rtl(text, laid, line, p.left() + p.column(), x))) }
+    if laid.rtl { return .Some(p.book.offset16(row, hit_rtl(text, laid, line, p.left() + p.column() - set.indent, x))) }
     let stops: Vec<u64> = []
     let b = from
     while b < end {
@@ -685,7 +940,7 @@ pub fn Page.offset_at(mut p: Page, x: f32, y: f32) -> Option<u64> needs { Measur
         b += char_len(text.byte(b))
     }
     if stops.len() == 0 { return .Some(p.book.offset16(row, from)) }
-    let xs = Measure.offsets(text, stops)
+    let xs = xs_in(text, laid.spans, stops)
     let hit = from
     for i in 0..xs.len() { if xs[i] - xs[0] <= px { hit = stops[i] } }
     .Some(p.book.offset16(row, hit))

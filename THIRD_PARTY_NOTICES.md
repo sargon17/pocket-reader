@@ -21,6 +21,7 @@ Contents:
 | Blood 0.0.22: its runtime, standard library and `ui` package (Anomaly) | draws the library window (`libpocket_reader_ui.dylib`) | MIT | https://github.com/anomalyco/blood |
 | dr_libs: dr_wav, dr_mp3, dr_flac (David Reid) | audio file support inside the engine | public domain (Unlicense) or MIT-0, your choice | https://github.com/mackron/dr_libs |
 | ZIPFoundation 0.9.21 (Thomas Zoechling) | opens EPUB files, in the library | MIT | https://github.com/weichsel/ZIPFoundation |
+| Readability (Mozilla; Arc90 Inc) | finds the article in a web page (`ArticleReadability.js`), unmodified; its licence is beside it in the app's `Resources/Article` | Apache-2.0 | https://github.com/mozilla/readability |
 | pocket-tts 4.0.1 (Kyutai) | the model exporter (`tools/export_onnx.py`) is derived from it; it is a build tool and is not in the app | MIT | https://github.com/kyutai-labs/pocket-tts |
 
 Besides Apple system frameworks (AppKit, SwiftUI, AVFoundation, PDFKit, MediaPlayer, Carbon, CryptoKit,

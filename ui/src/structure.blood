@@ -1,0 +1,300 @@
+/// What the page needs beyond the text: headings, lists, quotes, code, captions, emphasis, notes and
+/// pictures, as Swift sends them (`pr_page_set_structure`), and what each paragraph is set in.
+namespace pr
+
+@derive(std.Json, Copy, Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Role { Body, Heading, Item, Code, Mono, Caption }
+
+/// A paragraph that is not plain body text. `row` is the paragraph's number.
+@derive(std.Json)
+pub struct Block {
+    pub row: u64 = 0
+    pub role: Role = .Body
+    /// A heading's level 1 to 4, a list item's depth from 1.
+    pub level: u32 = 0
+    /// "•" or "3.", drawn outside the text; none for the rest of an item.
+    pub marker: Option<str>
+    /// The depth of the quotes around it.
+    pub quote: u32 = 0
+    /// The rest of a paragraph that was cut, or a second paragraph of a list item.
+    pub continued: bool = false
+}
+
+pub const ITALIC: u32 = 1
+pub const BOLD: u32 = 2
+pub const CODE: u32 = 4
+pub const RAISED: u32 = 8
+pub const LOWERED: u32 = 16
+
+/// Emphasis: `len` UTF-16 units from `at` in paragraph `row`.
+@derive(std.Json, Copy)
+pub struct Emphasis { pub row: u64 = 0, pub at: u64 = 0, pub len: u64 = 0, pub style: u32 = 0 }
+
+/// A note after the character before `at` in paragraph `row`.
+@derive(std.Json)
+pub struct Note { pub row: u64 = 0, pub at: u64 = 0, pub label: str = "" }
+
+/// A picture above paragraph `row` (below the last one when `row` is past it), with its size in pixels.
+@derive(std.Json)
+pub struct Figure {
+    pub row: u64 = 0
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    pub path: str = ""
+    /// Its file is there. Swift makes it when the picture first shows (`PR_EVENT_FIGURE_SHOWN`).
+    pub ready: bool = false
+}
+
+@derive(std.Json)
+pub struct Structure {
+    pub blocks: Vec<Block> = []
+    pub runs: Vec<Emphasis> = []
+    pub notes: Vec<Note> = []
+    pub figures: Vec<Figure> = []
+}
+
+pub fn Structure.parse(json: [u8]) -> Structure fails { std.json.Bad } { std.json.decode_bytes<Structure>(json)? }
+
+/// Which entries of the structure belong to one paragraph.
+@derive(Copy)
+pub struct RowInfo {
+    /// The block's number plus one, or 0.
+    pub block: u64 = 0
+    pub runs: u64 = 0
+    pub runs_end: u64 = 0
+    pub notes: u64 = 0
+    pub notes_end: u64 = 0
+    pub figures: u64 = 0
+    pub figures_end: u64 = 0
+}
+
+/// One entry per paragraph and one past the last (for the pictures at the end).
+pub fn Structure.rows(s: Structure, n: u64) -> Vec<RowInfo> {
+    let out: Vec<RowInfo> = [RowInfo {} for _ in 0..n + 1]
+    for i in 0..s.blocks.len() { if s.blocks[i].row < n { out[s.blocks[i].row].block = i + 1 } }
+    let r: u64 = 0
+    let t: u64 = 0
+    let f: u64 = 0
+    for row in 0..n + 1 {
+        out[row].runs = r
+        while r < s.runs.len() && s.runs[r].row <= row { r += 1 }
+        out[row].runs_end = r
+        out[row].notes = t
+        while t < s.notes.len() && s.notes[t].row <= row { t += 1 }
+        out[row].notes_end = t
+        out[row].figures = f
+        while f < s.figures.len() && (s.figures[f].row <= row || row == n) { f += 1 }
+        out[row].figures_end = f
+    }
+    out
+}
+
+/// The slots of the page's faces: the chosen typeface's four, and the system's monospaced ones.
+@derive(Copy)
+pub struct Faces {
+    pub regular: u8 = 0
+    pub bold: u8 = 2
+    pub italic: u8 = 0
+    pub bold_italic: u8 = 2
+    pub mono: u8 = 4
+    pub mono_bold: u8 = 4
+}
+
+pub fn Faces.of(f: Faces, bold: bool, italic: bool) -> u8 {
+    if bold && italic { f.bold_italic } else if bold { f.bold } else if italic { f.italic } else { f.regular }
+}
+
+/// What a paragraph is set in, in points.
+@derive(Copy)
+pub struct Setting {
+    pub role: Role = .Body
+    pub level: u32 = 0
+    pub quote: u32 = 0
+    pub continued: bool = false
+    pub face: u8 = 0
+    pub bold: bool = false
+    pub italic: bool = false
+    pub size: f32 = 19.0
+    pub line: f32 = 30.0
+    pub indent: f32 = 0.0
+}
+
+/// The size of a heading over the body: 1.42, 1.27, 1.125, 1. The largest stops at 1.3 from 28 points up.
+pub fn heading_size(size: f32, level: u32) -> f32 {
+    let k: f32 = if level <= 1 { if size >= 28.0 { 1.3 } else { 1.42 } } else if level == 2 { 1.27 } else if level == 3 { 1.125 } else { 1.0 }
+    size * k
+}
+
+/// How one paragraph is set: `size` is the body's, `spacing` the room between lines as a part of it.
+pub fn setting(block: Option<Block>, faces: Faces, size: f32, spacing: f32) -> Setting {
+    let body = Setting { face: faces.regular, size, line: std.f32.round(size * 1.2 + size * spacing) }
+    let .Some(b) = block else { return body }
+    let s = Setting {
+        role: b.role, level: b.level, quote: b.quote, continued: b.continued
+        face: body.face, size, line: body.line, indent: b.quote.to_f32() * (2.0 + size * 1.1)
+    }
+    match b.role {
+        .Body => ()
+        .Heading => {
+            s.bold = true
+            s.face = faces.bold
+            s.size = heading_size(size, b.level)
+            s.line = std.f32.round(s.size * 1.24)
+        }
+        .Item => { s.indent += b.level.to_f32() * size * 1.4 }
+        .Code => {
+            s.indent += size
+            s.line = std.f32.round(size * 1.32)
+        }
+        .Mono => {
+            s.indent += size
+            s.face = faces.mono
+            s.size = size * 0.9
+            s.line = std.f32.round(size * 1.23)
+        }
+        .Caption => {
+            s.italic = true
+            s.face = faces.italic
+            s.size = size * 0.88
+            s.line = std.f32.round(size * 1.06 + size * spacing * 0.62)
+        }
+    }
+    s
+}
+
+/// What stands above a gap or below it: a paragraph, or a picture.
+@derive(Copy)
+pub struct Neighbour { pub image: bool = false, pub set: Setting = Setting {} }
+
+fn is_code(r: Role) -> bool { r == .Code || r == .Mono }
+
+/// The gap between two neighbours. The space above a heading is at least 2.5 times the space below it.
+pub fn gap(before: Neighbour, after: Neighbour, size: f32) -> f32 {
+    let a = before.set
+    let b = after.set
+    let k: f32 = if !before.image && a.role == .Heading {
+        if a.level <= 1 { 0.9 } else if a.level == 2 { 0.7 } else { 0.55 }
+    } else if !after.image && b.role == .Heading {
+        if b.level <= 1 { 2.4 } else if b.level == 2 { 2.0 } else if b.level == 3 { 1.6 } else { 1.4 }
+    } else if after.image { 0.8 }
+    else if before.image && b.role == .Caption { 0.42 }
+    else if before.image { 0.8 }
+    else if b.continued { if b.role == .Item { 0.35 } else { 0.0 } }
+    else if a.role == .Item && b.role == .Item { 0.35 }
+    else if is_code(a.role) && is_code(b.role) { 0.0 }
+    else if b.quote > 0 && a.quote == b.quote { 0.6 }
+    else { 0.8 }
+    std.f32.round(size * k)
+}
+
+/// A stretch of a paragraph in one face, from byte `from` to `to`, `x` points from the start of the
+/// unwrapped text.
+@derive(Copy)
+pub struct Span {
+    pub from: u64 = 0
+    pub to: u64 = 0
+    pub x: f32 = 0.0
+    pub face: u8 = 0
+    pub size: f32 = 0.0
+    /// Points above the line's baseline.
+    pub rise: f32 = 0.0
+    /// The room of the note labels that stand just before it.
+    pub room: f32 = 0.0
+}
+
+/// The face, size and rise of text with `style` in a paragraph set in `s`.
+fn styled(s: Setting, faces: Faces, style: u32) -> Span {
+    if style & CODE != 0 { return Span { face: if style & BOLD != 0 { faces.mono_bold } else { faces.mono }, size: s.size * (if s.role == .Mono { 1.0 } else { 0.9 }) } }
+    let bold = s.bold || style & BOLD != 0
+    let italic = s.italic || style & ITALIC != 0
+    let face = if s.role == .Mono { if bold { faces.mono_bold } else { faces.mono } } else { faces.of(bold, italic) }
+    if style & RAISED != 0 { return Span { face, size: s.size * 0.72, rise: s.size * 0.33 } }
+    if style & LOWERED != 0 { return Span { face, size: s.size * 0.72, rise: -s.size * 0.12 } }
+    Span { face, size: s.size }
+}
+
+/// The size of a note's label.
+pub fn note_size(body: f32) -> f32 { body * 0.675 }
+
+/// One entry of a paragraph's emphasis or notes, in bytes of its text.
+@derive(Copy)
+pub struct Styled { pub from: u64, pub to: u64, pub style: u32 }
+@derive(Copy)
+pub struct Label { pub at: u64, pub note: u64, pub w: f32 }
+
+/// Cuts a paragraph where its face changes and where a note stands. `runs` never overlap.
+pub fn spans_of(text: str, s: Setting, faces: Faces, runs: Vec<Styled>, labels: Vec<Label>) -> Vec<Span> needs { Measure } {
+    let n = text.len()
+    let out: Vec<Span> = []
+    let r: u64 = 0
+    let l: u64 = 0
+    let at: u64 = 0
+    let x: f32 = 0.0
+    let room: f32 = 0.0
+    loop {
+        while l < labels.len() && labels[l].at <= at {
+            room += labels[l].w
+            l += 1
+        }
+        while r < runs.len() && runs[r].to <= at { r += 1 }
+        let to = n
+        let style: u32 = 0
+        if r < runs.len() {
+            if runs[r].from <= at {
+                style = runs[r].style
+                to = runs[r].to
+            } else {
+                to = runs[r].from
+            }
+        }
+        if l < labels.len() && labels[l].at < to { to = labels[l].at }
+        if to > n { to = n }
+        let span = styled(s, faces, style)
+        x += room
+        span.from = at
+        span.to = to
+        span.x = x
+        span.room = room
+        room = 0.0
+        out.push(span)
+        // One face from end to end needs no width of its own.
+        if to >= n && (l >= labels.len() || labels[l].at > n) { break }
+        if to > at {
+            let ends: Vec<u64> = [0, to - at]
+            let w = Measure.offsets(text[at..to].clone(), ends, span.face, span.size)
+            if w.len() == 2 { x += std.f32.abs(w[1] - w[0]) }
+        } else if at >= n { break }
+        at = to
+    }
+    out
+}
+
+/// The span that holds byte `at`.
+pub fn span_at(spans: Vec<Span>, at: u64) -> u64 {
+    let i = spans.len() - 1
+    while i > 0 && spans[i].from > at { i -= 1 }
+    i
+}
+
+/// The x of each byte of `stops` (ascending) in the unwrapped paragraph.
+pub fn xs_in(text: str, spans: Vec<Span>, stops: Vec<u64>) -> Vec<f32> needs { Measure } {
+    let out: Vec<f32> = []
+    let i: u64 = 0
+    while i < stops.len() {
+        let k = span_at(spans, stops[i])
+        let last = k + 1 >= spans.len()
+        let local: Vec<u64> = []
+        let j = i
+        while j < stops.len() && (last || stops[j] < spans[k + 1].from) {
+            local.push(stops[j] - spans[k].from)
+            j += 1
+        }
+        let from = spans[k].from
+        let xs = Measure.offsets(text[from..spans[k].to].clone(), local, spans[k].face, spans[k].size)
+        if xs.len() != local.len() { return [] }
+        for m in 0..xs.len() { out.push(spans[k].x + xs[m]) }
+        i = j
+    }
+    out
+}

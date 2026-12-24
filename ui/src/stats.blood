@@ -1,0 +1,143 @@
+/// Stats: how much was read, day by day, in numbers, dots and hairlines. Every string is made by Swift.
+namespace pr
+
+fn stats(mut v: ui.View<Msg>, a: App, p: Pal, s: Stats, w: f32) {
+    v.col("stats", ui.Box { w: .Fixed(w), gap: 26.0 }) { mut v =>
+        v.col("hero", ui.Box { gap: 14.0 }) { mut v =>
+            v.row("today", ui.Box { gap: 12.0, align: .End }) { mut v =>
+                line(mut v, "minutes", s.minutes, .Hug, Ink { face: ui.FACE_BOLD, size: 72.0, color: p.accent })
+                v.col("label", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 17.0 } }) { mut v => label(mut v, "text", s.minutes_label, .Fill, p.secondary) }
+            }
+            v.row("facts", ui.Box { gap: 12.0 }) { mut v =>
+                for i in 0..s.facts.len() {
+                    v.col_ix(i, ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                        line(mut v, "value", s.facts[i].value, .Fill, Ink { face: ui.FACE_BOLD, size: 30.0, color: p.ink })
+                        label(mut v, "label", s.facts[i].label, .Fill, p.secondary)
+                    }
+                }
+            }
+        }
+        if s.empty is .Some(text) {
+            nothing(mut v, p, text, w)
+            return
+        }
+        part_head(mut v, p, "days", "Days") { mut v => heatmap(mut v, p, s, w) }
+        part_head(mut v, p, "history", "History") { mut v => history(mut v, p, s, w) }
+        part_head(mut v, p, "totals", "Totals") { mut v => for i in 0..s.totals.len() { figure_row(mut v, p, s.totals[i], i) } }
+        part_head(mut v, p, "texts", "Texts") { mut v =>
+            if s.texts.len() == 0 { nothing(mut v, p, s.texts_empty, w) }
+            for i in 0..s.texts.len() { text_row(mut v, p, s.texts[i], i) }
+        }
+        part_head(mut v, p, "all", "All time") { mut v => for i in 0..s.all.len() { figure_row(mut v, p, s.all[i], i) } }
+    }
+}
+
+fn part_head(mut v: ui.View<Msg>, p: Pal, key: str, title: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+        hairline(mut v, "rule", p)
+        label(mut v, "title", title, .Fill, p.secondary)
+        body(mut v)
+    }
+}
+
+fn figure_row(mut v: ui.View<Msg>, p: Pal, n: Number, i: u64) {
+    v.row_ix(i, ui.Box { w: .Fill, gap: 12.0, align: .End }) { mut v =>
+        v.col("label", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v => label(mut v, "text", n.label, .Fill, p.secondary) }
+        line(mut v, "value", n.value, .Hug, Ink { face: ui.FACE_BOLD, size: 22.0, color: p.ink })
+    }
+}
+
+fn text_row(mut v: ui.View<Msg>, p: Pal, n: Number, i: u64) {
+    v.row_ix(i, ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+        line(mut v, "title", n.label, .Fill, Ink { face: ui.FACE_REGULAR, size: 14.0, color: p.label })
+        label(mut v, "spent", n.value, .Hug, p.secondary)
+    }
+}
+
+/// The heatmap's days in a column of seven for each week, one dot a day. A click picks a day.
+fn heatmap(mut v: ui.View<Msg>, p: Pal, s: Stats, w: f32) {
+    let weeks = (s.heat.len() + 6) / 7
+    if weeks == 0 { return }
+    let cell = std.f32.floor(fmin(w / weeks.to_f32(), 24.0))
+    let r = cell * 0.32
+    v.row("weeks", ui.Box { w: .Fill }) { mut v =>
+        v.stack("heatmap", ui.Box { w: .Fixed(cell * weeks.to_f32()), h: .Fixed(cell * 7.0) }) { mut v =>
+            for i in 0..s.heat.len() {
+                let heat = s.heat[i]
+                if heat > 4 { continue }
+                let x = (i / 7).to_f32() * cell + cell / 2.0
+                let y = (i % 7).to_f32() * cell + cell / 2.0
+                let k: f32 = if heat == 1 { 0.4 } else if heat == 2 { 0.6 } else if heat == 3 { 0.8 } else { 1.0 }
+                dot(mut v, x, y, r, if heat == 0 { p.fill(0.1) } else { over(p.page, p.accent.with_alpha(k)) })
+                let picked = i.to_i64() == s.picked
+                if picked || i.to_i64() == s.today {
+                    let o = r + 2.5
+                    let _ = v.paint_rect(ui.PaintRect {
+                        at: ui.Rect.new(x - o, y - o, o * 2.0, o * 2.0), fill: ui.Color.clear(), radius: o, border_w: 1.0
+                        border_color: if picked { p.ink } else { p.accent }
+                    })
+                }
+            }
+        }
+        v.on_drag() { e =>
+            if e.kind != .Start { return .None }
+            let week = fmin(std.f32.floor(e.ratio_x() * weeks.to_f32()), weeks.to_f32() - 1.0).to_i64()
+            let day = fmin(std.f32.floor(e.ratio_y() * 7.0), 6.0).to_i64()
+            .Some(Msg.Number { kind: EVENT_STATS_DAY, a: week * 7 + day })
+        }
+    }
+    label(mut v, "day", s.day_line, .Fill, p.secondary)
+}
+
+const CHART: f32 = 160.0
+
+fn history(mut v: ui.View<Msg>, p: Pal, s: Stats, w: f32) {
+    v.row("periods", ui.Box { w: .Fill, gap: 20.0, align: .Center }) { mut v =>
+        for i in 0..s.periods.len() { word_button_ix(mut v, p, i, s.periods[i], s.period == i, .Number { kind: EVENT_STATS_PERIOD, a: i.to_i64() }) }
+        v.spacer("space", .Fill, .Fixed(1.0))
+        glyph_button(mut v, p, "stats-earlier", "arrow.left", 13.0, BUTTON, if s.can_back { p.label } else { p.fill(0.2) }, s.can_back, .Number { kind: EVENT_STATS_STEP, a: -1 })
+        glyph_button(mut v, p, "stats-later", "arrow.right", 13.0, BUTTON, if s.can_forward { p.label } else { p.fill(0.2) }, s.can_forward, .Number { kind: EVENT_STATS_STEP, a: 1 })
+    }
+    label(mut v, "range", s.range, .Fill, p.secondary)
+    label(mut v, "line", s.line, .Fill, p.ink)
+    let peak: f32 = 10.0
+    let any = false
+    for i in 0..s.bars.len() {
+        peak = fmax(peak, s.bars[i].minutes.to_f32())
+        if s.bars[i].picked { any = true }
+    }
+    let n = if s.bars.len() < 1 { 1 } else { s.bars.len() }
+    let wide = w / n.to_f32()
+    v.row("chart", ui.Box { w: .Fill }) { mut v =>
+        for i in 0..s.bars.len() {
+            let b = s.bars[i]
+            let color = if b.current { p.accent } else { p.ink }
+            let st = v.style(ui.Style { opacity: if any && !b.picked { 0.35 } else { 1.0 } })
+            v.stack_ix(i, ui.Box { style: st, w: .Fixed(wide), h: .Fixed(CHART + 22.0) }) { mut v =>
+                bar_marks(mut v, p, s.dots, b.minutes.to_f32(), peak, color, wide)
+                v.col("letter", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                    line(mut v, "text", b.letter, .Fill, Ink { face: ui.FACE_MONO, size: 10.5, color: if b.current { p.accent } else { p.secondary }, align: .Center })
+                }
+            }
+            v.on_click(.Number { kind: EVENT_STATS_BAR, a: i.to_i64() })
+        }
+    }
+}
+
+/// A week's day: one dot is five minutes, up to twelve, and a plus above means more. Any other bar is a thin one.
+fn bar_marks(mut v: ui.View<Msg>, p: Pal, dots: bool, minutes: f32, peak: f32, color: ui.Color, wide: f32) {
+    let x = wide / 2.0
+    if !dots {
+        let h = if minutes > 0.0 { fmax(CHART * minutes / peak, 4.0) } else { 4.0 }
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 2.0, CHART - h, 4.0, h), fill: if minutes > 0.0 { color } else { p.fill(0.1) }, radius: 2.0 })
+        return
+    }
+    let n = if minutes > 0.0 { fclamp(std.f32.ceil(minutes / 5.0), 1.0, 12.0).to_u64() } else { 0 }
+    if n == 0 { dot(mut v, x, CHART - 5.0, 5.0, p.fill(0.1)) }
+    for i in 0..n { dot(mut v, x, CHART - 5.0 - i.to_f32() * 13.0, 5.0, color) }
+    if minutes > 60.0 {
+        let y = CHART - 5.0 - 12.0 * 13.0 + 6.0
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 4.0, y - 12.0, 8.0, 1.5), fill: color })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 0.75, y - 15.25, 1.5, 8.0), fill: color })
+    }
+}

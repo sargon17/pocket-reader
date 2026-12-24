@@ -8,10 +8,25 @@ pub struct Art {
     pub state: u32 = 2
     pub w: f32 = 0.0
     pub h: f32 = 0.0
+    /// A drawing on a clear ground.
+    pub line_art: bool = false
 }
 pub const ART_PENDING: u32 = 0
 pub const ART_READY: u32 = 1
 pub const ART_FAILED: u32 = 2
+/// Far out of view: not asked for.
+pub const ART_AWAY: u32 = 3
+
+/// The colours of the window, or of the page (which may keep its own, day and night).
+@derive(Copy)
+pub struct Tone {
+    pub text: ui.Color
+    pub accent: ui.Color
+    pub background: ui.Color
+    pub dark: bool = false
+    /// The accent as 0xRRGGBB, for the ribbon of a lying book.
+    pub accent_rgb: u32 = 0xC2400D
+}
 
 pub struct Arts {
     pub rows: Vec<Art> = []
@@ -19,6 +34,8 @@ pub struct Arts {
     pub continued: Art = Art {}
     pub reader: Art = Art {}
     pub contents: Art = Art {}
+    /// The pictures of the page, one for each of `Page.pictures`.
+    pub figures: Vec<Art> = []
     /// One is still being decoded.
     pub waiting: bool = false
 }
@@ -26,16 +43,15 @@ pub struct Arts {
 pub struct App {
     pub page: Page
     pub model: Model
-    pub text: ui.Color
-    pub accent: ui.Color
-    pub background: ui.Color
-    pub dark: bool = false
+    pub tone: Tone
+    /// The page's own colours.
+    pub paper: Tone
     pub vw: f32 = 800.0
     pub vh: f32 = 600.0
     pub scale: f32 = 2.0
     pub title_h: f32 = 28.0
     pub lights_w: f32 = 78.0
-    /// The page's own serif is registered; the system sans until then.
+    /// The serif for the titles of plain covers is registered.
     pub serif: bool = false
     pub chrome: Chrome = Chrome {}
     pub slide: Slide = Slide {}
@@ -58,9 +74,9 @@ pub struct App {
 }
 
 pub fn App.new(w: f32, h: f32, scale: f32, dark: bool) -> App {
+    let tone = Tone { text: ui.Color.srgb(0, 0, 0, 0.85), accent: ui.Color.srgb(194, 64, 13, 1.0), background: ui.Color.srgb(255, 255, 255, 1.0), dark }
     let a = App {
-        page: Page.new(), model: Model.empty(), dark, scale
-        text: ui.Color.srgb(0, 0, 0, 0.85), accent: ui.Color.srgb(194, 64, 13, 1.0), background: ui.Color.srgb(255, 255, 255, 1.0)
+        page: Page.new(), model: Model.empty(), scale, tone, paper: tone
         scrub: .None, menu: .None, show_chapter: .None
     }
     a.set_viewport(w, h)
@@ -172,6 +188,8 @@ pub fn App.on(mut a: App, move msg: Msg) {
     a.swallow = true
     match move msg {
         .Plain(kind) => a.emit(kind, 0, 0)
+        .Number { kind, a: n } => a.emit(kind, n, 0)
+        .Named { kind, id } => a.emit_text(kind, 0, 0, id)
         .Nothing => ()
         .ToggleSidebar => {
             a.slide.next = true
@@ -191,25 +209,55 @@ pub fn App.on(mut a: App, move msg: Msg) {
     }
 }
 
-/// The home view's column: its width, how many tiles across and how wide each is.
+/// The library page's column: its width, how many tiles across and how wide each is.
 @derive(Copy)
-pub struct Shelf { pub width: f32, pub columns: u64, pub tile: f32 }
-pub const TILE_GAP: f32 = 24.0
+pub struct Shelf { pub width: f32, pub columns: u64, pub tile: f32, pub gap: f32 }
+
+pub fn App.section(a: App) -> Section { if a.model.home is .Some(h) { h.section } else { .Books } }
 
 pub fn App.shelf(a: App) -> Shelf {
+    let posters = a.section() == .Articles
+    let gap: f32 = if posters { 14.0 } else { 8.0 }
+    let least: f32 = if posters { 196.0 } else { 148.0 }
     let width = fclamp(a.page.pane_w - 64.0, 160.0, 880.0)
-    let n = std.f32.floor((width + TILE_GAP) / (132.0 + TILE_GAP)).to_u64()
+    let n = std.f32.floor((width + gap) / (least + gap)).to_u64()
     let columns = if n < 1 { 1 } else { n }
-    Shelf { width, columns, tile: fmin((width - TILE_GAP * (columns - 1).to_f32()) / columns.to_f32(), 165.0) }
+    let most: f32 = if posters { 260.0 } else { 184.0 }
+    Shelf { width, columns, tile: std.f32.floor(fmin((width - gap * (columns - 1).to_f32()) / columns.to_f32(), most)), gap }
 }
 
-/// The last text started and not finished.
+/// The last book started and not finished.
 pub fn App.continued(a: App) -> Option<u64> {
     for i in 0..a.model.items.len() {
         let p = a.model.items[i].progress
-        if p > 0.0 && p < 1.0 { return .Some(i) }
+        if !a.model.items[i].article && p > 0.0 && p < 1.0 { return .Some(i) }
     }
     .None
+}
+
+/// The texts of the section that shows, by their numbers in `Model.items`. The book on the stage is not among them.
+pub fn App.tiles(a: App) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let section = a.section()
+    if section == .Stats { return out }
+    let lead = a.continued()
+    for i in 0..a.model.items.len() {
+        if a.model.items[i].article != (section == .Articles) || !a.model.items[i].shown { continue }
+        if section == .Books && lead is .Some(l) && l == i { continue }
+        out.push(i)
+    }
+    out
+}
+
+/// A lying book's picture in a tile: the bake with its room, 240 by 320.
+pub fn book_height(w: f32) -> f32 { std.f32.round(w * 4.0 / 3.0) }
+pub const STAGE_W: f32 = 240.0
+pub const STAGE_H: f32 = 320.0
+/// A poster's room around its picture, and the picture's shape.
+pub const POSTER_PAD: f32 = 11.0
+pub fn poster_picture(tile: f32) -> (f32, f32) {
+    let w = tile - 2.0 * POSTER_PAD
+    (w, std.f32.round(w / 1.32))
 }
 
 /// The one-cover view's box: its longest side in points.

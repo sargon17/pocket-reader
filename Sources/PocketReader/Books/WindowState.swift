@@ -12,6 +12,17 @@ struct WindowState: Encodable, Equatable {
         var cover: String?
         /// How far, 0 to 1: the home view's Continue card picks the first text started and not finished.
         var progress: Double
+        /// A saved web article: a poster among the articles. Everything else is a book.
+        var article = false
+        /// It passes the filter of the articles.
+        var shown = true
+        /// The colour of a book without a cover, and of a poster.
+        var hue = 0.0
+        /// A poster's words, and the article's first picture.
+        var publisher: String?
+        var number: String?
+        var line: String?
+        var picture: String?
     }
 
     struct Empty: Encodable, Equatable {
@@ -60,6 +71,9 @@ struct WindowState: Encodable, Equatable {
         var notice: String?
         var hasPreviousChapter: Bool
         var hasNextChapter: Bool
+        /// Some pictures of the article did not come: the header offers to fetch them again.
+        var missingImages: Bool
+        var fetchingImages: Bool
         var contents: Contents
     }
 
@@ -69,6 +83,10 @@ struct WindowState: Encodable, Equatable {
     var dropTarget: Bool
     var empty: Empty
     var reader: ReaderState?
+    /// The library's page, while no text is open and there is something in it.
+    var home: HomeState?
+    /// The folder of the baked layers of a lying book.
+    var stage: String?
     var credits: String?
     /// Whether the sidebar shows (ReadingSettings.sidebarShown).
     var sidebarShown: Bool
@@ -98,6 +116,12 @@ struct WindowViewState: Equatable {
     var menuOpen = false
     /// A sheet (the open panel, an alert) is on the window, or the window is not key.
     var windowHeld = false
+    /// The library's page: the filter of the articles; the day, the period, how many periods back and the bar of the stats.
+    var filter = ArticleFilter.all
+    var statsDay: Day?
+    var statsPeriod = Period.week
+    var statsOffset = 0
+    var statsBar: Int?
 
     var chromeHeld: Bool { menuOpen || windowHeld }
 }
@@ -108,22 +132,41 @@ extension WindowState {
 
     /// The state of the window, from the library, the open text and the settings.
     static func make(library: Library, selection: UUID?, reader: Reader?, importing: Bool, settings: ReadingSettings,
-                     view: WindowViewState, credits: String, cover: ((LibraryItem) -> String?)? = nil) -> WindowState {
+                     view: WindowViewState, credits: String, queue: ArticleQueue = ArticleQueue(),
+                     cover: ((LibraryItem) -> String?)? = nil, picture: (LibraryItem) -> String? = { _ in nil }) -> WindowState {
         let cover = cover ?? { coverFile(library.cover($0.id)) }
+        // Articles are numbered from the oldest; the newest stands first.
+        var number = library.articles.count + 1
         return WindowState(
             items: library.items.map { item in
-                Item(id: item.id.uuidString, title: item.title, author: item.author, detail: detail(item, settings: settings),
-                     cover: cover(item), progress: item.progress.isFinite ? min(max(item.progress, 0), 1) : 0)
+                var row = Item(id: item.id.uuidString, title: item.title, author: item.author, detail: detail(item, settings: settings),
+                               cover: cover(item), progress: item.progress.isFinite ? min(max(item.progress, 0), 1) : 0, hue: item.hue)
+                guard item.isArticle else { return row }
+                number -= 1
+                row.article = true
+                row.shown = view.filter.matches(item)
+                row.publisher = item.publisher
+                row.number = String(format: "№ %02d", number)
+                row.line = item.posterLine(settings)
+                row.picture = picture(item)
+                return row
             },
             selection: selection?.uuidString,
             importing: importing,
             dropTarget: view.dropTarget,
             empty: Empty(title: library.items.isEmpty ? "Nothing to read yet" : "Pick a text", body: emptyBody),
             reader: reader.map { readerState($0, library: library, settings: settings, view: view, cover: cover(library.item($0.item.id) ?? $0.item)) },
+            home: reader == nil ? .make(library: library, queue: queue, section: settings.section, view: view) : nil,
+            stage: stage,
             credits: view.creditsOpen ? credits : nil,
             sidebarShown: settings.sidebarShown,
             chromeHeld: view.chromeHeld)
     }
+
+    /// Resources/Stage in the app; next to the sources when a debug build runs without a bundle.
+    static let stage: String? = [Bundle.main.resourceURL?.appendingPathComponent("Stage"),
+                                 URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../Resources/Stage").standardizedFileURL]
+        .compactMap { $0?.path }.first { FileManager.default.fileExists(atPath: $0) }
 
     /// The cover file's path, when it is there.
     static func coverFile(_ url: URL) -> String? {
@@ -172,6 +215,8 @@ extension WindowState {
             notice: reader.message,
             hasPreviousChapter: reader.previousChapter != nil,
             hasNextChapter: reader.nextChapter != nil,
+            missingImages: reader.hasMissingImages,
+            fetchingImages: reader.retryingImages,
             contents: contents(reader, library: library, open: view.contentsOpen))
     }
 

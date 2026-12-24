@@ -25,6 +25,12 @@ public enum EPUB {
         public var chapters: [Chapter]
         /// The image file of the cover.
         public var cover: Data?
+        /// Headings, lists, quotes, emphasis, figures and notes of `text`, and where reading starts. See `Structure`.
+        public var structure = Structure()
+        /// The image files the figures point to, by `Figure.asset`, as they are in the book.
+        public var assets: [String: Data] = [:]
+        /// Vector-only SVG pictures that have no stored form and are left out.
+        public var vectorImagesSkipped = 0
     }
 
     public static func read(_ url: URL) throws -> Contents {
@@ -54,7 +60,6 @@ public enum EPUB {
                         properties: tag.attribute("properties")?.components(separatedBy: " ") ?? [])
         }
         let navigation = items.first { $0.properties.contains("nav") }
-        let pages = Dictionary(items.filter { $0.id != navigation?.id }.map { ($0.id, $0.path) }, uniquingKeysWith: { $1 })
 
         // The table of contents: the EPUB 3 page, else the older NCX file.
         var entries: [Entry] = []
@@ -62,24 +67,53 @@ public enum EPUB {
         if entries.isEmpty, let ncx = items.first(where: { $0.type == "application/x-dtbncx+xml" }), let xml = file(ncx.path) {
             entries = Self.entries(ncx: xml).map { $0.resolved { path($0, in: Self.folder(of: ncx.path)) } }
         }
-        let anchors = Dictionary(grouping: entries.filter { $0.anchor != nil }, by: \.file).mapValues { Set($0.compactMap(\.anchor)) }
 
-        var text: [String] = [], length = 0, starts: [String: Int] = [:]
-        for ref in opf.tags("itemref") where ref.attribute("linear") != "no" {
-            guard let page = ref.attribute("idref").flatMap({ pages[$0] }), let html = file(page) else { continue }
-            let clean = Book.clean(HTMLText.text(html))
-            if starts[page] == nil { starts[page] = length }
-            if let wanted = anchors[page] {
-                for (anchor, place) in HTMLText.places(of: wanted, in: html, text: clean) { starts["\(page)#\(anchor)"] = length + place }
-            }
-            guard !clean.isEmpty else { continue }
-            text.append(clean)
-            length += clean.utf16.count + 1
+        // Where reading begins: the body-matter landmark of the book.
+        var landmark: Entry?
+        if let navigation, let html = file(navigation.path) {
+            landmark = Self.bodyMatter(nav: html)?.resolved { path($0, in: Self.folder(of: navigation.path)) }
         }
+        if landmark == nil, let reference = opf.tags("reference").first(where: { ["text", "bodymatter"].contains($0.attribute("type")?.lowercased() ?? "") }),
+           let href = reference.attribute("href") {
+            landmark = Entry(title: "Start", href: href, level: 0)?.resolved { path($0, in: folder) }
+        }
+
+        // Pages in reading order. A first pass finds the links that point at notes, so their bodies can leave the text.
+        let order = opf.tags("itemref").filter { $0.attribute("linear") != "no" }.compactMap { ref in
+            ref.attribute("idref").flatMap { id in items.first { $0.id == id && $0.id != navigation?.id } }
+        }
+        let resolveHref: (String, String) -> String = { href, page in path(href.components(separatedBy: "#")[0], in: Self.folder(of: page)) }
+        var targets = Set<String>()
+        for item in order where !item.type.hasPrefix("image/") {
+            if let html = file(item.path) { targets.formUnion(HTMLReader.noteTargets(HTMLTokenizer.tokens(html), page: item.path, resolve: resolveHref)) }
+        }
+        var wanted = Set(entries.compactMap { entry in entry.anchor.map { "\(entry.file)#\($0)" } })
+        if let landmark, let anchor = landmark.anchor { wanted.insert("\(landmark.file)#\(anchor)") }
+
+        let reader = HTMLReader(wanted: wanted, noteTargets: targets, resolve: resolveHref, loadImage: bytes)
+        var starts: [String: Int] = [:]
+        for item in order {
+            if starts[item.path] == nil { starts[item.path] = reader.builder.nextStart }
+            if item.type.hasPrefix("image/") {
+                reader.read([.start("img", ["src": (item.path as NSString).lastPathComponent], selfClosing: true)], page: item.path)
+            } else if let html = file(item.path) {
+                reader.read(HTMLTokenizer.tokens(html), page: item.path)
+            }
+        }
+        for (key, offset) in reader.anchors { starts[key] = offset }
+        let (text, built) = reader.builder.finish()
+        var structure = built
+        let length = text.utf16.count
         let chapters = entries.compactMap { entry -> Chapter? in
-            guard let start = entry.anchor.flatMap({ starts["\(entry.file)#\($0)"] }) ?? starts[entry.file], start < length else { return nil }
+            guard let start = entry.anchor.flatMap({ starts["\(entry.file)#\($0)"] }) ?? starts[entry.file], start <= length else { return nil }
             return Chapter(title: entry.title, start: start, level: entry.level)
         }
+        // Reading starts at the landmark, else after a Project Gutenberg licence header; front matter stays above.
+        var begin = landmark.flatMap { entry in entry.anchor.flatMap { starts["\(entry.file)#\($0)"] } ?? starts[entry.file] }
+        if begin == nil, let marker = (text as NSString).range(of: "*** START OF", options: [], range: NSRange(location: 0, length: min(length, 20_000))).location as Int?, marker != NSNotFound {
+            begin = (text as NSString).range(of: "\n", range: NSRange(location: marker, length: length - marker)).upperBound
+        }
+        if let begin, begin > 0, begin < length { structure.start = begin }
 
         let coverID = opf.tags("meta").first { $0.attribute("name") == "cover" }?.attribute("content")
         let images = items.filter { $0.type.hasPrefix("image/") && !$0.type.contains("svg") }
@@ -88,9 +122,10 @@ public enum EPUB {
         func meta(_ name: String) -> String? {
             opf.first(#"<dc:\#(name)\b[^>]*>([\s\S]*?)</dc:\#(name)>"#).map { Book.clean(Entities.decode($0)) }.flatMap { $0.isEmpty ? nil : $0 }
         }
-        return Contents(title: meta("title"), author: meta("creator"), text: text.joined(separator: "\n"),
+        return Contents(title: meta("title"), author: meta("creator"), text: text,
                         chapters: chapters.enumerated().sorted { ($0.element.start, $0.offset) < ($1.element.start, $1.offset) }.map(\.element),
-                        cover: cover.flatMap { bytes($0.path) })
+                        cover: cover.flatMap { bytes($0.path) }, structure: structure.validated(for: Book(text)),
+                        assets: reader.assets, vectorImagesSkipped: reader.vectorImagesSkipped)
     }
 
     /// One line of the table of contents: the file it points to, and the place in that file.
@@ -119,6 +154,15 @@ public enum EPUB {
         return out
     }
 
+    /// The target of the `bodymatter` entry in the landmarks of a navigation document.
+    private static func bodyMatter(nav html: String) -> Entry? {
+        guard let landmarks = html.first(#"<nav\b[^>]*type\s*=\s*["'][^"']*\blandmarks\b[^>]*>([\s\S]*?)</nav>"#) else { return nil }
+        for link in landmarks.all(#"<a\b[^>]*>"#) where link.attribute("epub:type")?.components(separatedBy: " ").contains("bodymatter") == true {
+            if let href = link.attribute("href"), let entry = Entry(title: "Start", href: href, level: 0) { return entry }
+        }
+        return nil
+    }
+
     private static func entries(ncx xml: String) -> [Entry] {
         var level = -1, title = "", out: [Entry] = []
         for part in xml.all(#"<(?:\w+:)?navPoint\b|</(?:\w+:)?navPoint>|<(?:\w+:)?text\b[^>]*>[\s\S]*?</(?:\w+:)?text>|<(?:\w+:)?content\b[^>]*>"#) {
@@ -137,51 +181,6 @@ public enum EPUB {
         var out: [Substring] = []
         for part in path.split(separator: "/") where part != "." { if part == ".." { _ = out.popLast() } else { out.append(part) } }
         return out.joined(separator: "/")
-    }
-}
-
-enum HTMLText {
-    private static let blocks = "address|article|aside|blockquote|br|caption|dd|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|ol|p|pre|section|table|tr|ul"
-
-    /// The readable text of a page, one block per line. Note markers are dropped: read aloud they are noise.
-    static func text(_ html: String) -> String {
-        Entities.decode(html
-            .replacing(#"<!--[\s\S]*?-->|<(head|script|style|svg|math)\b[\s\S]*?</\1>"#, with: "", options: .caseInsensitive)
-            .replacing(#"<a\b[^>]*epub:type="[^"]*noteref[^"]*"[^>]*>[\s\S]*?</a>"#, with: "", options: .caseInsensitive)
-            .replacing(#"<sup\b[^>]*>(?:\s|<[^>]+>)*[\[(]?[\d*†‡]+[\])]?(?:\s|<[^>]+>)*</sup>"#, with: "", options: .caseInsensitive)
-            .replacing(#"\s+"#, with: " ")
-            .replacing("</?(?:\(blocks))\\b[^>]*>", with: "\n", options: .caseInsensitive)
-            .replacing(#"</t[dh]>"#, with: " ", options: .caseInsensitive)
-            .replacing("<[^>]+>", with: ""))
-    }
-
-    /// Where the paragraphs with these ids start in `text`, the cleaned text of the page. A private-use character
-    /// marks each id in a copy of the page; only the number of paragraphs before it counts, so `text` itself stays as it is.
-    static func places(of ids: Set<String>, in html: String, text: String) -> [String: Int] {
-        let tag = try! NSRegularExpression(pattern: #"<[^>]+\s(?:id|name)\s*=\s*["']([^"']+)["'][^>]*>"#, options: .caseInsensitive)
-        let ns = html as NSString, marked = NSMutableString(string: html)
-        var found: [String] = [], inserted = 0
-        for match in tag.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
-            let id = Entities.decode(ns.substring(with: match.range(at: 1)))
-            guard ids.contains(id), !found.contains(id) else { continue }
-            marked.insert("\u{E000}", at: match.range.upperBound + inserted)
-            found.append(id)
-            inserted += 1
-        }
-        guard !found.isEmpty else { return [:] }
-        let starts = Book(text).paragraphs.map(\.start)
-        var out: [String: Int] = [:], paragraph = 0, next = 0
-        for line in Book.clean(self.text(marked as String)).split(separator: "\n") {
-            let parts = line.split(separator: "\u{E000}", omittingEmptySubsequences: false).map { $0.contains { !$0.isWhitespace } }
-            for i in parts.indices.dropFirst() where next < found.count {
-                // Nothing after the mark in its paragraph: it belongs to the next one.
-                let at = paragraph + (parts[i...].contains(true) ? 0 : parts.contains(true) ? 1 : 0)
-                if at < starts.count { out[found[next]] = starts[at] }
-                next += 1
-            }
-            if parts.contains(true) { paragraph += 1 }
-        }
-        return next == found.count ? out : [:]
     }
 }
 

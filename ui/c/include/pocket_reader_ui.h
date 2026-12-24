@@ -77,6 +77,30 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 /// Play on the home view's Continue card: text = the item id. Open it and play.
 #define PR_EVENT_PLAY_ITEM 19u
 
+/// A note's mark in the text: a = its index in the structure's notes, b = the point clicked.
+#define PR_EVENT_NOTE 20u
+/// A picture of the page: a = its index in the structure's figures. Show it large.
+#define PR_EVENT_FIGURE 21u
+/// A picture that is not `ready` came near the screen (once): make its file, then call pr_page_figure.
+#define PR_EVENT_FIGURE_SHOWN 22u
+/// A picture's file could not be read (once): a = its index.
+#define PR_EVENT_FIGURE_FAILED 23u
+/// The reload button in the reader's header (`reader.missingImages`): fetch the missing pictures again.
+#define PR_EVENT_RETRY_IMAGES 24u
+/// A section of the library: a = 0 books, 1 articles, 2 stats.
+#define PR_EVENT_SECTION 25u
+/// A filter of the articles: a = its index in home.filters.
+#define PR_EVENT_FILTER 26u
+/// Retry or remove a queued article: text = its id.
+#define PR_EVENT_ARTICLE_RETRY 27u
+#define PR_EVENT_ARTICLE_REMOVE 28u
+/// A day of the heatmap: a = its index in stats.heat (it may be a day to come: do nothing).
+#define PR_EVENT_STATS_DAY 29u
+/// Week, month or year: a = the index in stats.periods. The arrows: a = -1 earlier, 1 later. A bar: a = its index.
+#define PR_EVENT_STATS_PERIOD 30u
+#define PR_EVENT_STATS_STEP 31u
+#define PR_EVENT_STATS_BAR 32u
+
 /// PR_EVENT_MENU kinds.
 #define PR_MENU_SPEED 1u
 #define PR_MENU_SHOW 2u
@@ -119,6 +143,8 @@ void pr_ui_destroy(PRUi *ui);
 
 /// The view's size in points and the screen's scale.
 void pr_ui_resize(PRUi *ui, float width, float height, float scale);
+/// The colours of the window: the text (the shades are made from it), the accent, the background.
+void pr_ui_set_colors(PRUi *ui, PRColor text, PRColor accent, PRColor background);
 /// The system's look and accessibility settings.
 void pr_ui_set_appearance(PRUi *ui, bool dark, bool reduce_motion, bool high_contrast);
 /// Steps and draws one frame: call from the display link. Returns PR_FRAME_* flags; keep the
@@ -143,8 +169,9 @@ void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_
 /// (and for a handled key equivalent) before acting on the key.
 void pr_ui_show_chrome(PRUi *ui);
 /// Where the control with this key was drawn in the last frame, for VoiceOver: "sidebar-toggle", "paste", "open",
-/// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed". False when
-/// it was not drawn.
+/// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed", "retry-images",
+/// "section-books", "section-articles", "section-stats", "continue-play", "tile-<id>", "filter-<n>",
+/// "retry-<id>", "remove-<id>", "period-<n>", "stats-earlier", "stats-later". False when it was not drawn.
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out);
 /// The cursor Blood wants under the pointer: PR_CURSOR_*.
 uint32_t pr_ui_cursor(PRUi *ui);
@@ -160,14 +187,19 @@ void pr_ui_set_title_bar(PRUi *ui, float height, float traffic_lights_width);
 
 // MARK: The page
 
-/// The serif to set the page in, from its font file (New York: CTFont's kCTFontURLAttribute).
-/// Returns false when the file can't be read; the page then uses the sans font.
-bool pr_page_set_font(PRUi *ui, const char *path);
+/// The page's typeface: a font file or a PostScript name for each cut, or NULL. No `regular`: the
+/// system's sans. A cut that is not found is set in the nearest one. False when `regular` is not found.
+bool pr_page_set_fonts(PRUi *ui, const char *regular, const char *bold, const char *italic, const char *bold_italic);
 /// The book's whole text, UTF-8, paragraphs separated by "\n". Sent once per book.
 void pr_page_set_text(PRUi *ui, const uint8_t *utf8, size_t len);
-/// The text size in points and the colours: the text (the shades are made from it), the word
-/// being read, the page.
-void pr_page_set_style(PRUi *ui, float text_size, PRColor text, PRColor accent, PRColor background);
+/// How the text sent last is set: headings, lists, quotes, code, emphasis, notes and pictures, as
+/// UTF-8 JSON (ui/CONTRACT.md). Send it after pr_page_set_text; without it every paragraph is plain.
+void pr_page_set_structure(PRUi *ui, const uint8_t *json, size_t len);
+/// Picture `index` of the structure has its file now (`path`), or never will (NULL).
+void pr_page_figure(PRUi *ui, int64_t index, const char *path);
+/// The text size in points, the room between lines as a part of it, the widest the column gets, and
+/// the page's own colours: whether it is a dark page, the text, the word being read, the page.
+void pr_page_set_style(PRUi *ui, float text_size, float line_spacing, float column, bool dark, PRColor text, PRColor accent, PRColor background);
 /// The word being read and its sentence: UTF-16 offset and length, and the sentence's start and
 /// end. While the page follows, the word's line glides to the reading line (42 % from the top).
 /// Whether it follows is `reader.follows` in the state: a hand scroll stops it at once (and sends

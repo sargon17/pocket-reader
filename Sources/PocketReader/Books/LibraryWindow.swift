@@ -19,6 +19,18 @@ final class Books {
     private(set) var generation = 0
     private(set) var isImporting = false
 
+    /// Links that wait to become articles, oldest first, and why the ones that failed did.
+    private(set) var pending: [ArticleInbox.Entry] = []
+    private(set) var articleErrors: [UUID: String] = [:]
+    private(set) var isFetching = false
+    /// Goes up when a link is added, so the window can show it waiting among the articles.
+    private(set) var linksAdded = 0
+    /// The link pasted last: its article opens when it is in.
+    private var openArticle: UUID?
+    /// Where links wait, and what turns one into an article. Tests give their own.
+    @ObservationIgnored var inbox: () throws -> ArticleInbox = { try ArticleInbox() }
+    @ObservationIgnored var fetch: (URL) async throws -> ImportedText = { try await ArticleImporter.read($0) }
+
     private func open(_ id: UUID?) {
         reader?.close()
         reader = id.flatMap(library.item).map { Reader(item: $0, library: library) }
@@ -32,17 +44,97 @@ final class Books {
         reader?.close()
     }
 
+    /// Files, web links, and `pocketreader://article?url=…` from the Share menu.
     func open(_ urls: [URL]) {
-        for url in urls { add { try await Importer.read(url) } }
+        for url in urls {
+            if url.isFileURL { add { try await Importer.read(url) }; continue }
+            let shared = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "url" }?.value
+            guard let link = ArticleInbox.articleURL(url.scheme == Self.scheme ? shared ?? "" : url.absoluteString) else {
+                LibraryWindow.shared.refuse(InboxError.invalidURL.localizedDescription)
+                continue
+            }
+            queue(link)
+        }
     }
+    static let scheme = "pocketreader"
 
     func paste() {
         let board = NSPasteboard.general
         if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             return open(urls)
         }
-        let text = board.string(forType: .string) ?? ""
-        add { try Importer.paste(text) }
+        addText(board.string(forType: .string) ?? (board.readObjects(forClasses: [NSURL.self]) as? [URL])?.first?.absoluteString ?? "")
+    }
+
+    /// A text by itself is a text; one HTTPS link is an article.
+    func addText(_ text: String) {
+        if let url = ArticleInbox.articleURL(text) { queue(url) } else { add { try Importer.paste(text) } }
+    }
+
+    // MARK: Articles
+
+    func queue(_ url: URL) {
+        do {
+            let entry = try inbox().enqueue(url)
+            openArticle = entry.id
+            if !pending.contains(where: { $0.id == entry.id }) { pending.append(entry) }
+            // The library's page shows the link while it becomes an article, and then the article opens.
+            selection = nil
+            linksAdded += 1
+            fetchArticles(retrying: openArticle)
+        } catch { LibraryWindow.shared.refuse(error.localizedDescription) }
+    }
+
+    func removeArticle(_ id: UUID) {
+        guard let entry = pending.first(where: { $0.id == id }) else { return }
+        do {
+            try inbox().remove(entry)
+            pending.removeAll { $0.id == id }
+            articleErrors[id] = nil
+            if openArticle == id { openArticle = nil }
+        } catch { LibraryWindow.shared.refuse(error.localizedDescription) }
+    }
+
+    /// Turns the waiting links into articles, one after another. A link that failed waits until it is tried again.
+    @discardableResult
+    func fetchArticles(retrying id: UUID? = nil) -> Task<Void, Never>? {
+        guard !isFetching else { return nil }
+        isFetching = true
+        return Task {
+            defer { isFetching = false }
+            do {
+                let inbox = try inbox()
+                var attempted = id.map { Set(articleErrors.keys).subtracting([$0]) } ?? []
+                while true {
+                    pending = try inbox.entries()
+                    guard let entry = pending.first(where: { !attempted.contains($0.id) }) else { break }
+                    attempted.insert(entry.id)
+                    articleErrors[entry.id] = nil
+                    do {
+                        let item: LibraryItem
+                        if let saved = library.article(entry.url) { item = saved } else {
+                            item = try await library.add(try await fetch(entry.url), requestedURL: entry.url)
+                        }
+                        for saved in pending where saved.url == entry.url {
+                            do {
+                                try inbox.remove(saved)
+                                articleErrors[saved.id] = nil
+                                if openArticle == saved.id { openArticle = nil; selection = item.id }
+                            } catch {
+                                attempted.insert(saved.id)
+                                articleErrors[saved.id] = error.localizedDescription
+                            }
+                        }
+                    } catch {
+                        Log.info("library: article import failed: \(error)")
+                        articleErrors[entry.id] = error.localizedDescription
+                    }
+                }
+            } catch {
+                Log.info("library: article inbox unavailable: \(error)")
+                if openArticle != nil { LibraryWindow.shared.refuse(error.localizedDescription) }
+            }
+        }
     }
 
     func add(_ read: @escaping @Sendable () async throws -> ImportedText) {
@@ -51,7 +143,7 @@ final class Books {
             defer { isImporting = false }
             do {
                 let imported = try await Task.detached(operation: read).value
-                let item = try library.add(imported)
+                let item = try await library.add(imported)
                 selection = nil // the same text again gets a new reader, with its new cover and chapters
                 selection = item.id
             } catch {
@@ -89,6 +181,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        Books.shared.fetchArticles()
     }
 
     /// Blood draws the whole window (WindowView): a transparent title bar over it, the title only for ⌘-Tab,

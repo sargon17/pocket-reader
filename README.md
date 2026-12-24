@@ -38,6 +38,23 @@ Paste a text (**⌘V**), open a PDF, EPUB, text or Markdown file (**⌘O**, drop
 and the app keeps the word where you stopped in each one. Opening the same file again keeps the place. Scanned
 PDFs and copy-protected or locked files do not open, and the app says why.
 
+The window has the features of the iPhone app:
+
+- **Books, Articles and Stats.** Books shows the one you are reading and the rest on a shelf. Articles shows saved web
+  pages as posters, with filters. Stats shows the minutes and pages of each day, days in a row, a history by week,
+  month and year, and the totals.
+- **Web articles.** Paste an `https` link (**⌘V**), or choose **Pocket Reader** in the Share menu of Safari and other
+  apps (switch it on once in System Settings › General › Login Items & Extensions). The app keeps the text and its
+  pictures, so it opens without a connection. An article that fails stays in the list with **Retry**.
+- **The page keeps the text's form:** headings, lists, quotes, code, bold and italic, and pictures, also from a PDF.
+  A click on a note's number shows the note; a click on a picture shows it large.
+- **The look of the page** is in the reader's **Options** menu: page colour (Auto, Light, Paper, Dark), typeface, text
+  size, line spacing and margins.
+
+A book saved by an older version stays plain text until you open its file again.
+
+More about the reader:
+
 - **Three views** (⌘1, ⌘2, ⌘3): a page that scrolls up with the voice, with the word being read in the accent
   colour; one word at a time; or the cover. A click on a word reads from there.
 - **Voice on or off** (M). Without the voice the words move at a pace you choose, in words a minute.
@@ -47,6 +64,8 @@ PDFs and copy-protected or locked files do not open, and the app says why.
   the text size. The media keys and Now Playing work too.
 - The speed and the voice are the ones of the menu bar. **Mac Voice** in the reader's options reads with the
   system voice; the app also falls back to it when Pocket TTS fails. **Credits** lists the makers of the voices.
+
+A link opens from other apps and scripts too: `open "pocketreader://article?url=https%3A%2F%2Fexample.com%2Fpost"`.
 
 The texts are in `~/Library/Application Support/PocketReader/Library`, in the same format as the iPhone app.
 `ReaderCore/` is the text, EPUB, PDF, Markdown, chapter, page and word-timing code shared with the iPhone app

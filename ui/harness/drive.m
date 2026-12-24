@@ -1,8 +1,8 @@
 // Drives the library through its C header, on a CAMetalLayer of its own, with no window:
 //   drive LIB FIXTURES snap OUT.png SCENE WxH light|dark
-//   drive LIB FIXTURES check [controls|page|scenes|focus|reentry]
+//   drive LIB FIXTURES check [controls|page|scenes|focus|reentry|parts]
 //   drive LIB FIXTURES bench
-// BOOK=book-rtl.txt shows another text of FIXTURES. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
+// BOOK=parts.txt shows another text of FIXTURES, with its structure (parts-structure.json) if there is one; AT=0 its word. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
@@ -18,7 +18,7 @@
 
 #define FNS(X) X(pr_ui_create) X(pr_ui_destroy) X(pr_ui_resize) X(pr_ui_set_appearance) X(pr_ui_frame) X(pr_ui_pointer_move) \
     X(pr_ui_pointer_leave) X(pr_ui_pointer_down) X(pr_ui_pointer_up) X(pr_ui_scroll) X(pr_ui_show_chrome) X(pr_ui_rect) \
-    X(pr_ui_set_state) X(pr_ui_set_title_bar) X(pr_page_set_font) X(pr_page_set_text) X(pr_page_set_style) X(pr_page_set_word)
+    X(pr_ui_set_state) X(pr_ui_set_title_bar) X(pr_ui_set_colors) X(pr_page_set_fonts) X(pr_page_set_structure) X(pr_page_figure) X(pr_page_set_text) X(pr_page_set_style) X(pr_page_set_word)
 #define DECL(f) static typeof(f) *p_##f;
 FNS(DECL)
 
@@ -92,7 +92,14 @@ static void style(PRUi *ui, bool dark, float size) {
     PRColor text = dark ? (PRColor){ 1, 1, 1, .85f } : (PRColor){ 0, 0, 0, .85f };
     PRColor accent = dark ? (PRColor){ 1, .6196f, .0392f, 1 } : (PRColor){ .7608f, .251f, .051f, 1 };
     PRColor bg = dark ? (PRColor){ .1176f, .1176f, .1176f, 1 } : (PRColor){ 1, 1, 1, 1 };
-    p_pr_page_set_style(ui, size, text, accent, bg);
+    p_pr_ui_set_colors(ui, text, accent, bg);
+    // PAPER=1: a page with colours of its own, in a light window or a dark one.
+    if (getenv("PAPER")) {
+        text = (PRColor){ .29f, .23f, .16f, 1 };
+        bg = (PRColor){ .957f, .925f, .847f, 1 };
+        dark = false;
+    }
+    p_pr_page_set_style(ui, size, .4f, 660, dark, text, accent, bg);
 }
 
 /// The word at UTF-16 offset `at` or after it, and its sentence, as Swift sends them.
@@ -121,11 +128,15 @@ static Win open_window(const char *scene, float w, float h, bool dark, bool tap)
     p_pr_ui_set_appearance(win.ui, dark, false, false);
     p_pr_ui_set_title_bar(win.ui, 52, 78);
     style(win.ui, dark, 19);
-    if (!p_pr_page_set_font(win.ui, "/System/Library/Fonts/NewYork.ttf")) fprintf(stderr, "no New York\n");
+    const char *serif = "/System/Library/Fonts/NewYork.ttf", *italic = "/System/Library/Fonts/NewYorkItalic.ttf";
+    if (!p_pr_page_set_fonts(win.ui, serif, ".New York", italic, italic)) fprintf(stderr, "no New York\n");
     state(win.ui, scene);
     NSData *text = [book dataUsingEncoding:NSUTF8StringEncoding];
     p_pr_page_set_text(win.ui, text.bytes, text.length);
-    word(win.ui, 40000);
+    NSString *name = getenv("BOOK") ? @(getenv("BOOK")) : @"book.txt";
+    NSData *parts = file([name.stringByDeletingPathExtension stringByAppendingString:@"-structure.json"]);
+    if (parts) p_pr_page_set_structure(win.ui, parts.bytes, parts.length);
+    word(win.ui, getenv("AT") ? (NSUInteger)atoi(getenv("AT")) : MIN(40000, book.length - 1));
     return win;
 }
 /// Frames for `secs`, as a 60 Hz display link would call them.
@@ -356,7 +367,39 @@ static void check_scenes(void) {
     state(ui, "home");
     run(ui, .3);
     expect_click(ui, "continue-play", PR_EVENT_PLAY_ITEM, 0, "A");
+    expect_click(ui, "continue-book", PR_EVENT_SELECT, 0, "A");
     expect_click(ui, "tile-D", PR_EVENT_SELECT, 0, "D");
+    rect(ui, "tile-C", &r);
+    click_at(ui, r.x + 5, r.y + 5, 1);
+    expect_event(@"right click on a book", PR_EVENT_MENU, PR_MENU_ROW, "C");
+    expect_click(ui, "section-articles", PR_EVENT_SECTION, 1, NULL);
+    expect_click(ui, "section-stats", PR_EVENT_SECTION, 2, NULL);
+    state(ui, "home-queue");
+    run(ui, .1);
+    expect_click(ui, "queue-line", PR_EVENT_SECTION, 1, NULL);
+    state(ui, "articles");
+    run(ui, .3);
+    expect_click(ui, "section-books", PR_EVENT_SECTION, 0, NULL);
+    expect_click(ui, "filter-2", PR_EVENT_FILTER, 2, NULL);
+    expect_click(ui, "retry-Q2", PR_EVENT_ARTICLE_RETRY, 0, "Q2");
+    expect_click(ui, "remove-Q2", PR_EVENT_ARTICLE_REMOVE, 0, "Q2");
+    expect(!rect(ui, "retry-Q1", &r), @"an article on its way has no Retry");
+    expect_click(ui, "tile-P3", PR_EVENT_SELECT, 0, "P3");
+    p_pr_ui_resize(ui, 1400, 1400, 2);
+    state(ui, "stats");
+    run(ui, .1);
+    if (rect(ui, "heatmap", &r)) {
+        click_at(ui, r.x + r.width * 2.5f / 26, r.y + r.height * 3.5f / 7, 0);
+        expect_event(@"a day of the heatmap", PR_EVENT_STATS_DAY, 17, NULL);
+    } else expect(false, @"the heatmap is drawn");
+    expect_click(ui, "period-1", PR_EVENT_STATS_PERIOD, 1, NULL);
+    expect_click(ui, "stats-earlier", PR_EVENT_STATS_STEP, -1, NULL);
+    click(ui, "stats-later");
+    expect(event_n == 0, [@"no later than now: " stringByAppendingString:said()]);
+    expect_click(ui, "bar-3", PR_EVENT_STATS_BAR, 3, NULL);
+    p_pr_ui_resize(ui, 1400, 800, 2);
+    state(ui, "home");
+    run(ui, .1);
     expect_click(ui, "home", PR_EVENT_HOME, 0, NULL);
     // The sidebar: its button makes the next change slide; any other change lands at once.
     state(ui, "reading");
@@ -371,6 +414,58 @@ static void check_scenes(void) {
     state(ui, "reading");
     run(ui, .02);
     expect(rect(ui, "detail", &r) && r.x == 260, [NSString stringWithFormat:@"at once: %.1f", r.x]);
+    p_pr_ui_destroy(ui);
+}
+
+/// The parts of a structured text: pictures, notes, a picture still to be made and one that is gone.
+static void check_parts(void) {
+    setenv("BOOK", "parts.txt", 1);
+    setenv("AT", "0", 1);
+    book = [[NSString alloc] initWithData:file(@"parts.txt") encoding:NSUTF8StringEncoding];
+    event_n = 0;
+    PRUi *ui = open_window("reading", 1100, 3200, false, false).ui;
+    run(ui, .6);
+    int shown = 0, failed = 0;
+    for (int i = 0; i < event_n; i++) {
+        shown += events[i].kind == PR_EVENT_FIGURE_SHOWN && events[i].a == 3;
+        failed += events[i].kind == PR_EVENT_FIGURE_FAILED && events[i].a == 2;
+    }
+    expect(shown == 1 && failed == 1 && event_n == 2, [@"a picture to make and one that is gone are told once: " stringByAppendingString:said()]);
+    p_pr_page_figure(ui, 3, [fixtures stringByAppendingPathComponent:@"photo.png"].UTF8String);
+    p_pr_page_figure(ui, 99, NULL);
+    run(ui, .3);
+    // Look down the column for every kind of target.
+    int notes = 0, figures = 0, words = 0;
+    for (float y = 60; y < 3000; y += 6) for (float x = 360; x < 1040; x += 12) {
+        event_n = 0;
+        p_pr_ui_pointer_down(ui, x, y, 0);
+        p_pr_ui_pointer_up(ui, x, y, 0);
+        p_pr_ui_frame(ui, NULL);
+        for (int i = 0; i < event_n; i++) {
+            if (events[i].kind == PR_EVENT_NOTE) { notes |= 1 << events[i].a; expect(events[i].b == point(x, y), @"a note says where"); }
+            if (events[i].kind == PR_EVENT_FIGURE) figures |= 1 << events[i].a;
+            if (events[i].kind == PR_EVENT_WORD_CLICKED) {
+                words++;
+                if (events[i].a < 0 || events[i].a >= (int64_t)book.length) expect(false, @"a word click inside the text");
+            }
+        }
+    }
+    expect(notes == 3, [NSString stringWithFormat:@"both notes take a click: %d", notes]);
+    expect(figures == 15, [NSString stringWithFormat:@"every picture takes a click: %d", figures]);
+    expect(words > 500, [NSString stringWithFormat:@"the words still do: %d", words]);
+    // Another typeface, and none: the system's.
+    expect(p_pr_page_set_fonts(ui, "Georgia", "Georgia-Bold", "Georgia-Italic", "Georgia-BoldItalic"), @"Georgia");
+    run(ui, .1);
+    expect(!p_pr_page_set_fonts(ui, "NoSuchFont-Regular", NULL, NULL, NULL), @"a font that is not there");
+    expect(p_pr_page_set_fonts(ui, NULL, NULL, NULL, NULL), @"the system's sans");
+    run(ui, .1);
+    state(ui, "missing-images");
+    run(ui, .1);
+    expect_click(ui, "retry-images", PR_EVENT_RETRY_IMAGES, 0, NULL);
+    state(ui, "fetching-images");
+    run(ui, .1);
+    click(ui, "retry-images");
+    expect(event_n == 0, [@"not while they are fetched: " stringByAppendingString:said()]);
     p_pr_ui_destroy(ui);
 }
 
@@ -564,6 +659,7 @@ int main(int argc, char **argv) {
             if (!*part || !strcmp(part, "scenes")) check_scenes();
             if (!*part || !strcmp(part, "focus")) check_focus();
             if (!*part || !strcmp(part, "reentry")) check_reentry();
+            if (!*part || !strcmp(part, "parts")) check_parts();
             printf("%s %s: %d passed, %d failed\n", bad ? "FAIL" : "ok", part, good, bad);
             return bad != 0;
         }
