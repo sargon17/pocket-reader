@@ -10,9 +10,10 @@ The C interface is `c/include/pocket_reader_ui.h`; this file describes the JSON 
 | Sidebar: the Library row (the home view), rows with cover, title, author, detail; a grey selection; "No texts"; Paste and Open File… in a bar at its bottom | The `NSWindow`, its title (for ⌘-Tab, Mission Control, VoiceOver), the traffic lights, an empty unified toolbar that makes the title bar as tall as the header |
 | The sidebar toggle, the first control of the header (always there), the sidebar's slide | Whether the sidebar shows (`sidebarShown`, UserDefaults "sidebarShown"), ⌃⌘S, View > Show/Hide Sidebar |
 | Focus while listening: the timer, the fades, the progress line, the zones | `chromeHeld` (menu, panel, sheet, window not key) and `pr_ui_show_chrome` on every key |
-| Home view (no text selected): the Continue card (the first item started and not finished, with Play) and the shelf of covers; the empty state when there are no texts | `NSOpenPanel`, the drop destination, the refusal and delete `NSAlert` sheets |
+| Home view (no text selected): Books (the book you are in, lying on the page with Play, and the shelf), Articles (the queue, the filters, the posters), Stats (today, the heatmap, the history, the totals); the empty state when there are no texts | `NSOpenPanel`, the drop destination, the refusal and delete `NSAlert` sheets; every number and label of the statistics |
 | Reader header: title, subtitle, Contents and Options buttons | Native `NSMenu`s for PR_MENU_* (speed, show, options, row, chapter) at the given point |
-| Page (as in the spike), One Word, Cover views | Every keyboard shortcut (Space, ←, →, ⌘[, ⌘], M, ⌘+, ⌘−, ⌘1–3, ⌘T, ⌘V, ⌘O, Delete, Esc) |
+| Page (headings, lists, quotes, code, emphasis, note marks, pictures), One Word, Cover views | The note's popover (`NSPopover`) and the large picture (Quick Look), on PR_EVENT_NOTE and PR_EVENT_FIGURE; the picture files |
+| | Every keyboard shortcut (Space, ←, →, ⌘[, ⌘], M, ⌘+, ⌘−, ⌘1–3, ⌘T, ⌘V, ⌘O, Delete, Esc) |
 | Notice capsule and "Back to the Word" capsule | `Books`, `Reader`, `Library`, `BookSpeaker`, media keys, Now Playing |
 | Control bar: scrubber, page label, voice, back, play, forward, show, speed, time left | Formatting every label (strings arrive ready to show) |
 | Contents panel (overlay, anchored under the Contents button) and the Credits overlay | Sending state and the word; acting on events |
@@ -57,7 +58,8 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
 {
   "items": [
     { "id": "UUID", "title": "Pride and Prejudice", "author": "Jane Austen", "detail": "12% · 5 h 10 min left",
-      "cover": "/abs/path/cover.jpg", "progress": 0.12 }
+      "cover": "/abs/path/cover.jpg", "progress": 0.12, "hue": 0.31, "article": false, "shown": true,
+      "publisher": "", "number": "", "line": "", "picture": null }
   ],
   "selection": "UUID",
   "importing": false,
@@ -84,6 +86,8 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
     "notice": null,
     "hasPreviousChapter": true,
     "hasNextChapter": true,
+    "missingImages": false,
+    "fetchingImages": false,
     "contents": {
       "open": false,
       "numbers": [ { "value": "58", "label": "of 489 pages" }, { "value": "12", "label": "read today" }, { "value": "40", "label": "pages an hour" } ],
@@ -91,6 +95,25 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
       "empty": "No chapters in this text."
     }
   },
+  "home": {
+    "section": "books",
+    "counts": ["Reading 1", "Up next 3", "Finished 2"],
+    "filters": ["All", "Unread", "Reading", "Finished"], "filter": 0,
+    "queue": [ { "id": "UUID", "host": "example.com", "note": "Importing article…", "failed": false } ],
+    "queueLine": null,
+    "empty": null,
+    "stats": {
+      "minutes": "12", "minutesLabel": "min today",
+      "facts": [ { "value": "8", "label": "Pages today" } ],
+      "empty": null,
+      "heat": [0, 1, 4, 5], "today": 2, "picked": -1, "dayLine": "Click a day",
+      "periods": ["Week", "Month", "Year"], "period": 0, "canBack": true, "canForward": false,
+      "range": "21–27 Dec 2026", "line": "Daily average · 9 min", "dots": true,
+      "bars": [ { "letter": "M", "minutes": 12, "current": true, "picked": false } ],
+      "totals": [], "texts": [], "textsEmpty": "", "all": []
+    }
+  },
+  "stage": "/abs/path/Resources/Stage",
   "credits": null,
   "sidebarShown": true,
   "chromeHeld": false
@@ -99,6 +122,15 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
 
 - `author`, `cover`, `selection`, `reader`, `notice`, `credits` may be null. `cover` null: Blood draws a
   plain cover with the title (as `CoverView` does for a text without one). Covers are JPEG or PNG files.
+- An item with `article` true is a poster in Articles (`publisher`, `number`, `line`, `picture`, the
+  article's first picture); everything else is a book. `shown`: it passes the filter. `hue` (0 to 1, the
+  same for the same title) colours a poster and a book without a cover.
+- `home` null: the library is empty and `empty` shows. `home.empty`: what a section with nothing in it
+  says. `queueLine`: what Books and Stats say of the articles on their way in.
+- `stats.heat`: the days week by week, 0 nothing, 1 to 4 more, 5 not come yet. `dots`: a week is drawn as
+  dots of five minutes; a month and a year as bars.
+- `stage`: the folder of the baked layers (`Cloth.png`, `Cover.png`, …) of the book that lies on the page.
+- `reader.missingImages`: the header offers to fetch an article's missing pictures again.
 - `look`: "page" | "word" | "cover". `before`, `letter`, `after`: `word` split at its focus letter by
   Swift (`Words.focusIndex`); Blood only measures them.
 - `follows`: whether the page keeps the word on the reading line, the one source of truth. A hand
@@ -110,12 +142,41 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
 - `chromeHeld`: a native menu, the open panel or a sheet is up, or the window is not key: the reader's
   header and control bar stay (missing: false).
 - `credits`: the credits text (plain, paragraphs separated by blank lines) while the overlay is open.
-- The page text, text size and the word being read come through `pr_page_*`, not this JSON.
+- The page text, its structure, its look and the word being read come through `pr_page_*`, not this JSON.
 - Unknown keys are ignored; Swift may add keys without breaking Blood.
+
+## Structure JSON (`pr_page_set_structure`)
+
+Sent once after the text. A paragraph's number is `row`; `at` and `len` are UTF-16 units in it. Each list
+is in the order of the text.
+
+```json
+{
+  "blocks": [ { "row": 0, "role": "heading", "level": 1, "quote": 0, "continued": false },
+              { "row": 3, "role": "item", "level": 1, "marker": "2.", "quote": 0, "continued": false } ],
+  "runs": [ { "row": 1, "at": 4, "len": 5, "style": 3 } ],
+  "notes": [ { "row": 1, "at": 9, "label": "1" } ],
+  "figures": [ { "row": 2, "w": 640, "h": 480, "path": "/abs/path/1.jpg", "ready": false } ]
+}
+```
+
+- `role`: "body" | "heading" (`level` 1 to 4) | "item" (`level` 1 to 3, `marker`) | "code" | "mono" (code
+  whose spaces matter) | "caption". `quote`: how many quotes it is in. A paragraph without a block is body text.
+- `style` adds up 1 italic, 2 bold, 4 code, 8 raised, 16 lowered.
+- A picture stands above paragraph `row`, or below the last one. When one that is not `ready` comes near the
+  screen, Blood sends PR_EVENT_FIGURE_SHOWN once and Swift answers with `pr_page_figure`. Only pictures near
+  the screen are loaded.
+
+## Colours
+
+There are two sets: `pr_ui_set_colors` for the window (sidebar, library, panels) and the colours of
+`pr_page_set_style` for the reader (its page, header and bar), so that a paper or dark page can stand in a
+light window. When one is dark and the other light, the reader's bars are solid: the blur would pull the
+sidebar's colour in.
 
 ## VoiceOver
 
 Blood keeps its own accessibility tree to itself; Swift exposes the main controls as
 `NSAccessibilityElement`s. Their frames come from `pr_ui_rect` (where each control was drawn in the
 last frame, by its key: `sidebar-toggle`, `paste`, `open`, `row-<id>`, `contents`, `options`, `voice`, `back`, `play`,
-`forward`, `show`, `speed`); a control that was not drawn is left out.
+`forward`, `show`, `speed`; the rest, such as `section-articles` and `tile-<id>`, are listed at `pr_ui_rect` in the header); a control that was not drawn is left out.
