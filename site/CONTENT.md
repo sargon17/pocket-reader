@@ -1,4 +1,4 @@
-# Pocket Reader — Website Plan & Copy (v0.3.0)
+# Pocket Reader — Website Plan & Copy (v0.4.0)
 
 Target URL: `pocket-reader.tymofyeyev.com`
 Format: One-page static macOS app download website (monochrome on pure black, one accent of light, generous space, live interactive Word Reader demo).
@@ -90,7 +90,7 @@ no second download button. The licences require the credits; they sit behind "Cr
 
 - **AI writes faster than you read. Catch up.**
   Highlight text, press ⌥Esc, and hear it at up to 2× while you follow every word.
-  Free. Apple chip, macOS 14 or later.
+  Free. Apple chip, macOS 14.4 or later.
   Free. Open this page on your Mac to download it.
   Average reader 240 words a minute Pocket Reader at 2× 340
 - **Works in any app. Works offline. Nothing leaves your Mac.**
@@ -102,7 +102,7 @@ no second download button. The licences require the credits; they sit behind "Cr
   340 is our own test. Adults read non-fiction at 238 words a minute on average.
   Made by Mykhaylo Tymofyeyev
 - **Credits**
-  Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).
+  Built with Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, Blood, and Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0). The optional Blue voices are BlueTTS (MIT; its audio decoder is under OpenRAIL-M, with use restrictions). Voice recordings come from VCTK and other free-licence datasets (CC BY 4.0, CC0).
 
 ---
 
@@ -122,10 +122,10 @@ no second download button. The licences require the credits; they sit behind "Cr
 | Top Bar / Hero / Download / FAQ / Footer | "Source on GitHub" / "source code is public on GitHub" (`https://github.com/sargon17/pocket-reader`), no "open source" claim | Public on GitHub; no licence chosen yet. |
 | Hero / How it works | Highlight text in any app, press `⌥Esc` (Option + Escape), speaks aloud; press `⌥Esc` again to stop | Verified app behaviour. |
 | Hero / How it works / Local | The voice starts right away (first audio in 0.1 to 0.2 seconds) | Verified brief fact list. |
-| Hero / Download / FAQ | Free; v0.3.0; macOS 14 or later; Apple Silicon (M1 or newer); about 180 MB | Verified v0.3.0 release specs (`PocketReader-0.3.0.dmg`, 180,314,186 bytes). |
+| Hero / Download / FAQ | Free; v0.4.0; macOS 14.4 or later; Apple Silicon (M1 or newer); about 120 MB | Verified v0.4.0 release specs (`PocketReader-0.4.0.dmg`, 119,576,200 bytes). |
 | Hero / Word Reader / FAQ | Word Reader: floating solid 600×190 panel, one word at a time, focus letter held at 40% from the left, other letters dimmed, back one sentence / pause / stop, floats over any app without taking keyboard focus, off until enabled in `⋯` menu | Verified from `WordPanel.swift`, `WordTimeline.swift`, and brief. |
 | Word Reader / Download / FAQ | Optional 205 MB word-timing model fetched on first enable, runs locally, audio and text stay on Mac, removable from same menu | Verified v0.3.0 brief. |
-| Local / FAQ | Reading needs no internet; optional voices (18 × 2–4 MB, Michael built in, 19 total) and optional 205 MB word-timing model are the only network use | Verified v0.3.0 brief. |
+| Local / FAQ | Reading needs no internet; optional Pocket TTS voices (18 × 2–4 MB, Michael built in, 19 total), the optional Blue voices (15 in one 86 MB download), the optional 205 MB word-timing model and web articles you add are the only network use | v0.3.0 brief, plus the v0.4.0 code. |
 | Local / How it works | Playback speed 1.0× to 2.0× with natural pitch; Word Reader follows audio clock at every speed | Verified app behaviour. |
 | Download / FAQ | Only Accessibility permission asked on first launch | Verified app behaviour. |
 | Footer | Made by Mykhaylo Tymofyeyev (`https://tymofyeyev.com`); Kyutai's Pocket TTS (CC BY 4.0 weights), PocketTTS.cpp, ONNX Runtime, Meta's MMS forced aligner (CC BY-NC 4.0, non-commercial) run by audio.cpp (Apache-2.0); VCTK and free-licence datasets (CC BY 4.0, CC0) | Verified credits list. |
