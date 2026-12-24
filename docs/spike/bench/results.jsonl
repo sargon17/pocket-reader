@@ -1,0 +1,75 @@
+{"label": "python-4.0.1", "run": 1, "cold_start_s": 5.422}
+{"label": "python-4.0.1", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.109, "total_s": 0.68, "audio_s": 5.16, "rtf_x": 7.59, "peak_rss_mb": 981}
+{"label": "python-4.0.1", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.037, "total_s": 3.703, "audio_s": 28.92, "rtf_x": 7.81, "peak_rss_mb": 981}
+{"label": "python-4.0.1", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.046, "total_s": 17.814, "audio_s": 113.08, "rtf_x": 6.35, "peak_rss_mb": 1066}
+{"label": "python-4.0.1", "run": 1, "peak_rss_mb": 1066}
+{"label": "python-4.0.1", "run": 2, "cold_start_s": 4.1}
+{"label": "python-4.0.1", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.064, "total_s": 0.709, "audio_s": 5.72, "rtf_x": 8.07, "peak_rss_mb": 1015}
+{"label": "python-4.0.1", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.037, "total_s": 3.746, "audio_s": 28.44, "rtf_x": 7.59, "peak_rss_mb": 1015}
+{"label": "python-4.0.1", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.037, "total_s": 15.576, "audio_s": 112.6, "rtf_x": 7.23, "peak_rss_mb": 1015}
+{"label": "python-4.0.1", "run": 2, "peak_rss_mb": 1015}
+{"label": "python-4.0.1", "run": 3, "cold_start_s": 5.517}
+{"label": "python-4.0.1", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.087, "total_s": 1.032, "audio_s": 5.16, "rtf_x": 5.0, "peak_rss_mb": 1007}
+{"label": "python-4.0.1", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.058, "total_s": 4.743, "audio_s": 27.64, "rtf_x": 5.83, "peak_rss_mb": 1007}
+{"label": "python-4.0.1", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.044, "total_s": 18.398, "audio_s": 111.32, "rtf_x": 6.05, "peak_rss_mb": 1007}
+{"label": "python-4.0.1", "run": 3, "peak_rss_mb": 1007}
+{"label": "cpp-int8", "run": 1, "cold_start_s": 0.373}
+{"label": "cpp-int8", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.047, "total_s": 0.408, "audio_s": 5.04, "rtf_x": 12.35, "peak_rss_mb": 429}
+{"label": "cpp-int8", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.02, "total_s": 2.322, "audio_s": 27.12, "rtf_x": 11.68, "peak_rss_mb": 570}
+{"label": "cpp-int8", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.021, "total_s": 11.59, "audio_s": 115.44, "rtf_x": 9.96, "peak_rss_mb": 605}
+{"label": "cpp-int8", "run": 1, "peak_rss_mb": 605}
+{"label": "cpp-int8", "run": 2, "cold_start_s": 0.313}
+{"label": "cpp-int8", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.039, "total_s": 0.57, "audio_s": 5.36, "rtf_x": 9.41, "peak_rss_mb": 428}
+{"label": "cpp-int8", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.035, "total_s": 2.529, "audio_s": 26.16, "rtf_x": 10.35, "peak_rss_mb": 540}
+{"label": "cpp-int8", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.027, "total_s": 10.876, "audio_s": 113.84, "rtf_x": 10.47, "peak_rss_mb": 691}
+{"label": "cpp-int8", "run": 2, "peak_rss_mb": 691}
+{"label": "cpp-int8", "run": 3, "cold_start_s": 0.301}
+{"label": "cpp-int8", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.027, "total_s": 0.424, "audio_s": 5.28, "rtf_x": 12.46, "peak_rss_mb": 434}
+{"label": "cpp-int8", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.025, "total_s": 2.286, "audio_s": 27.84, "rtf_x": 12.18, "peak_rss_mb": 545}
+{"label": "cpp-int8", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.026, "total_s": 9.681, "audio_s": 114.88, "rtf_x": 11.87, "peak_rss_mb": 648}
+{"label": "cpp-int8", "run": 3, "peak_rss_mb": 648}
+{"label": "cpp-int8-2threads", "run": 1, "cold_start_s": 0.347}
+{"label": "cpp-int8-2threads", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.051, "total_s": 0.674, "audio_s": 5.6, "rtf_x": 8.3, "peak_rss_mb": 421}
+{"label": "cpp-int8-2threads", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.041, "total_s": 3.431, "audio_s": 26.8, "rtf_x": 7.81, "peak_rss_mb": 486}
+{"label": "cpp-int8-2threads", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.042, "total_s": 14.189, "audio_s": 114.88, "rtf_x": 8.1, "peak_rss_mb": 486}
+{"label": "cpp-int8-2threads", "run": 1, "peak_rss_mb": 486}
+{"label": "cpp-int8-2threads", "run": 2, "cold_start_s": 0.315}
+{"label": "cpp-int8-2threads", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.042, "total_s": 0.667, "audio_s": 5.28, "rtf_x": 7.92, "peak_rss_mb": 421}
+{"label": "cpp-int8-2threads", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.041, "total_s": 2.656, "audio_s": 27.28, "rtf_x": 10.27, "peak_rss_mb": 654}
+{"label": "cpp-int8-2threads", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.033, "total_s": 11.369, "audio_s": 112.48, "rtf_x": 9.89, "peak_rss_mb": 663}
+{"label": "cpp-int8-2threads", "run": 2, "peak_rss_mb": 663}
+{"label": "cpp-int8-2threads", "run": 3, "cold_start_s": 0.45}
+{"label": "cpp-int8-2threads", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.053, "total_s": 0.694, "audio_s": 5.44, "rtf_x": 7.83, "peak_rss_mb": 420}
+{"label": "cpp-int8-2threads", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.043, "total_s": 2.931, "audio_s": 27.6, "rtf_x": 9.42, "peak_rss_mb": 563}
+{"label": "cpp-int8-2threads", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.038, "total_s": 12.163, "audio_s": 114.32, "rtf_x": 9.4, "peak_rss_mb": 564}
+{"label": "cpp-int8-2threads", "run": 3, "peak_rss_mb": 564}
+{"label": "cpp-fp32", "run": 1, "cold_start_s": 0.497}
+{"label": "cpp-fp32", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.057, "total_s": 0.988, "audio_s": 6.0, "rtf_x": 6.08, "peak_rss_mb": 684}
+{"label": "cpp-fp32", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.068, "total_s": 4.415, "audio_s": 27.04, "rtf_x": 6.12, "peak_rss_mb": 688}
+{"label": "cpp-fp32", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.042, "total_s": 18.656, "audio_s": 111.6, "rtf_x": 5.98, "peak_rss_mb": 700}
+{"label": "cpp-fp32", "run": 1, "peak_rss_mb": 700}
+{"label": "cpp-fp32", "run": 2, "cold_start_s": 0.53}
+{"label": "cpp-fp32", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.06, "total_s": 0.844, "audio_s": 5.84, "rtf_x": 6.92, "peak_rss_mb": 684}
+{"label": "cpp-fp32", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.045, "total_s": 3.976, "audio_s": 28.32, "rtf_x": 7.12, "peak_rss_mb": 690}
+{"label": "cpp-fp32", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.043, "total_s": 17.893, "audio_s": 114.72, "rtf_x": 6.41, "peak_rss_mb": 691}
+{"label": "cpp-fp32", "run": 2, "peak_rss_mb": 691}
+{"label": "cpp-fp32", "run": 3, "cold_start_s": 1.11}
+{"label": "cpp-fp32", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.101, "total_s": 1.247, "audio_s": 5.6, "rtf_x": 4.49, "peak_rss_mb": 585}
+{"label": "cpp-fp32", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.059, "total_s": 4.858, "audio_s": 28.56, "rtf_x": 5.88, "peak_rss_mb": 596}
+{"label": "cpp-fp32", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.065, "total_s": 17.376, "audio_s": 111.2, "rtf_x": 6.4, "peak_rss_mb": 608}
+{"label": "cpp-fp32", "run": 3, "peak_rss_mb": 608}
+{"label": "cpp-mixed", "run": 1, "cold_start_s": 0.525}
+{"label": "cpp-mixed", "run": 1, "text": "short", "first_request": true, "ttfa_s": 0.055, "total_s": 1.028, "audio_s": 6.24, "rtf_x": 6.07, "peak_rss_mb": 632}
+{"label": "cpp-mixed", "run": 1, "text": "paragraph", "first_request": false, "ttfa_s": 0.058, "total_s": 4.005, "audio_s": 29.28, "rtf_x": 7.31, "peak_rss_mb": 640}
+{"label": "cpp-mixed", "run": 1, "text": "five", "first_request": false, "ttfa_s": 0.038, "total_s": 14.089, "audio_s": 117.84, "rtf_x": 8.36, "peak_rss_mb": 651}
+{"label": "cpp-mixed", "run": 1, "peak_rss_mb": 651}
+{"label": "cpp-mixed", "run": 2, "cold_start_s": 0.438}
+{"label": "cpp-mixed", "run": 2, "text": "short", "first_request": true, "ttfa_s": 0.076, "total_s": 0.702, "audio_s": 5.76, "rtf_x": 8.21, "peak_rss_mb": 630}
+{"label": "cpp-mixed", "run": 2, "text": "paragraph", "first_request": false, "ttfa_s": 0.04, "total_s": 3.392, "audio_s": 29.2, "rtf_x": 8.61, "peak_rss_mb": 637}
+{"label": "cpp-mixed", "run": 2, "text": "five", "first_request": false, "ttfa_s": 0.04, "total_s": 16.446, "audio_s": 116.72, "rtf_x": 7.1, "peak_rss_mb": 640}
+{"label": "cpp-mixed", "run": 2, "peak_rss_mb": 640}
+{"label": "cpp-mixed", "run": 3, "cold_start_s": 0.458}
+{"label": "cpp-mixed", "run": 3, "text": "short", "first_request": true, "ttfa_s": 0.047, "total_s": 0.937, "audio_s": 5.76, "rtf_x": 6.14, "peak_rss_mb": 631}
+{"label": "cpp-mixed", "run": 3, "text": "paragraph", "first_request": false, "ttfa_s": 0.075, "total_s": 4.223, "audio_s": 27.92, "rtf_x": 6.61, "peak_rss_mb": 636}
+{"label": "cpp-mixed", "run": 3, "text": "five", "first_request": false, "ttfa_s": 0.042, "total_s": 16.508, "audio_s": 119.52, "rtf_x": 7.24, "peak_rss_mb": 648}
+{"label": "cpp-mixed", "run": 3, "peak_rss_mb": 648}
