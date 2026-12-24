@@ -18,9 +18,12 @@ void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_
 void pr_ui_show_chrome(PRUi *ui) {}
 uint32_t pr_ui_cursor(PRUi *ui) { return PR_CURSOR_ARROW; }
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out) { return false; }
-bool pr_page_set_font(PRUi *ui, const char *path) { return false; }
+bool pr_page_set_fonts(PRUi *ui, const char *regular, const char *bold, const char *italic, const char *bold_italic) { return false; }
+void pr_page_set_structure(PRUi *ui, const uint8_t *json, size_t len) {}
+void pr_page_figure(PRUi *ui, int64_t index, const char *path) {}
+void pr_ui_set_colors(PRUi *ui, PRColor text, PRColor accent, PRColor background) {}
 void pr_page_set_text(PRUi *ui, const uint8_t *utf8, size_t len) {}
-void pr_page_set_style(PRUi *ui, float text_size, PRColor text, PRColor accent, PRColor background) {}
+void pr_page_set_style(PRUi *ui, float text_size, float line_spacing, float column, bool dark, PRColor text, PRColor accent, PRColor background) {}
 void pr_page_set_word(PRUi *ui, int64_t offset, int64_t length, int64_t sentence_start, int64_t sentence_end) {}
 void pr_ui_set_state(PRUi *ui, const uint8_t *json, size_t len) {}
 void pr_ui_set_title_bar(PRUi *ui, float height, float traffic_lights_width) {}

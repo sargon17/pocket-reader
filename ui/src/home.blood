@@ -1,0 +1,244 @@
+/// The library's page, when no text is open: Books, Articles and Stats as three big words, and what the
+/// chosen one holds. Books lie cover up as on a table; articles are flat posters.
+namespace pr
+
+const HEADING: f32 = 30.0
+
+/// The small label of the library: monospaced capitals.
+fn label_ink(color: ui.Color) -> Ink { Ink { face: ui.FACE_MONO, size: 10.5, color } }
+
+fn label(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, color: ui.Color) {
+    line(mut v, key, std.text.upper(text), w, label_ink(color))
+}
+
+/// A word you press: a filter, a period, an action.
+fn word_button(mut v: ui.View<Msg>, p: Pal, key: str, text: str, chosen: bool, move msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center }) { mut v => label(mut v, "text", text, .Hug, if chosen { p.ink } else { p.secondary }) }
+    v.on_click(move msg)
+}
+
+fn word_button_ix(mut v: ui.View<Msg>, p: Pal, i: u64, text: str, chosen: bool, move msg: Msg) {
+    v.row_ix(i, ui.Box { w: .Hug, h: .Fixed(26.0), align: .Center }) { mut v => label(mut v, "text", text, .Hug, if chosen { p.ink } else { p.secondary }) }
+    v.on_click(move msg)
+}
+
+fn home(mut v: ui.View<Msg>, a: App, p: Pal, h: Home) {
+    let shelf = a.shelf()
+    v.col("home", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: a.header(), right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: (a.page.pane_w - shelf.width) / 2.0, top: 22.0, right: 0.0, bottom: 48.0 } }) { mut v =>
+            v.col("column", ui.Box { w: .Fixed(shelf.width), gap: 20.0 }) { mut v =>
+                v.row("sections", ui.Box { gap: 22.0 }) { mut v =>
+                    section_word(mut v, p, "section-books", "Books", 0, h.section == .Books)
+                    section_word(mut v, p, "section-articles", "Articles", 1, h.section == .Articles)
+                    section_word(mut v, p, "section-stats", "Stats", 2, h.section == .Stats)
+                }
+                if h.queue_line is .Some(text) {
+                    // Articles on their way in, or failed, are in plain sight in every section.
+                    word_button(mut v, p, "queue-line", text, true, .Number { kind: EVENT_SECTION, a: 1 })
+                }
+                match h.section {
+                    .Books => books(mut v, a, p, h, shelf)
+                    .Articles => articles(mut v, a, p, h, shelf)
+                    .Stats => { if h.stats is .Some(s) { stats(mut v, a, p, s, fmin(shelf.width, 640.0)) } }
+                }
+            }
+        }
+    }
+}
+
+fn section_word(mut v: ui.View<Msg>, p: Pal, key: str, text: str, n: i64, chosen: bool) {
+    v.row(key, ui.Box { w: .Hug }) { mut v =>
+        line(mut v, "text", text, .Hug, Ink { face: ui.FACE_BOLD, size: HEADING, color: if chosen { p.ink } else { p.tertiary } })
+    }
+    v.on_click(.Number { kind: EVENT_SECTION, a: n })
+}
+
+fn nothing(mut v: ui.View<Msg>, p: Pal, text: str, w: f32) {
+    lines(mut v, "nothing", text, w, 4.0, Ink { face: ui.FACE_REGULAR, size: 15.0, color: p.secondary })
+}
+
+// MARK: Books
+
+fn books(mut v: ui.View<Msg>, a: App, p: Pal, h: Home, shelf: Shelf) {
+    if a.continued() is .Some(i) { stage(mut v, a, p, i, shelf.width) }
+    if h.empty is .Some(text) {
+        nothing(mut v, p, text, shelf.width)
+        return
+    }
+    v.row("counts", ui.Box { gap: 18.0 }) { mut v =>
+        for i in 0..h.counts.len() { v.row_ix(i, ui.Box { w: .Hug }) { mut v => label(mut v, "text", h.counts[i], .Hug, p.secondary) } }
+    }
+    let tiles = a.tiles()
+    let n = tiles.len()
+    v.col("shelf", ui.Box { gap: 18.0 }) { mut v =>
+        for r in 0..(n + shelf.columns - 1) / shelf.columns {
+            v.row_ix(r, ui.Box { gap: shelf.gap }) { mut v =>
+                for c in 0..shelf.columns {
+                    let k = r * shelf.columns + c
+                    if k < n { tile(mut v, a, p, tiles[k], shelf.tile) }
+                }
+            }
+        }
+    }
+}
+
+/// A lying book's picture, or an empty place of its size until it is there.
+fn lying(mut v: ui.View<Msg>, art: Art, w: f32, h: f32) {
+    if art.state == ART_READY { v.image("book", ui.Size { w, h }, ui.ImageId { raw: art.slot }) } else { v.spacer("book", .Fixed(w), .Fixed(h)) }
+}
+
+/// The book being read, lying with a ribbon at your place, and beside it how far you are and Play.
+fn stage(mut v: ui.View<Msg>, a: App, p: Pal, i: u64, width: f32) {
+    let w = fmax(width - STAGE_W - 36.0, 120.0)
+    v.row("continue", ui.Box { w: .Fill, gap: 36.0, align: .Center }) { mut v =>
+        v.row("book", ui.Box { w: .Fixed(STAGE_W), h: .Fixed(STAGE_H) }) { mut v => lying(mut v, a.arts.continued, STAGE_W, STAGE_H) }
+        v.on_click(.Select(a.model.items[i].id.clone()))
+        v.col("lines", ui.Box { w: .Fixed(w), gap: 6.0 }) { mut v =>
+            lines(mut v, "title", a.model.items[i].title, w, 3.0, Ink { face: ui.FACE_BOLD, size: 24.0, color: p.ink })
+            if a.model.items[i].author is .Some(author) {
+                line(mut v, "author", author, .Fill, Ink { face: ui.FACE_REGULAR, size: 14.0, color: p.secondary })
+            }
+            v.spacer("above", .Fill, .Fixed(8.0))
+            v.row("far", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                let share = fclamp(a.model.items[i].progress.to_f32(), 0.0, 1.0)
+                v.canvas("ring", ui.Size { w: 22.0, h: 22.0 }) { mut c, _ =>
+                    let at = ui.canvas.Pt.new(11.0, 11.0)
+                    c.arc(at, 9.0, 0.0, 6.2831, ui.canvas.StrokeStyle { width: 2.5, ink: p.fill(0.12) })
+                    c.arc(at, 9.0, -1.5708, -1.5708 + 6.2831 * share, ui.canvas.StrokeStyle { width: 2.5, ink: p.accent })
+                }
+                label(mut v, "detail", a.model.items[i].detail, .Fill, p.secondary)
+            }
+            v.spacer("below", .Fill, .Fixed(10.0))
+            let play = v.style(ui.Style { radius: 15.0, bg: .Some(p.label), hover_bg: .Some(p.ink) })
+            v.row("play", ui.Box { style: play, w: .Hug, h: .Fixed(30.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                v.system_symbol("glyph", "play.fill", 12.0, 11.0, 1, .Color { color: p.page })
+                line(mut v, "text", "Play", .Hug, Ink { face: ui.FACE_MEDIUM, size: 13.0, color: p.page })
+            }
+            v.on_click(.PlayItem(a.model.items[i].id.clone()))
+        }
+    }
+}
+
+/// A book on the table: its picture, title and how far. A click opens it; a right click is its menu.
+fn tile(mut v: ui.View<Msg>, a: App, p: Pal, i: u64, w: f32) {
+    // The book fills seven tenths of its picture: the words below keep to its edges.
+    let side = std.f32.round(w * 0.14)
+    let inner = w - 2.0 * side
+    v.col_ix(i, ui.Box { w: .Fixed(w) }) { mut v =>
+        let art = if i < a.arts.tiles.len() { a.arts.tiles[i] } else { Art { state: ART_PENDING } }
+        lying(mut v, art, w, book_height(w))
+        v.col("words", ui.Box { w: .Fixed(w), gap: 3.0, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+            lines(mut v, "title", a.model.items[i].title, inner, 2.0, Ink { face: ui.FACE_MEDIUM, size: 12.0, color: p.label })
+            line(mut v, "detail", a.model.items[i].detail, .Fill, Ink { face: ui.FACE_TABULAR_MONO, size: 11.0, color: p.tertiary })
+        }
+    }
+    v.on_click(.Select(a.model.items[i].id.clone()))
+}
+
+// MARK: Articles
+
+fn articles(mut v: ui.View<Msg>, a: App, p: Pal, h: Home, shelf: Shelf) {
+    v.row("filters", ui.Box { gap: 20.0 }) { mut v =>
+        for i in 0..h.filters.len() { word_button_ix(mut v, p, i, h.filters[i], h.filter == i, .Number { kind: EVENT_FILTER, a: i.to_i64() }) }
+    }
+    hairline(mut v, "line", p)
+    if h.queue.len() > 0 {
+        v.col("queue", ui.Box { gap: 14.0 }) { mut v =>
+            for i in 0..h.queue.len() { waiting(mut v, p, h.queue[i], i, shelf.width) }
+        }
+    }
+    if h.empty is .Some(text) { nothing(mut v, p, text, shelf.width) }
+    let tiles = a.tiles()
+    v.row("posters", ui.Box { gap: shelf.gap }) { mut v =>
+        for c in 0..shelf.columns {
+            // Every second column starts a little lower.
+            v.col_ix(c, ui.Box { w: .Fixed(shelf.tile), gap: shelf.gap, pad: ui.Insets { left: 0.0, top: if c % 2 == 1 { 14.0 } else { 0.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
+                let k = c
+                while k < tiles.len() {
+                    poster(mut v, a, tiles[k], shelf.tile)
+                    k += shelf.columns
+                }
+            }
+        }
+    }
+}
+
+/// An article on its way in, or one that failed.
+fn waiting(mut v: ui.View<Msg>, p: Pal, q: Queued, i: u64, w: f32) {
+    v.col_ix(i, ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        line(mut v, "host", q.host, .Fill, Ink { face: ui.FACE_BOLD, size: 16.0, color: p.ink })
+        if q.failed {
+            lines(mut v, "why", q.note, w, 3.0, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.secondary })
+            v.row("buttons", ui.Box { gap: 20.0 }) { mut v =>
+                word_button(mut v, p, "retry", "Retry", true, .Named { kind: EVENT_ARTICLE_RETRY, id: q.id.clone() })
+                word_button(mut v, p, "remove", "Remove", true, .Named { kind: EVENT_ARTICLE_REMOVE, id: q.id.clone() })
+            }
+        } else {
+            label(mut v, "note", q.note, .Fill, p.secondary)
+        }
+        v.spacer("space", .Fill, .Fixed(8.0))
+        hairline(mut v, "line", p)
+    }
+}
+
+const POSTER_INK: [u8; 3] = [23, 22, 21]
+
+/// The flat colours of the posters: orange, cream, blue, yellow.
+fn poster_color(hue: f64) -> ui.Color {
+    let n = std.f64.floor(hue * 1000.0).to_u64() % 4
+    if n == 0 { ui.Color.srgb(242, 101, 45, 1.0) } else if n == 1 { ui.Color.srgb(246, 241, 226, 1.0) }
+    else if n == 2 { ui.Color.srgb(163, 183, 237, 1.0) } else { ui.Color.srgb(233, 185, 59, 1.0) }
+}
+
+/// A flat poster on coloured paper: the publisher and a number, the picture, the title, the state.
+fn poster(mut v: ui.View<Msg>, a: App, i: u64, w: f32) {
+    let paper = poster_color(a.model.items[i].hue)
+    let ink = ui.Color.srgb(POSTER_INK[0], POSTER_INK[1], POSTER_INK[2], 1.0)
+    let (pw, ph) = poster_picture(w)
+    let st = v.style(ui.Style { radius: 5.0, bg: .Some(paper) })
+    v.col_ix(i, ui.Box { style: st, w: .Fixed(w), pad: ui.Insets.all(POSTER_PAD) }) { mut v =>
+        let small = Ink { face: ui.FACE_MONO, size: 9.5, color: ink }
+        v.row("head", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+            line(mut v, "publisher", std.text.upper(a.model.items[i].publisher), .Fill, small)
+            line(mut v, "number", a.model.items[i].number, .Hug, small)
+        }
+        v.spacer("a", .Fill, .Fixed(8.0))
+        let art = if i < a.arts.tiles.len() { a.arts.tiles[i] } else { Art { state: ART_PENDING } }
+        if art.state == ART_READY {
+            let round = v.style(ui.Style { radius: 2.0, clip_children: true })
+            v.stack("art", ui.Box { style: round, w: .Fixed(pw), h: .Fixed(ph) }) { mut v => v.image("image", ui.Size { w: pw, h: ph }, ui.ImageId { raw: art.slot }) }
+        } else {
+            dot_field(mut v, over(paper, ink.with_alpha(0.08)), ink, pw, ph, art.state == ART_FAILED)
+        }
+        v.spacer("b", .Fill, .Fixed(10.0))
+        lines(mut v, "title", a.model.items[i].title, pw, 5.0, Ink { face: ui.FACE_BOLD, size: 17.0, color: ink })
+        v.spacer("c", .Fill, .Fixed(14.0))
+        let rule = plain(mut v, ink)
+        v.rect("rule", ui.Box { style: rule, w: .Fill, h: .Fixed(1.0) })
+        v.spacer("d", .Fill, .Fixed(6.0))
+        line(mut v, "line", std.text.upper(a.model.items[i].line), .Fill, small)
+    }
+    v.on_click(.Select(a.model.items[i].id.clone()))
+}
+
+/// The picture of an article that has none: a field of dots that swells along the diagonal.
+fn dot_field(mut v: ui.View<Msg>, ground: ui.Color, ink: ui.Color, w: f32, h: f32, dots: bool) {
+    let st = v.style(ui.Style { radius: 2.0, bg: .Some(ground), clip_children: true })
+    v.stack("art", ui.Box { style: st, w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        if !dots { return }
+        let step: f32 = 12.0
+        let across = w / step
+        let down = h / step
+        for r in 0..std.f32.floor(down).to_u64() {
+            for c in 0..std.f32.floor(across).to_u64() {
+                let d = c.to_f32() / across + r.to_f32() / down
+                let size = 1.0 + 3.2 * fmax(1.0 - std.f32.abs(d - 1.0), 0.0)
+                dot(mut v, c.to_f32() * step + step / 2.0, r.to_f32() * step + step / 2.0, size, ink)
+            }
+        }
+    }
+}
+
+fn dot(mut v: ui.View<Msg>, x: f32, y: f32, r: f32, fill: ui.Color) {
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - r, y - r, r * 2.0, r * 2.0), fill, radius: r })
+}

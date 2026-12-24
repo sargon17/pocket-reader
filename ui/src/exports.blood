@@ -21,6 +21,8 @@ pub struct Handle {
     press: Option<(f32, f32)>
     /// A click on a word, sent after the next frame.
     click: Option<i64>
+    /// The pictures whose arrival Swift has heard of, by their numbers.
+    shown: Vec<bool> = []
     /// The control a right button went down on.
     right: Option<(i64, Option<str>)>
     born_ns: u64
@@ -116,18 +118,29 @@ pub fn pr_ui_create(layer: u64, width: f32, height: f32, scale: f32, dark: bool,
     }
     // The one-word view's letters: the system's monospaced face, medium.
     let mono = "SF Mono"
-    let _ = PrHost.font(host, FACE_WORD.to_u32(), std.bytes.of_str(mono), 1)
-    let _ = shell.font(FACE_WORD, mono, 1)
+    let serif = ".New York"
+    let bold = install(host, mut shell, FACE_SERIF_BOLD, serif, 2)
+    let mono_bold = install(host, mut shell, FACE_MONO_BOLD, mono, 3)
+    let _ = install(host, mut shell, FACE_WORD, mono, 1)
     let scene = ui.Scene.open<Msg>(2048, width, height)
     scene.reserve_paint_text(512)
+    let app = App.new(width, height, scale, dark)
+    app.serif = bold
+    if mono_bold { app.page.faces.mono_bold = FACE_MONO_BOLD }
     std.hot.box_new<Handle>(Handle {
-        app: App.new(width, height, scale, dark)
+        app: move app
         scene: move scene
         shell: move shell
         host, ctx, event
         press: .None, click: .None, right: .None
         born_ns: ui.WindowHost.now_ns()
     })
+}
+
+/// Puts a face in a slot of the renderer and of the measuring window. `spec` is a font file, or a
+/// family or PostScript name; `weight`: 0 regular, 1 medium, 2 semibold, 3 bold.
+fn install(host: u64, mut shell: ui.Window, slot: u8, spec: str, weight: u32) -> bool needs { ui.WindowHost, PrHost } {
+    PrHost.font(host, slot.to_u32(), std.bytes.of_str(spec), weight) == 1 && shell.font(slot, spec, weight.to_u8())
 }
 
 @export("pr_ui_destroy")
@@ -161,7 +174,7 @@ pub fn pr_ui_resize(ui_: u64, width: f32, height: f32, scale: f32) needs { ui.Wi
 pub fn pr_ui_set_appearance(ui_: u64, dark: bool, reduce_motion: bool, high_contrast: bool) needs { ui.WindowHost, PrHost } {
     let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
     defer { std.hot.box_put<Handle>(ui_, move h) }
-    h.app.dark = dark
+    h.app.tone.dark = dark
     h.app.page.reduce_motion = reduce_motion
     h.app.page.shade.high_contrast = high_contrast
     h.app.page.dirty = true
@@ -171,47 +184,104 @@ pub fn pr_ui_set_appearance(ui_: u64, dark: bool, reduce_motion: bool, high_cont
     h.app.dirty = true
 }
 
-/// Asks the native host for every cover the view shows, at the size it shows it.
+/// Asks the native host for every picture the view shows, at the size it shows it. Pictures far out of
+/// view wait: there are as many slots as fit a screen many times over, not a whole library.
 fn Handle.load_covers(mut h: Handle) needs { PrHost } {
-    let rows: Vec<Art> = []
-    let tiles: Vec<Art> = []
-    let waiting = false
-    let shelf = h.app.shelf()
-    let home = h.app.model.reader is .None
+    let next = Arts {}
+    let scale = h.app.scale
     let side = h.app.sidebar() > 0.0
     for i in 0..h.app.model.items.len() {
-        let path = h.app.model.items[i].cover
-        rows.push(if side { art_of(h.host, path, 36.0, 52.0, h.app.scale) } else { Art {} })
-        if home { tiles.push(art_of(h.host, path, shelf.tile, std.f32.round(shelf.tile * 1.45), h.app.scale)) }
+        next.rows.push(if side && h.near(row_id(i)) { art_of(h.host, h.app.model.items[i].cover, 36.0, 52.0, scale, 0) } else { away(h.app.model.items[i].cover) })
     }
-    let next = Arts { rows: move rows, tiles: move tiles }
-    if home && h.app.continued() is .Some(i) { next.continued = art_of(h.host, h.app.model.items[i].cover, 96.0, 140.0, h.app.scale) }
+    if h.app.model.reader is .None && h.app.model.home is .Some(_) {
+        let shelf = h.app.shelf()
+        let posters = h.app.section() == .Articles
+        for _ in 0..h.app.model.items.len() { next.tiles.push(Art { state: ART_AWAY }) }
+        let tiles = h.app.tiles()
+        let (pw, ph) = poster_picture(shelf.tile)
+        for n in 0..tiles.len() {
+            let i = tiles[n]
+            if !h.near(tile_id(h.app, n, i)) { continue }
+            next.tiles[i] = if posters {
+                if h.app.model.items[i].picture is .None { Art { state: ART_FAILED } } else { art_of(h.host, h.app.model.items[i].picture, pw, ph, scale, 2) }
+            } else { h.book_of(i, shelf.tile, book_height(shelf.tile), true) }
+        }
+        if h.app.section() == .Books && h.app.continued() is .Some(i) { next.continued = h.book_of(i, STAGE_W, STAGE_H, false) }
+    }
     if h.app.model.reader is .Some(r) {
         if r.look == .Cover {
             let s = h.app.cover_side()
-            next.reader = art_of(h.host, r.cover, s, s, h.app.scale)
+            next.reader = art_of(h.host, r.cover, s, s, scale, 0)
         }
-        if r.contents.open { next.contents = art_of(h.host, r.cover, 48.0, 72.0, h.app.scale) }
+        if r.contents.open { next.contents = art_of(h.host, r.cover, 48.0, 72.0, scale, 0) }
+        if r.look == .Page && r.loaded {
+            for i in 0..h.app.page.pictures.len() {
+                let b = h.app.page.pictures[i]
+                let f = h.app.page.structure.figures[b.figure]
+                // A picture still being cut out of its page is on its way.
+                next.figures.push(if f.ready { art_of(h.host, .Some(f.path.clone()), b.w, b.h, scale, 1) } else { Art { state: ART_PENDING } })
+            }
+        }
     }
-    for i in 0..next.rows.len() { if next.rows[i].state == ART_PENDING { waiting = true } }
-    for i in 0..next.tiles.len() { if next.tiles[i].state == ART_PENDING { waiting = true } }
-    if next.continued.state == ART_PENDING || next.reader.state == ART_PENDING || next.contents.state == ART_PENDING { waiting = true }
-    next.waiting = waiting
+    for i in 0..next.rows.len() { if next.rows[i].state == ART_PENDING { next.waiting = true } }
+    for i in 0..next.tiles.len() { if next.tiles[i].state == ART_PENDING { next.waiting = true } }
+    for i in 0..next.figures.len() { if next.figures[i].state == ART_PENDING && h.app.page.structure.figures[h.app.page.pictures[i].figure].ready { next.waiting = true } }
+    if next.continued.state == ART_PENDING || next.reader.state == ART_PENDING || next.contents.state == ART_PENDING { next.waiting = true }
+    for i in 0..next.figures.len() {
+        let n = h.app.page.pictures[i].figure
+        while h.shown.len() <= n { h.shown.push(false) }
+        if h.shown[n] { continue }
+        let ready = h.app.page.structure.figures[n].ready
+        if !ready || next.figures[i].state == ART_FAILED {
+            h.shown[n] = true
+            h.app.emit(if ready { EVENT_FIGURE_FAILED } else { EVENT_FIGURE_SHOWN }, n.to_i64(), 0)
+        }
+    }
     h.app.arts = move next
 }
 
-fn art_of(host: u64, path: Option<str>, w: f32, h: f32, scale: f32) -> Art needs { PrHost } {
-    let .Some(p) = path else { return Art {} }
-    let size: [f32; 2] = [0.0, 0.0]
-    let got = PrHost.cover(host, std.bytes.of_str(p), whole(w * scale), whole(h * scale), mut size)
+/// A picture that was away is near now.
+fn Handle.pictures_due(h: Handle) -> bool {
+    for i in 0..h.app.arts.rows.len() { if h.app.arts.rows[i].state == ART_AWAY && h.app.sidebar() > 0.0 && h.near(row_id(i)) { return true } }
+    let tiles = h.app.tiles()
+    for n in 0..tiles.len() {
+        if tiles[n] < h.app.arts.tiles.len() && h.app.arts.tiles[tiles[n]].state == ART_AWAY && h.near(tile_id(h.app, n, tiles[n])) { return true }
+    }
+    false
+}
+
+/// A tile or a row is on screen or a screen away. One that was never placed is not.
+fn Handle.near(h: Handle, id: ui.Id) -> bool {
+    let .Some(r) = h.scene.rect_of(id) else { return false }
+    r.y + r.h > -h.app.vh * 0.5 && r.y < h.app.vh * 1.5
+}
+
+/// A text's lying book, `w` by `h` points; with a ribbon at its place, unless it lies `straight` on the shelf.
+fn Handle.book_of(h: Handle, i: u64, w: f32, height: f32, straight: bool) -> Art needs { PrHost } {
+    let cover = h.app.model.items[i].cover.clone() ?? ""
+    let author = h.app.model.items[i].author.clone() ?? ""
+    let title = h.app.model.items[i].title
+    let spec = "${h.app.model.stage}\u{1f}${cover}\u{1f}${title}\u{1f}${author}"
+    let size: [f32; 3] = [0.0, 0.0, 0.0]
+    let progress: f32 = if straight { 0.0 } else { h.app.model.items[i].progress.to_f32() }
+    let got = PrHost.book(h.host, std.bytes.of_str(spec), whole(w * h.app.scale), whole(height * h.app.scale), h.app.model.items[i].hue.to_f32(), progress, h.app.tone.accent_rgb, straight, mut size)
     Art { slot: (got & 0xffffffff).to_u32(), state: (got >> 32).to_u32(), w: size[0], h: size[1] }
+}
+
+fn away(path: Option<str>) -> Art { if path is .Some(_) { Art { state: ART_AWAY } } else { Art {} } }
+
+/// `mode`: 0 a cover, 1 a picture of the page, 2 one that fills its box.
+fn art_of(host: u64, path: Option<str>, w: f32, h: f32, scale: f32, mode: u32) -> Art needs { PrHost } {
+    let .Some(p) = path else { return Art {} }
+    let size: [f32; 3] = [0.0, 0.0, 0.0]
+    let got = PrHost.cover(host, std.bytes.of_str(p), whole(w * scale), whole(h * scale), mode, mut size)
+    Art { slot: (got & 0xffffffff).to_u32(), state: (got >> 32).to_u32(), w: size[0], h: size[1], line_art: size[2] > 0.5 }
 }
 
 /// The page's text goes through the fonts of the headless window.
 fn Handle.page_step(mut h: Handle) -> bool needs { ui.WindowHost } {
-    let face: u64 = if h.app.serif { FACE_SERIF.to_u64() } else { 0 }
     let now = h.app.now
-    provide { Shaper(h.shell.host_handle(), h.app.page.size, face) } { h.app.page.step(now) }
+    provide { Shaper(h.shell.host_handle()) } { h.app.page.step(now) }
 }
 
 @export("pr_ui_frame")
@@ -248,7 +318,11 @@ fn frame(ui_: u64, wake_after: u64) -> u32 needs { ui.WindowHost, PrHost } {
         if h.scroll_to_chapter(i) { kind = h.scene.step_host_with(h.app, mut h.shell, |a, mut v| view(a, mut v)) }
     }
     let drew = !(kind is .Idle)
-    if drew { h.present() }
+    if drew {
+        h.present()
+        // Rows and tiles have their places now: those that came near get their pictures in the next frame.
+        if h.pictures_due() { h.app.dirty = true }
+    }
     if h.click.take() is .Some(at) { h.app.emit(EVENT_WORD_CLICKED, at, 0) }
     let animating = step.animating || sliding || h.app.page.glide is .Some(_) || (h.app.page.stretch != 0.0 && !h.app.page.pulled) || h.app.page.place is .Some(_)
         || h.app.model.importing || h.app.dirty || h.scene.wants_frame()
@@ -318,8 +392,11 @@ fn Handle.menu_at(h: Handle, x: f32, y: f32) -> Option<(i64, Option<str>)> {
     let side = x < h.app.sidebar()
     let top = h.app.header() + (if side { 38.0 } else { 0.0 })
     if y < top || (side && y >= h.app.vh - 40.0) { return .None }
-    let what = if side { "row-" } else { "tile-" }
     if !side && h.app.model.reader is .Some(_) { return .None }
+    let what = if side { "row-" } else { "tile-" }
+    if !side && h.app.section() == .Books && h.inside("continue-book", x, y) && h.app.continued() is .Some(i) {
+        return .Some((MENU_ROW, .Some(h.app.model.items[i].id.clone())))
+    }
     for i in 0..h.app.model.items.len() {
         let id = h.app.model.items[i].id
         if h.inside("${what}${id}", x, y) { return .Some((MENU_ROW, .Some(id.clone()))) }
@@ -372,10 +449,17 @@ fn Handle.left_up(mut h: Handle, x: f32, y: f32) needs { ui.WindowHost } {
     let .Some((px, py)) = h.press.take() else { return }
     let far = (x - px) * (x - px) + (y - py) * (y - py) > 16.0
     if h.app.swallow || far || !h.app.page_hit(x, y) { return }
-    let face: u64 = if h.app.serif { FACE_SERIF.to_u64() } else { 0 }
     let left = h.app.vw - h.app.page.pane_w
     let top = h.app.header()
-    provide { Shaper(h.shell.host_handle(), h.app.page.size, face) } {
+    if h.app.page.note_at(x - left, y - top) is .Some(n) {
+        h.app.emit(EVENT_NOTE, n.to_i64(), pack_point(x, y))
+        return
+    }
+    if h.app.page.figure_at(x - left, y - top) is .Some(n) {
+        h.app.emit(EVENT_FIGURE, n.to_i64(), 0)
+        return
+    }
+    provide { Shaper(h.shell.host_handle()) } {
         if h.app.page.offset_at(x - left, y - top) is .Some(at) { h.click = .Some(at.to_i64()) }
     }
 }
@@ -443,20 +527,57 @@ pub fn pr_page_set_text(ui_: u64, utf8: [u8]) needs { ui.WindowHost, PrHost } {
     let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
     defer { std.hot.box_put<Handle>(ui_, move h) }
     h.app.page.set_text(std.text.from_utf8_lossy(utf8))
+    h.shown.clear()
+    h.app.dirty = true
+}
+
+/// The headings, lists, quotes, code, emphasis, notes and pictures of the text set last, as JSON.
+@export("pr_page_set_structure")
+pub fn pr_page_set_structure(ui_: u64, json: [u8]) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    match try Structure.parse(json) {
+        .Ok(s) => {
+            h.app.page.set_structure(move s)
+            h.shown.clear()
+        }
+        .Err(_) => PrHost.log(std.bytes.of_str("bad structure"))
+    }
+    h.app.dirty = true
+}
+
+/// The file of picture `index` is there now, or never will be.
+@export("pr_page_figure")
+pub fn pr_page_figure(ui_: u64, index: i64, path: Option<std.ffi.CStr>) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    let i = clamped(index)
+    if index < 0 || i >= h.app.page.structure.figures.len() { return }
+    h.app.page.structure.figures[i].ready = true
+    h.app.page.structure.figures[i].path = if path is .Some(p) { p.to_str() ?? "" } else { "" }
+    h.app.dirty = true
+}
+
+/// The colours of the window: its text (the shades are made from it), the accent and the background.
+@export("pr_ui_set_colors")
+pub fn pr_ui_set_colors(ui_: u64, move text: PRColor, move accent: PRColor, move background: PRColor) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    let rgb = (channel(accent.r).to_u32() << 16) | (channel(accent.g).to_u32() << 8) | channel(accent.b).to_u32()
+    h.app.tone = Tone { text: color_of(text), accent: color_of(accent), background: color_of(background), dark: h.app.tone.dark, accent_rgb: rgb }
     h.app.dirty = true
 }
 
 @export("pr_page_set_style")
-pub fn pr_page_set_style(ui_: u64, text_size: f32, move text: PRColor, move accent: PRColor, move background: PRColor) needs { ui.WindowHost, PrHost } {
+pub fn pr_page_set_style(ui_: u64, text_size: f32, line_spacing: f32, column: f32, dark: bool, move text: PRColor, move accent: PRColor, move background: PRColor) needs { ui.WindowHost, PrHost } {
     let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
     defer { std.hot.box_put<Handle>(ui_, move h) }
-    h.app.text = color_of(text)
-    h.app.accent = color_of(accent)
-    h.app.background = color_of(background)
-    if h.app.page.size != text_size {
+    h.app.paper = Tone { text: color_of(text), accent: color_of(accent), background: color_of(background), dark }
+    if h.app.page.size != text_size || h.app.page.spacing != line_spacing || h.app.page.widest != column {
         h.app.page.size = text_size
-        h.app.page.reflow()
-        h.app.page.place = .Some(.Instant)
+        h.app.page.spacing = line_spacing
+        h.app.page.widest = column
+        h.app.page.restyle()
     }
     h.app.dirty = true
 }
@@ -471,25 +592,29 @@ pub fn pr_page_set_word(ui_: u64, offset: i64, length: i64, sentence_start: i64,
 
 fn clamped(v: i64) -> u64 { if v < 0 { 0 } else { v.to_u64() } }
 
-@export("pr_page_set_font")
-pub fn pr_page_set_font(ui_: u64, path: Option<std.ffi.CStr>) -> bool needs { ui.WindowHost, PrHost } {
-    let .Some(p) = path else { return false }
+/// The page's typeface: a font file or a PostScript name for each cut. No regular one: the system's sans.
+/// A cut that can't be found is set in the nearest one that can.
+@export("pr_page_set_fonts")
+pub fn pr_page_set_fonts(ui_: u64, regular: Option<std.ffi.CStr>, bold: Option<std.ffi.CStr>, italic: Option<std.ffi.CStr>, bold_italic: Option<std.ffi.CStr>) -> bool needs { ui.WindowHost, PrHost } {
     let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return false }
     defer { std.hot.box_put<Handle>(ui_, move h) }
-    let file = p.to_str() ?? ""
-    let ok = PrHost.font(h.host, FACE_SERIF.to_u32(), std.bytes.of_str(file), 0) == 1 && h.shell.font(FACE_SERIF, file, 0)
-    if !ok { return false }
-    // A face from a file is its first, regular one. The family's name finds the semibold.
-    let bold = ".New York"
-    if PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(bold), 2) == 0 || !h.shell.font(FACE_SERIF_BOLD, bold, 2) {
-        let _ = PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(file), 2)
-        let _ = h.shell.font(FACE_SERIF_BOLD, file, 2)
-    }
-    h.app.serif = true
-    h.app.page.reflow()
-    h.app.page.place = .Some(.Instant)
+    let faces = Faces { mono: h.app.page.faces.mono, mono_bold: h.app.page.faces.mono_bold }
+    let r = h.face(FACE_PAGE, regular, 0)
+    faces.regular = r ?? ui.FACE_REGULAR
+    faces.bold = h.face(FACE_PAGE + 1, bold, 2) ?? (if r is .Some(f) { f } else { ui.FACE_SEMIBOLD })
+    faces.italic = h.face(FACE_PAGE + 2, italic, 0) ?? faces.regular
+    faces.bold_italic = h.face(FACE_PAGE + 3, bold_italic, 2) ?? faces.bold
+    h.app.page.faces = faces
+    h.app.page.restyle()
     h.app.dirty = true
-    true
+    r is .Some(_) || regular is .None
+}
+
+fn Handle.face(mut h: Handle, slot: u8, name: Option<std.ffi.CStr>, weight: u32) -> Option<u8> needs { ui.WindowHost, PrHost } {
+    let .Some(n) = name else { return .None }
+    let spec = n.to_str() ?? ""
+    if spec == "" || !install(h.host, mut h.shell, slot, spec, weight) { return .None }
+    .Some(slot)
 }
 
 // MARK: The window

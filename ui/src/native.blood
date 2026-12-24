@@ -21,16 +21,22 @@ pub extern service PrHost {
     fn put_f64(at: u64, v: f64) = "pr_host_put_f64"
     fn put_rect(at: u64, x: f32, y: f32, w: f32, h: f32) = "pr_host_put_rect"
     fn log(text: [u8]) = "pr_host_log"
-    fn cover(host: u64, path: [u8], w: u32, h: u32, mut size: [f32]) -> u64 = "pr_host_cover"
+    fn cover(host: u64, path: [u8], w: u32, h: u32, mode: u32, mut size: [f32]) -> u64 = "pr_host_cover"
+    fn book(host: u64, spec: [u8], w: u32, h: u32, hue: f32, progress: f32, accent: u32, straight: bool, mut size: [f32]) -> u64 = "pr_host_book"
 }
 
 /// Measures the page's text on the headless window, which has the same fonts as the renderer.
-pub layer Shaper(host: u64, size: f32, face: u64): Measure needs { ui.WindowHost } {
-    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32> {
+pub layer Shaper(host: u64): Measure needs { ui.WindowHost } {
+    fn offsets(text: str, bytes: Vec<u64>, face: u8, size: f32) -> Vec<f32> {
         let out: Vec<f32> = [0.0 for _ in 0..bytes.len()]
         if text.is_empty() || bytes.len() == 0 { return out }
         let n = bytes.len()
-        let _ = ui.WindowHost.field_offsets(host, std.bytes.of_str(text), size, face, bytes.view_of(), mut out[0..n])
+        let _ = ui.WindowHost.field_offsets(host, std.bytes.of_str(text), size, face.to_u64(), bytes.view_of(), mut out[0..n])
         out
+    }
+    fn ascent(face: u8, size: f32) -> (f32, f32) {
+        let m: [f32; 4] = [size * 0.95, size * 0.24, 0.0, 0.0]
+        let _ = ui.WindowHost.font_metrics(host, size, face.to_u64(), mut m)
+        (m[0], m[1])
     }
 }

@@ -2,11 +2,19 @@ namespace pr
 
 /// Every character is half the size wide: 10 points.
 layer Fixed: Measure {
-    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32> {
+    fn offsets(text: str, bytes: Vec<u64>, face: u8, size: f32) -> Vec<f32> {
         let out: Vec<f32> = []
         for i in 0..bytes.len() { out.push(units_between(text, 0, bytes[i]).to_f32() * 10.0) }
         out
     }
+    fn ascent(face: u8, size: f32) -> (f32, f32) { (size * 0.8, size * 0.2) }
+}
+
+fn flat(text: str, width: f32) -> Laid needs { Measure } {
+    let runs: Vec<Styled> = []
+    let labels: Vec<Label> = []
+    let spans = spans_of(text, Setting {}, Faces {}, runs, labels)
+    lay_out(text, width, move spans, move labels)
 }
 
 fn sample(n: u64) -> str {
@@ -18,7 +26,7 @@ fn sample(n: u64) -> str {
 
 test "a paragraph breaks at spaces and never past the column" {
     provide { Fixed } {
-        let laid = lay_out("one two three four", 90.0)
+        let laid = flat("one two three four", 90.0)
         assert laid.lines.len() == 3
         assert laid.pieces[laid.lines[1].first].from == 8
         for i in 0..laid.lines.len() {
@@ -30,7 +38,7 @@ test "a paragraph breaks at spaces and never past the column" {
 
 test "a word wider than the column is cut between letters" {
     provide { Fixed } {
-        let laid = lay_out("incomprehensibilities no", 60.0)
+        let laid = flat("incomprehensibilities no", 60.0)
         assert laid.lines.len() == 4
         assert laid.pieces[1].at16 == 6
     }
@@ -97,7 +105,7 @@ test "a right-to-left line runs from the right edge, and a click finds the lette
         // Three Hebrew words of four letters, then a Latin phrase.
         let text = "שלום שלום שלום one two"
         assert is_rtl(text) && is_rtl("«שלום» one") && !is_rtl("one שלום") && !is_rtl("12 — ")
-        let laid = lay_out(text, 1000.0)
+        let laid = flat(text, 1000.0)
         assert laid.rtl && laid.lines.len() == 1
         let xs = placed(laid, laid.lines[0], 500.0)
         assert xs[0] == 460.0 && xs[1] == 410.0 && xs[2] == 360.0

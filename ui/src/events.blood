@@ -20,6 +20,19 @@ pub const EVENT_DISMISS_NOTICE: u32 = 16
 pub const EVENT_TOGGLE_SIDEBAR: u32 = 17
 pub const EVENT_HOME: u32 = 18
 pub const EVENT_PLAY_ITEM: u32 = 19
+pub const EVENT_NOTE: u32 = 20
+pub const EVENT_FIGURE: u32 = 21
+pub const EVENT_FIGURE_SHOWN: u32 = 22
+pub const EVENT_FIGURE_FAILED: u32 = 23
+pub const EVENT_RETRY_IMAGES: u32 = 24
+pub const EVENT_SECTION: u32 = 25
+pub const EVENT_FILTER: u32 = 26
+pub const EVENT_ARTICLE_RETRY: u32 = 27
+pub const EVENT_ARTICLE_REMOVE: u32 = 28
+pub const EVENT_STATS_DAY: u32 = 29
+pub const EVENT_STATS_PERIOD: u32 = 30
+pub const EVENT_STATS_STEP: u32 = 31
+pub const EVENT_STATS_BAR: u32 = 32
 
 pub const MENU_SPEED: i64 = 1
 pub const MENU_SHOW: i64 = 2
@@ -38,6 +51,10 @@ pub struct Out { pub kind: u32, pub a: i64 = 0, pub b: i64 = 0, pub text: Option
 pub enum Msg {
     /// An event with no payload.
     Plain(u32)
+    /// An event with a number.
+    Number { kind: u32, a: i64 }
+    /// An event with an id.
+    Named { kind: u32, id: str }
     /// A press that only keeps the click from what lies below.
     Nothing
     ToggleSidebar

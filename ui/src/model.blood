@@ -11,6 +11,10 @@ pub struct Model {
     pub drop_target: bool = false
     pub empty: Empty = Empty {}
     pub reader: Option<Reader>
+    /// The library's page; none while there is nothing in it (the empty state shows).
+    pub home: Option<Home>
+    /// The folder of the baked layers of a lying book.
+    pub stage: str = ""
     pub credits: Option<str>
     pub sidebar_shown: bool = true
     /// A native menu, the open panel or a sheet is up, or the window is not key.
@@ -25,6 +29,83 @@ pub struct Item {
     pub detail: str = ""
     pub cover: Option<str>
     pub progress: f64 = 0.0
+    /// A saved web article; everything else is a book.
+    pub article: bool = false
+    /// It passes the Articles filter.
+    pub shown: bool = true
+    /// 0 to 1, the same for the same title: the colour of a book without a cover, and of a poster.
+    pub hue: f64 = 0.0
+    /// A poster's words: the publisher, "№ 03", and "Unread · 9 min".
+    pub publisher: str = ""
+    pub number: str = ""
+    pub line: str = ""
+    /// An article's first picture.
+    pub picture: Option<str>
+}
+
+@derive(std.Json, Copy, Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Section { Books, Articles, Stats }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Home {
+    pub section: Section = .Books
+    /// "Reading 1", "Up next 3", "Finished 2".
+    pub counts: Vec<str> = []
+    pub filters: Vec<str> = []
+    pub filter: u64 = 0
+    /// Articles on their way in, or failed.
+    pub queue: Vec<Queued> = []
+    /// What the other sections say of the queue, or none.
+    pub queue_line: Option<str>
+    /// What stands in place of the books or articles when there are none.
+    pub empty: Option<str>
+    pub stats: Option<Stats>
+}
+
+@derive(std.Json)
+pub struct Queued {
+    pub id: str = ""
+    pub host: str = ""
+    pub note: str = ""
+    /// It failed: `note` says why, and Retry and Remove show.
+    pub failed: bool = false
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Stats {
+    pub minutes: str = ""
+    pub minutes_label: str = ""
+    pub facts: Vec<Number> = []
+    pub empty: Option<str>
+    /// The days of the heatmap, week by week: 0 nothing, 1 to 4, 5 not come yet.
+    pub heat: Vec<u32> = []
+    pub today: i64 = -1
+    pub picked: i64 = -1
+    pub day_line: str = ""
+    pub periods: Vec<str> = []
+    pub period: u64 = 0
+    pub can_back: bool = false
+    pub can_forward: bool = false
+    pub range: str = ""
+    pub line: str = ""
+    /// A week is drawn as dots of five minutes, a month and a year as bars.
+    pub dots: bool = false
+    pub bars: Vec<StatBar> = []
+    pub totals: Vec<Number> = []
+    pub texts: Vec<Number> = []
+    pub texts_empty: str = ""
+    pub all: Vec<Number> = []
+}
+
+@derive(std.Json)
+pub struct StatBar {
+    pub letter: str = ""
+    pub minutes: f64 = 0.0
+    pub current: bool = false
+    pub picked: bool = false
 }
 
 @derive(std.Json)
@@ -58,6 +139,9 @@ pub struct Reader {
     pub notice: Option<str>
     pub has_previous_chapter: bool = false
     pub has_next_chapter: bool = false
+    /// Some pictures of the article did not come: the header offers to fetch them again.
+    pub missing_images: bool = false
+    pub fetching_images: bool = false
     pub contents: Contents = Contents {}
 }
 
@@ -80,6 +164,6 @@ pub struct Chapter {
     pub current: bool = false
 }
 
-pub fn Model.empty() -> Model { Model { selection: .None, reader: .None, credits: .None } }
+pub fn Model.empty() -> Model { Model { selection: .None, reader: .None, home: .None, credits: .None } }
 
 pub fn Model.parse(json: [u8]) -> Model fails { std.json.Bad } { std.json.decode_bytes<Model>(json)? }
