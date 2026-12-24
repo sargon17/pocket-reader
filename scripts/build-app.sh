@@ -5,7 +5,8 @@
 # the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
 # and scripts/export-models.sh makes the models; scripts/build-aligner.sh builds the word
 # aligner dylib for the word reader; scripts/build-ui.sh builds the dylib that draws the
-# library window (all skip when nothing changed).
+# library window (all skip when nothing changed). scripts/build-share.sh builds the extension
+# that puts Pocket Reader in the Share menu, in Contents/PlugIns.
 #
 # Development (default): signs with the "Apple Development" identity, so the
 # Accessibility grant survives rebuilds (an ad-hoc signature changes every build
@@ -24,6 +25,7 @@ cd "$(dirname "$0")/.."
 scripts/build-engine.sh
 scripts/build-aligner.sh
 scripts/build-ui.sh
+scripts/build-share.sh
 ENGINE_MODELS="$(scripts/export-models.sh | tee /dev/stderr | tail -n 1)"
 # The manifest links build/ui only when it is there: evaluate it again rather than trust the cache.
 swift build -c release --arch arm64 --manifest-cache none
@@ -35,6 +37,10 @@ cp Resources/Info.plist "$APP/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cp -R Resources/MenuBar "$APP/Contents/Resources/"
 cp Resources/voices.json "$APP/Contents/Resources/"
+# Finds the article in a web page; the baked layers of a book that lies on the library's page.
+cp -R Resources/Article Resources/Stage "$APP/Contents/Resources/"
+mkdir -p "$APP/Contents/PlugIns"
+cp -R build/Share.appex "$APP/Contents/PlugIns/"
 
 # Licence notices: ours, plus ONNX Runtime's own (MIT licence and its third-party notices).
 LIC="$APP/Contents/Resources/Licenses"
@@ -56,8 +62,11 @@ done
 cp "$ENGINE_MODELS/voices/michael.kv" "$ENGINE/voices/"
 
 PLIST="$APP/Contents/Info.plist"
-[ -n "${VERSION:-}" ] && /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
-[ -n "${BUILD:-}" ] && /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$PLIST"
+# The extension carries the app's version, as the system asks.
+for p in "$PLIST" "$APP/Contents/PlugIns/Share.appex/Contents/Info.plist"; do
+  if [ -n "${VERSION:-}" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$p"; fi
+  if [ -n "${BUILD:-}" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$p"; fi
+done
 
 if [ "${DISTRIBUTION:-0}" = "1" ]; then
   KIND="Developer ID Application"
@@ -71,14 +80,15 @@ if [ -z "$IDENTITY" ]; then
   if [ "${DISTRIBUTION:-0}" = "1" ]; then echo "error: no \"$KIND\" identity in the keychain" >&2; exit 1; fi
   IDENTITY="-"; echo "No $KIND identity: ad-hoc signing (Accessibility grant resets each build)"
 fi
-# Inside-out: the dylibs first, then the app. Hardened runtime, no entitlements: the app loads
-# the dylibs, which library validation allows because they carry the same signing identity.
+# Inside-out: the dylibs and the extension (sandboxed, as every extension must be) first, then the app.
+# Hardened runtime, no entitlements for the app: it loads the dylibs, which library validation allows because they carry the same signing identity.
 # An ad-hoc signature has no identity, so the hardened runtime would refuse them and the app would not start.
 HARDENED="--options runtime"
 [ "$IDENTITY" = "-" ] && HARDENED=""
 for d in "$APP/Contents/Frameworks/"*.dylib; do
   codesign --force $HARDENED $TIMESTAMP --sign "$IDENTITY" "$d"
 done
+codesign --force $HARDENED $TIMESTAMP --entitlements ShareExtension/Share.entitlements --sign "$IDENTITY" "$APP/Contents/PlugIns/Share.appex"
 codesign --force $HARDENED $TIMESTAMP --sign "$IDENTITY" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 echo "Built $APP ($(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST") build $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST"), signed with: $IDENTITY)"
