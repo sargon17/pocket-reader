@@ -10,7 +10,8 @@ Speed goes from 1.0× to 2.0× and the pitch stays the same.
 
 ## Build
 
-Needs macOS 14+, Apple Silicon, Xcode command-line tools, CMake and Rust ([rustup](https://rustup.rs)). The speech engine
+The app runs on macOS 14.4 or later. Building it needs macOS 15+, Apple Silicon, Xcode command-line tools, CMake and
+Blood ([install](https://blood-lang.org)). The speech engine
 ([PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp), ONNX Runtime) is built from `third_party/` and
 ships inside the app, so there is no Python, uv or server to install.
 
@@ -22,12 +23,12 @@ open "build/Pocket Reader.app"  # or copy it to /Applications first
 
 `swift build` and `swift test` work without the engine; the app then shows an engine error in the menu.
 
-The library window is drawn with [Rune](https://github.com/anomalyco/rune) (Rust, `ui/`), behind the C
-interface in `ui/c/include/pocket_reader_ui.h`. `scripts/build-ui.sh` (run by `build-app.sh`, skips work when
-`ui/` did not change) builds it into `build/ui/libpocket_reader_ui.a`, and `Package.swift` links it when it is
-there. Without it, `swift build` and `swift test` link a stub (`ui/c/stub.c`) and the library window can't open.
-SwiftPM caches the manifest's choice, so after `build/ui` appears or goes away, build with `swift build --manifest-cache none` (`build-app.sh` does). `cargo test --release --manifest-path ui/Cargo.toml` runs the Rust tests, and
-`ui/preview` renders the page headlessly to PNG (see its `main.rs`).
+The library window is written in [Blood](https://blood-lang.org) (`ui/`), behind the C interface in
+`ui/c/include/pocket_reader_ui.h`. `scripts/build-ui.sh` (run by `build-app.sh`, skips work when `ui/` did not
+change) builds it into `build/ui/libpocket_reader_ui.dylib`, and `Package.swift` links it when it is there. Without
+it, `swift build` and `swift test` link a stub (`ui/c/stub.c`) and the library window can't open. SwiftPM caches the
+manifest's choice, so after `build/ui` appears or goes away, build with `swift build --manifest-cache none`
+(`build-app.sh` does). [ui/README.md](ui/README.md) has its tests and how to render it to PNG.
 To build a signed, notarized DMG for GitHub Releases, see [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Library

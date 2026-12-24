@@ -1,0 +1,85 @@
+/// The window's state as Swift sends it (`pr_ui_set_state`, ui/CONTRACT.md). Unknown keys are
+/// skipped; every key may be missing.
+namespace pr
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Model {
+    pub items: Vec<Item> = []
+    pub selection: Option<str>
+    pub importing: bool = false
+    pub drop_target: bool = false
+    pub empty: Empty = Empty {}
+    pub reader: Option<Reader>
+    pub credits: Option<str>
+    pub sidebar_shown: bool = true
+    /// A native menu, the open panel or a sheet is up, or the window is not key.
+    pub chrome_held: bool = false
+}
+
+@derive(std.Json)
+pub struct Item {
+    pub id: str = ""
+    pub title: str = ""
+    pub author: Option<str>
+    pub detail: str = ""
+    pub cover: Option<str>
+    pub progress: f64 = 0.0
+}
+
+@derive(std.Json)
+pub struct Empty { pub title: str = "", pub body: str = "" }
+
+@derive(std.Json, Copy, Eq)
+@std.Json(rename_all: "lowercase")
+pub enum Look { Page, Word, Cover }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Reader {
+    pub title: str = ""
+    pub subtitle: str = ""
+    pub loaded: bool = false
+    pub look: Look = .Page
+    pub playing: bool = false
+    pub loading: bool = false
+    pub follows: bool = false
+    pub voice_on: bool = false
+    pub progress: f64 = 0.0
+    pub page_label: str = ""
+    pub time_left: str = ""
+    pub speed: str = ""
+    pub word: str = ""
+    /// The word split at its focus letter by Swift.
+    pub before: str = ""
+    pub letter: str = ""
+    pub after: str = ""
+    pub cover: Option<str>
+    pub notice: Option<str>
+    pub has_previous_chapter: bool = false
+    pub has_next_chapter: bool = false
+    pub contents: Contents = Contents {}
+}
+
+@derive(std.Json)
+pub struct Contents {
+    pub open: bool = false
+    pub numbers: Vec<Number> = []
+    pub chapters: Vec<Chapter> = []
+    pub empty: str = ""
+}
+
+@derive(std.Json)
+pub struct Number { pub value: str = "", pub label: str = "" }
+
+@derive(std.Json)
+pub struct Chapter {
+    pub title: str = ""
+    pub page: str = ""
+    pub level: u32 = 0
+    pub current: bool = false
+}
+
+pub fn Model.empty() -> Model { Model { selection: .None, reader: .None, credits: .None } }
+
+pub fn Model.parse(json: [u8]) -> Model fails { std.json.Bad } { std.json.decode_bytes<Model>(json)? }

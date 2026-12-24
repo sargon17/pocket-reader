@@ -1,0 +1,137 @@
+/// Focus while listening: the reader's header and control bar fade out while it plays and nobody
+/// touches the window, and only a thin progress line stays. Time is plain
+/// seconds on one clock the caller picks, so the tests need no waiting.
+namespace pr
+
+pub const IDLE: f64 = 2.0
+pub const SHOW: f64 = 0.15
+pub const HIDE: f64 = 0.3
+pub const TOP_ZONE: f32 = 52.0
+pub const BOTTOM_ZONE: f32 = 96.0
+/// Below this opacity the chrome takes no clicks: they go to the page.
+pub const HIT: f32 = 0.5
+
+/// `cubic-bezier(x1, y1, x2, y2)` at time `t`, as Core Animation's timing functions.
+pub fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, t: f64) -> f64 {
+    let lo: f64 = 0.0
+    let hi: f64 = 1.0
+    for _ in 0..30 {
+        let mid = (lo + hi) / 2.0
+        if bez(x1, x2, mid) < t { lo = mid } else { hi = mid }
+    }
+    bez(y1, y2, (lo + hi) / 2.0)
+}
+
+@inline
+priv fn bez(a: f64, b: f64, u: f64) -> f64 {
+    let v = 1.0 - u
+    3.0 * a * u * v * v + 3.0 * b * u * u * v + u * u * u
+}
+
+@derive(Copy)
+pub struct Chrome {
+    pub opacity: f32 = 1.0
+    /// Whether the chrome takes clicks.
+    pub hit: bool = true
+    /// The last pointer movement or key, on the caller's clock.
+    pub active_at: f64 = 0.0
+    /// The pointer is in the top or bottom band of the reader pane.
+    pub in_zone: bool = false
+    pub from: f32 = 1.0
+    pub to: f32 = 1.0
+    pub start: f64 = 0.0
+}
+
+/// The opacity at `now`.
+pub fn Chrome.at(c: Chrome, now: f64) -> f32 {
+    if c.from == c.to { return c.to }
+    let showing = c.to > c.from
+    let t = (now - c.start) / (if showing { SHOW } else { HIDE })
+    if t >= 1.0 { return c.to }
+    let u: f64 = if t < 0.0 { 0.0 } else { t }
+    let eased = if showing { cubic_bezier(0.23, 1.0, 0.32, 1.0, u) } else { cubic_bezier(0.25, 0.1, 0.25, 1.0, u) }
+    c.from + (c.to - c.from) * eased.to_f32()
+}
+
+pub fn Chrome.fading(c: Chrome, now: f64) -> bool {
+    c.from != c.to && now - c.start < (if c.to > c.from { SHOW } else { HIDE })
+}
+
+pub fn Chrome.turn(mut c: Chrome, to: f32, now: f64) {
+    if c.to == to { return }
+    c.from = c.at(now)
+    c.to = to
+    c.start = now
+}
+
+/// Any activity: the chrome shows (on its curve) and the timer starts again.
+pub fn Chrome.wake(mut c: Chrome, now: f64) {
+    c.active_at = now
+    c.turn(1.0, now)
+}
+
+/// A key: the chrome shows at once.
+pub fn Chrome.show_now(mut c: Chrome, now: f64) {
+    c.active_at = now
+    c.from = 1.0
+    c.to = 1.0
+    c.start = now
+}
+
+@derive(Copy)
+pub struct ChromeStep {
+    /// The opacity or the hits changed: the view must be drawn again.
+    pub changed: bool
+    pub animating: bool
+    /// When the timer runs out, or a negative number when it isn't running.
+    pub due: f64
+}
+
+/// Once a frame: turns the fade when the timer ran out or something holds the chrome.
+pub fn Chrome.step(mut c: Chrome, held: bool, now: f64) -> ChromeStep {
+    if held {
+        // Held counts as activity: the two seconds start when the hold ends.
+        c.active_at = now
+        c.turn(1.0, now)
+    } else if now - c.active_at >= IDLE {
+        c.turn(0.0, now)
+    }
+    let opacity = c.at(now)
+    let hit = opacity >= HIT
+    let changed = opacity != c.opacity || hit != c.hit
+    c.opacity = opacity
+    c.hit = hit
+    let due: f64 = if !held && c.to > 0.0 { c.active_at + IDLE } else { -1.0 }
+    ChromeStep { changed, animating: c.fading(now), due }
+}
+
+/// How long the sidebar slides when its toolbar button is clicked (a key or the menu: at once).
+pub const SIDEBAR_SLIDE: f64 = 0.2
+
+/// The sidebar's share of its width, 0 hidden to 1 shown, and its slide.
+@derive(Copy)
+pub struct Slide {
+    pub from: f32 = 1.0
+    pub to: f32 = 1.0
+    pub start: f64 = 0.0
+    /// The toolbar button was clicked: the next change Swift sends slides.
+    pub next: bool = false
+}
+
+pub fn Slide.at(s: Slide, now: f64) -> f32 {
+    if s.from == s.to { return s.to }
+    let t = (now - s.start) / SIDEBAR_SLIDE
+    if t >= 1.0 { return s.to }
+    s.from + (s.to - s.from) * cubic_bezier(0.23, 1.0, 0.32, 1.0, if t < 0.0 { 0.0 } else { t }).to_f32()
+}
+
+pub fn Slide.sliding(s: Slide, now: f64) -> bool { s.from != s.to && now - s.start < SIDEBAR_SLIDE }
+
+/// Shown or hidden from `now`: sliding from where it is, or at once.
+pub fn Slide.go(mut s: Slide, shown: bool, now: f64, slide: bool) {
+    let to: f32 = if shown { 1.0 } else { 0.0 }
+    if s.to == to { return }
+    s.from = if slide { s.at(now) } else { to }
+    s.to = to
+    s.start = now
+}

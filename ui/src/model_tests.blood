@@ -1,0 +1,35 @@
+namespace pr.model_tests
+
+const EXAMPLE: str = r#"{"items":[{"id":"A","title":"Pride and Prejudice","author":null,"detail":"12%","cover":null}],
+  "selection":"A","importing":false,"dropTarget":true,"future":1,
+  "empty":{"title":"Nothing","body":"Paste"},
+  "reader":{"title":"P","subtitle":"Chapter 3","loaded":true,"look":"word","playing":true,"progress":0.12,
+    "pageLabel":"Page 58 of 489","timeLeft":"5 h","speed":"1.5×","word":"Elizabeth","before":"Eli","letter":"z","after":"abeth","cover":null,"notice":null,
+    "hasPreviousChapter":true,"hasNextChapter":false,"voiceOn":true,"follows":true,"loading":false,
+    "contents":{"open":true,"numbers":[{"value":"58","label":"of 489 pages"}],
+      "chapters":[{"title":"Chapter 1","page":"3","level":1,"current":true}],"empty":"None"}},
+  "credits":null}"#
+
+test "the contract example parses" {
+    let m = pr.Model.parse(EXAMPLE)?
+    assert m.items.len() == 1
+    assert m.items[0].author.is_none() && m.items[0].cover.is_none()
+    assert m.drop_target
+    let .Some(r) = m.reader else { assert false; return }
+    assert r.look == pr.Look.Word
+    assert r.before == "Eli" && r.letter == "z" && r.after == "abeth"
+    assert r.speed == "1.5×"
+    assert r.has_previous_chapter && !r.has_next_chapter
+    assert r.contents.chapters[0].level == 1
+    assert r.notice.is_none()
+}
+
+test "missing keys fall back and garbage is an error" {
+    let m = pr.Model.parse("{}")?
+    assert m.items.len() == 0 && m.reader.is_none() && m.selection.is_none()
+    assert m.sidebar_shown && !m.chrome_held
+    let n = pr.Model.parse(r#"{"sidebarShown":false,"chromeHeld":true}"#)?
+    assert !n.sidebar_shown && n.chrome_held
+    assert (try pr.Model.parse("{not json")).is_err()
+    assert (try pr.Model.parse("")).is_err()
+}

@@ -1,0 +1,50 @@
+/// The event, menu and flag numbers of ui/c/include/pocket_reader_ui.h.
+namespace pr
+
+pub const EVENT_WORD_CLICKED: u32 = 1
+pub const EVENT_SELECT: u32 = 2
+pub const EVENT_PASTE: u32 = 3
+pub const EVENT_OPEN_FILE: u32 = 4
+pub const EVENT_TOGGLE_PLAY: u32 = 5
+pub const EVENT_BACK: u32 = 6
+pub const EVENT_FORWARD: u32 = 7
+pub const EVENT_VOICE: u32 = 8
+pub const EVENT_SCRUB: u32 = 9
+pub const EVENT_SCROLLED: u32 = 10
+pub const EVENT_BACK_TO_WORD: u32 = 11
+pub const EVENT_MENU: u32 = 12
+pub const EVENT_CONTENTS: u32 = 13
+pub const EVENT_CHAPTER: u32 = 14
+pub const EVENT_DISMISS: u32 = 15
+pub const EVENT_DISMISS_NOTICE: u32 = 16
+pub const EVENT_TOGGLE_SIDEBAR: u32 = 17
+pub const EVENT_HOME: u32 = 18
+pub const EVENT_PLAY_ITEM: u32 = 19
+
+pub const MENU_SPEED: i64 = 1
+pub const MENU_SHOW: i64 = 2
+pub const MENU_OPTIONS: i64 = 3
+pub const MENU_ROW: i64 = 4
+pub const MENU_BACK: i64 = 5
+pub const MENU_FORWARD: i64 = 6
+
+pub const FRAME_DREW: u32 = 1
+pub const FRAME_ANIMATING: u32 = 2
+
+/// An event for Swift.
+pub struct Out { pub kind: u32, pub a: i64 = 0, pub b: i64 = 0, pub text: Option<str> }
+
+/// What a control asks for. The pointer decides which one runs; `on` turns it into an `Out`.
+pub enum Msg {
+    /// An event with no payload.
+    Plain(u32)
+    /// A press that only keeps the click from what lies below.
+    Nothing
+    ToggleSidebar
+    Select(str)
+    PlayItem(str)
+    /// A native menu below the control with this id.
+    Menu { menu: i64, id: ui.Id }
+    Chapter(u64)
+    Scrub { phase: u8, at: f64 }
+}

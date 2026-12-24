@@ -3,7 +3,7 @@ import ReaderCore
 import XCTest
 @testable import PocketReader
 
-/// The Rune window's state (ui/CONTRACT.md): its keys, and labels as the SwiftUI views wrote them.
+/// The drawn window's state (ui/CONTRACT.md): its keys, and labels as the SwiftUI views wrote them.
 @MainActor
 final class WindowStateTests: XCTestCase {
     private var folder: URL!
@@ -39,7 +39,7 @@ final class WindowStateTests: XCTestCase {
         XCTAssertEqual((json["items"] as? [Any])?.count, 0)
         XCTAssertEqual(json["importing"] as? Bool, false)
         XCTAssertEqual(json["dropTarget"] as? Bool, false)
-        XCTAssertNil(json["reader"], "no reader: the key is left out, which Rune reads as null")
+        XCTAssertNil(json["reader"], "no reader: the key is left out, which Blood reads as null")
         XCTAssertNil(json["credits"])
         XCTAssertEqual(json["sidebarShown"] as? Bool, ReadingSettings.shared.sidebarShown)
         XCTAssertEqual(json["chromeHeld"] as? Bool, false)

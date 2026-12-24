@@ -3,9 +3,9 @@ import PocketReaderUI
 import XCTest
 @testable import PocketReader
 
-/// Rune events and keys become the right commands (ui/CONTRACT.md, ReaderView.shortcuts, LibraryView).
+/// window events and keys become the right commands (ui/CONTRACT.md, ReaderView.shortcuts, LibraryView).
 final class WindowCommandTests: XCTestCase {
-    func testEveryRuneEventHasItsCommand() {
+    func testEveryWindowEventHasItsCommand() {
         let id = UUID()
         func event(_ kind: UInt32, _ a: Int64 = 0, _ b: Int64 = 0, text: String? = nil) -> WindowCommand? { WindowCommand.event(kind, a, b, text) }
         XCTAssertEqual(event(PR_EVENT_WORD_CLICKED, 1234), .jump(1234))
@@ -55,7 +55,7 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertEqual(key(117, "\u{F728}", .function), .confirmDelete(selected))
         XCTAssertNil(key(51, "\u{7F}", selection: nil), "nothing selected: nothing to delete")
         XCTAssertEqual(key(53, "\u{1B}", overlay: true), .dismiss)
-        XCTAssertNil(key(53, "\u{1B}"), "Esc goes to Rune when nothing is open")
+        XCTAssertNil(key(53, "\u{1B}"), "Esc goes to Blood when nothing is open")
         XCTAssertEqual(key(33, "[", .command), .previousChapter)
         XCTAssertEqual(key(30, "]", .command), .nextChapter)
         XCTAssertEqual(key(24, "=", .command), .textStep(1))
@@ -71,7 +71,7 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertNil(key(46, "m", .shift))
         XCTAssertNil(key(9, "v", [.command, .option]))
         XCTAssertNil(key(12, "q", .command), "⌘Q stays the app's")
-        XCTAssertNil(key(0, "a"), "other keys go to Rune")
+        XCTAssertNil(key(0, "a"), "other keys go to Blood")
         XCTAssertEqual(key(1, "s", [.command, .control]), .toggleSidebar, "⌃⌘S, as in other Mac apps")
         XCTAssertEqual(key(1, "S", [.command, .control, .capsLock]), .toggleSidebar)
         XCTAssertNil(key(1, "s", .command), "⌘S alone is not the sidebar")

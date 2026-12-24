@@ -1,0 +1,133 @@
+namespace pr
+
+/// Every character is half the size wide: 10 points.
+layer Fixed: Measure {
+    fn offsets(text: str, bytes: Vec<u64>) -> Vec<f32> {
+        let out: Vec<f32> = []
+        for i in 0..bytes.len() { out.push(units_between(text, 0, bytes[i]).to_f32() * 10.0) }
+        out
+    }
+}
+
+fn sample(n: u64) -> str {
+    let line = "“It is a truth universally acknowledged,” said he — that a single man in possession of a good fortune must be in want of a wife."
+    let out = line.clone()
+    for _ in 1..n { out = "${out}\n${line}" }
+    out
+}
+
+test "a paragraph breaks at spaces and never past the column" {
+    provide { Fixed } {
+        let laid = lay_out("one two three four", 90.0)
+        assert laid.lines.len() == 3
+        assert laid.pieces[laid.lines[1].first].from == 8
+        for i in 0..laid.lines.len() {
+            let l = laid.lines[i]
+            assert laid.pieces[l.end - 1].end_x - laid.pieces[l.first].x <= 90.0
+        }
+    }
+}
+
+test "a word wider than the column is cut between letters" {
+    provide { Fixed } {
+        let laid = lay_out("incomprehensibilities no", 60.0)
+        assert laid.lines.len() == 4
+        assert laid.pieces[1].at16 == 6
+    }
+}
+
+test "an instant placement puts the word on the reading line" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text(sample(400))
+        let start = p.book.paragraphs[200].start16
+        p.set_word(start, start + 4, start, start + 40)
+        p.place = .Some(.Instant)
+        assert p.step(0.0)
+        assert p.offset_at(400.0, p.reading_line()) is .Some(o) && o >= start && o < start + 60
+    }
+}
+
+test "the glide lands with the word on the reading line and then rests" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text(sample(400))
+        let a = p.book.paragraphs[100].start16
+        p.set_word(a, a + 4, a, a + 40)
+        p.place = .Some(.Instant)
+        let _ = p.step(0.0)
+        let from = p.offset()
+        let b = p.book.paragraphs[101].start16
+        p.set_word(b, b + 4, b, b + 40)
+        let _ = p.step(1.0)
+        assert p.offset() == from
+        let _ = p.step(1.2)
+        assert p.offset() > from + 5.0
+        let _ = p.step(1.4)
+        assert p.glide is .None
+        assert p.offset_at(400.0, p.reading_line()) is .Some(o) && o >= b && o < b + 60
+        assert !p.step(1.5)
+    }
+}
+
+test "the spoken word is its own mark, without its comma" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text("Well, he said, no.")
+        p.set_word(0, 4, 0, 18)
+        let _ = p.step(0.0)
+        assert p.marks[0].ink == SPOKEN && p.marks[0].to == 4
+        assert p.marks[1].ink == 50 && p.marks[1].from == 4
+        assert p.marks[1].x == p.marks[0].x + 40.0
+    }
+}
+
+test "a click after curly quotes gives a UTF-16 offset" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_text("“Yes” no")
+        p.set_word(0, 1, 0, 8)
+        let _ = p.step(0.0)
+        assert p.offset_at(p.left() + 61.0, p.reading_line()) is .Some(o) && o == 6
+    }
+}
+
+test "a right-to-left line runs from the right edge, and a click finds the letter" {
+    provide { Fixed } {
+        // Three Hebrew words of four letters, then a Latin phrase.
+        let text = "שלום שלום שלום one two"
+        assert is_rtl(text) && is_rtl("«שלום» one") && !is_rtl("one שלום") && !is_rtl("12 — ")
+        let laid = lay_out(text, 1000.0)
+        assert laid.rtl && laid.lines.len() == 1
+        let xs = placed(laid, laid.lines[0], 500.0)
+        assert xs[0] == 460.0 && xs[1] == 410.0 && xs[2] == 360.0
+        // "one two" keeps its order, left of the Hebrew.
+        assert xs[3] == 280.0 && xs[4] == 320.0
+        assert hit_rtl(text, laid, laid.lines[0], 500.0, 415.0) >= laid.pieces[1].from
+        assert hit_rtl(text, laid, laid.lines[0], 500.0, 415.0) < laid.pieces[1].end
+        assert hit_rtl(text, laid, laid.lines[0], 500.0, 281.0) == laid.pieces[3].from
+        assert hit_rtl(text, laid, laid.lines[0], 500.0, 900.0) >= laid.pieces[0].from
+        assert hit_rtl(text, laid, laid.lines[0], 500.0, 900.0) < laid.pieces[0].end
+    }
+}
+
+test "the page stretches past its start and springs back" {
+    provide { Fixed } {
+        let p = Page.new()
+        p.set_pane(500.0, 400.0)
+        p.set_text(sample(20))
+        let _ = p.step(0.0)
+        for _ in 0..5 { let _ = p.pull(-60.0, true, 0.1) }
+        assert p.offset() == 0.0 && p.stretch < -20.0 && p.stretch >= -100.0
+        let held = p.stretch
+        let _ = p.step(0.2)
+        assert p.stretch == held
+        p.let_go(0.2)
+        for i in 1..120 { let _ = p.step(0.2 + i.to_f64() / 60.0) }
+        assert p.stretch == 0.0 && p.offset() == 0.0
+        // No spring with Reduce Motion.
+        p.reduce_motion = true
+        let _ = p.pull(-60.0, true, 3.0)
+        assert p.stretch == 0.0
+    }
+}

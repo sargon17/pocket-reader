@@ -2,10 +2,10 @@ import AppKit
 import PocketReaderUI
 import QuartzCore
 
-/// Hosts a Rune view (ui/, Rust) in AppKit: a `CAMetalLayer` Rune draws into, a display link that runs
-/// only while Rune has something to show, and the pointer, scroll and key input Rune needs. Subclasses push
+/// Hosts a drawn view (ui/) in AppKit: a `CAMetalLayer` Blood draws into, a display link that runs
+/// only while Blood has something to show, and the pointer, scroll and key input Blood needs. Subclasses push
 /// what to show through the `pr_*` calls once `ui` is there (`attached()`).
-class RuneView: NSView {
+class CanvasView: NSView {
     private(set) var ui: OpaquePointer?
     private var link: CADisplayLink?
     private var wakeTimer: DispatchWorkItem?
@@ -13,7 +13,7 @@ class RuneView: NSView {
 
     private static var nextID = 1
     private static var views: [Int: Weak] = [:]
-    private struct Weak { weak var view: RuneView? }
+    private struct Weak { weak var view: CanvasView? }
 
     override init(frame: NSRect) {
         id = Self.nextID
@@ -38,13 +38,13 @@ class RuneView: NSView {
     override var acceptsFirstResponder: Bool { false }
     override var mouseDownCanMoveWindow: Bool { false }
 
-    /// Rune is ready: push what it shows.
+    /// Blood is ready: push what it shows.
     func attached() {}
-    /// Something the user did, from Rune (`PR_EVENT_*`). `text` is the event's string, if any.
+    /// Something the user did, from Blood (`PR_EVENT_*`). `text` is the event's string, if any.
     func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) {}
-    /// Right before Rune steps a frame: the place to send state that changed since the last one.
+    /// Right before Blood steps a frame: the place to send state that changed since the last one.
     func willFrame() {}
-    /// Right after a frame: what Rune laid out can be read (`pr_ui_rect`).
+    /// Right after a frame: what Blood laid out can be read (`pr_ui_rect`).
     func didFrame() {}
 
     // MARK: Life
@@ -58,11 +58,11 @@ class RuneView: NSView {
         let ctx = UnsafeMutableRawPointer(bitPattern: id)
         ui = pr_ui_create(Unmanaged.passUnretained(layer).toOpaque(), Float(size.width), Float(size.height), Float(scale), isDark, ctx, { ctx in
             let id = Int(bitPattern: ctx)
-            DispatchQueue.main.async { MainActor.assumeIsolated { RuneView.views[id]?.view?.setNeedsFrame() } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { CanvasView.views[id]?.view?.setNeedsFrame() } }
         }, { ctx, kind, a, b, text in
             let id = Int(bitPattern: ctx)
             let string = text.map { String(cString: $0) }
-            MainActor.assumeIsolated { RuneView.views[id]?.view?.event(kind, a, b, string) }
+            MainActor.assumeIsolated { CanvasView.views[id]?.view?.event(kind, a, b, string) }
         })
         guard ui != nil else { return }
         sentSize = (size, scale)
@@ -74,9 +74,9 @@ class RuneView: NSView {
         setNeedsFrame()
     }
 
-    /// Lets go of Rune for good: stops the display link (which holds the view), destroys the handle and
+    /// Lets go of Blood for good: stops the display link (which holds the view), destroys the handle and
     /// forgets the view, so no wake or event reaches it. Call when the window closes; nothing in `deinit`
-    /// touches Rune.
+    /// touches Blood.
     func shutdown() {
         link?.invalidate()
         link = nil
@@ -87,10 +87,10 @@ class RuneView: NSView {
         Self.views[id] = nil
     }
 
-    /// A frame was asked for while one ran (an event Rune sent made Swift change the state).
+    /// A frame was asked for while one ran (an event Blood sent made Swift change the state).
     private var wantsFrame = false
 
-    /// Runs the display link until Rune is at rest.
+    /// Runs the display link until Blood is at rest.
     func setNeedsFrame() {
         wantsFrame = true
         link?.isPaused = false
@@ -128,7 +128,7 @@ class RuneView: NSView {
         resized()
     }
 
-    /// What Rune was last told about the size, so the same size is not sent again.
+    /// What Blood was last told about the size, so the same size is not sent again.
     private var sentSize: (CGSize, CGFloat)?
 
     private func resized() {

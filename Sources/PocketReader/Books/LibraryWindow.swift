@@ -81,7 +81,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
             window.title = "Pocket Reader"
             window.isReleasedWhenClosed = false
             window.delegate = self
-            guard runeContent(in: window) else { return cannotDraw() }
+            guard drawnContent(in: window) else { return cannotDraw() }
             window.setFrameAutosaveName("Library")
             if !window.setFrameUsingName("Library") { window.center() }
             self.window = window
@@ -91,10 +91,10 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// Rune draws the whole window (WindowView): a transparent title bar over it, the title only for ⌘-Tab,
-    /// Mission Control and VoiceOver, the traffic lights in Rune's top left corner. False when Rune could not
-    /// make a GPU surface (or the app was built without the Rust library).
-    private func runeContent(in window: NSWindow) -> Bool {
+    /// Blood draws the whole window (WindowView): a transparent title bar over it, the title only for ⌘-Tab,
+    /// Mission Control and VoiceOver, the traffic lights in Blood's top left corner. False when Blood could not
+    /// make a GPU surface (or the app was built without the Blood library).
+    private func drawnContent(in window: NSWindow) -> Bool {
         let view = WindowView(frame: NSRect(x: 0, y: 0, width: 1040, height: 720))
         window.contentView = view
         guard view.ui != nil else {
@@ -104,7 +104,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         }
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        // An empty unified toolbar: the title bar is as tall as Rune's header, so the traffic lights sit on
+        // An empty unified toolbar: the title bar is as tall as Blood's header, so the traffic lights sit on
         // the header's middle with the header's buttons.
         let toolbar = NSToolbar(identifier: "Library")
         toolbar.showsBaselineSeparator = false
@@ -115,9 +115,9 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         return true
     }
 
-    /// No GPU surface for Rune: say so instead of an empty window.
+    /// No GPU surface for Blood: say so instead of an empty window.
     private func cannotDraw() {
-        Log.info("rune: pr_ui_create returned NULL, the library window can't open")
+        Log.info("ui: pr_ui_create returned NULL, the library window can't open")
         let alert = NSAlert()
         alert.messageText = "Pocket Reader can’t draw this window on this Mac."
         alert.runModal()
@@ -149,7 +149,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        // Rune goes with the window; the next show() makes a new one.
+        // Blood goes with the window; the next show() makes a new one.
         (window?.contentView as? WindowView)?.shutdown()
         window = nil
         Books.shared.close()

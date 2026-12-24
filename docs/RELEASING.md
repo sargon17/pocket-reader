@@ -33,7 +33,7 @@ a ⌘C key event, which the App Store sandbox does not allow.
 ## Build the engine and the models
 
 The app speaks with the C++/ONNX engine inside the app bundle (no Python, no `uv` for users).
-Three build steps feed `scripts/build-app.sh`; it runs them for you, and each skips when nothing changed.
+Four build steps feed `scripts/build-app.sh`; it runs them for you, and each skips when nothing changed.
 
 1. **Engine**, `scripts/build-engine.sh`: builds `third_party/PocketTTS.cpp` (Release, arm64) into
    `build/engine/libpocket_tts.dylib` and `libonnxruntime.1.23.2.dylib`. It needs Xcode's command line tools and
@@ -48,6 +48,8 @@ Three build steps feed `scripts/build-app.sh`; it runs them for you, and each sk
 3. **Word aligner**, `scripts/build-aligner.sh`: builds audio.cpp (pinned commit, only the MMS forced aligner) into
    `build/aligner/libaudiocpp.dylib`. A cold build fetches the source with git and takes about 80 s. Its model is not
    part of the app: Word Reader downloads it.
+4. **Library window**, `scripts/build-ui.sh`: builds `ui/` into `build/ui/libpocket_reader_ui.dylib` with Blood, in the
+   version `ui/package.blood` pins. It takes about 10 s.
 
 The bundle then holds the dylibs in `Contents/Frameworks` and the models and michael in
 `Contents/Resources/Engine`. Everything is signed inside-out (dylibs, then the app) with the hardened runtime and no
@@ -91,4 +93,4 @@ must match `Resources/voices.json`.
 - [x] ~~Check the licences of the Pocket TTS weights and the voices.~~ Done: `docs/voices.md`, `THIRD_PARTY_NOTICES.md`
       (CC BY-NC voices cosette and jean are excluded).
 - [ ] Add auto-updates (Sparkle 2 with an appcast on GitHub Releases).
-- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 14.0.
+- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 14.4 (the oldest macOS Blood builds for).

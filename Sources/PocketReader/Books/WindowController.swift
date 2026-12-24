@@ -12,7 +12,7 @@ protocol WindowPresenter: AnyObject {
     func changed()
 }
 
-/// The Rune window's logic without the view: the state it shows, and what each command does to Books,
+/// The drawn window's logic without the view: the state it shows, and what each command does to Books,
 /// the Reader and the settings. No window needed, so `swift test` covers it (WindowControllerTests).
 @MainActor
 final class WindowController {

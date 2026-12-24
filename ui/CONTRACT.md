@@ -1,11 +1,11 @@
-# The window contract (Swift ↔ Rune)
+# The window contract (Swift ↔ Blood)
 
-Rune draws the whole content of the library window. Swift owns the window, the state and the logic.
+Blood draws the whole content of the library window. Swift owns the window, the state and the logic.
 The C interface is `c/include/pocket_reader_ui.h`; this file describes the JSON of `pr_ui_set_state`.
 
 ## Who does what
 
-| Rune (ui/src) | Swift (Sources/PocketReader) |
+| Blood (ui/src) | Swift (Sources/PocketReader) |
 |---|---|
 | Sidebar: the Library row (the home view), rows with cover, title, author, detail; a grey selection; "No texts"; Paste and Open File… in a bar at its bottom | The `NSWindow`, its title (for ⌘-Tab, Mission Control, VoiceOver), the traffic lights, an empty unified toolbar that makes the title bar as tall as the header |
 | The sidebar toggle, the first control of the header (always there), the sidebar's slide | Whether the sidebar shows (`sidebarShown`, UserDefaults "sidebarShown"), ⌃⌘S, View > Show/Hide Sidebar |
@@ -18,8 +18,8 @@ The C interface is `c/include/pocket_reader_ui.h`; this file describes the JSON 
 | Contents panel (overlay, anchored under the Contents button) and the Credits overlay | Sending state and the word; acting on events |
 | Importing overlay and the drop highlight | |
 
-Rune keeps only view state that Swift never needs: hover, pressed, scroll offsets, the scrub thumb
-while dragging, animations. Every label is a ready string from Swift; Rune does no formatting.
+Blood keeps only view state that Swift never needs: hover, pressed, scroll offsets, the scrub thumb
+while dragging, animations. Every label is a ready string from Swift; Blood does no formatting.
 
 ## Layout rules (fix the #17 problems)
 
@@ -97,10 +97,10 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
 }
 ```
 
-- `author`, `cover`, `selection`, `reader`, `notice`, `credits` may be null. `cover` null: Rune draws a
+- `author`, `cover`, `selection`, `reader`, `notice`, `credits` may be null. `cover` null: Blood draws a
   plain cover with the title (as `CoverView` does for a text without one). Covers are JPEG or PNG files.
 - `look`: "page" | "word" | "cover". `before`, `letter`, `after`: `word` split at its focus letter by
-  Swift (`Words.focusIndex`); Rune only measures them.
+  Swift (`Words.focusIndex`); Blood only measures them.
 - `follows`: whether the page keeps the word on the reading line, the one source of truth. A hand
   scroll stops the page following at once and sends PR_EVENT_SCROLLED once; Swift answers `false`.
   When Swift turns it back on ("Back to the Word", another book), the page glides back.
@@ -111,11 +111,11 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
   header and control bar stay (missing: false).
 - `credits`: the credits text (plain, paragraphs separated by blank lines) while the overlay is open.
 - The page text, text size and the word being read come through `pr_page_*`, not this JSON.
-- Unknown keys are ignored; Swift may add keys without breaking Rune.
+- Unknown keys are ignored; Swift may add keys without breaking Blood.
 
 ## VoiceOver
 
-Rune keeps its own accessibility tree to itself; Swift exposes the main controls as
+Blood keeps its own accessibility tree to itself; Swift exposes the main controls as
 `NSAccessibilityElement`s. Their frames come from `pr_ui_rect` (where each control was drawn in the
 last frame, by its key: `sidebar-toggle`, `paste`, `open`, `row-<id>`, `contents`, `options`, `voice`, `back`, `play`,
 `forward`, `show`, `speed`); a control that was not drawn is left out.

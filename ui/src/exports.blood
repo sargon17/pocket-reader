@@ -1,0 +1,520 @@
+/// The C interface of ui/c/include/pocket_reader_ui.h. Swift owns the window, the layer, the display
+/// link and the app's state; it feeds this library input and what to show, and hears what the user did
+/// through the event callback. Every function runs on the main thread.
+///
+/// `pkg/ui` draws into windows it opens itself. Here a tiny headless one measures text and steps the
+/// scene, and native/pr_host.m puts its frames on Swift's layer.
+namespace pr
+
+/// What a `PRUi *` points at: a boxed one of these, as `std.hot` hands out.
+pub struct Handle {
+    app: App
+    scene: ui.Scene<Msg>
+    shell: ui.Window
+    host: u64
+    ctx: u64
+    event: u64
+    /// Events are being handed to Swift: a `pr_*` call Swift makes from its handler only queues.
+    delivering: bool = false
+    /// `pr_ui_destroy` came from an event handler: the handle goes when the delivery ends.
+    destroyed: bool = false
+    press: Option<(f32, f32)>
+    /// A click on a word, sent after the next frame.
+    click: Option<i64>
+    /// The control a right button went down on.
+    right: Option<(i64, Option<str>)>
+    born_ns: u64
+}
+
+@repr(C) @derive(Copy)
+pub struct PRColor { pub r: f32, pub g: f32, pub b: f32, pub a: f32 }
+
+fn color_of(c: PRColor) -> ui.Color {
+    ui.Color.srgb(channel(c.r), channel(c.g), channel(c.b), fclamp(c.a, 0.0, 1.0))
+}
+fn channel(v: f32) -> u8 { std.f32.round(fclamp(v, 0.0, 1.0) * 255.0).to_u8() }
+fn whole(v: f32) -> u32 { std.f32.ceil(fmax(v, 1.0)).to_u32() }
+
+const PHASE_NONE: u32 = 0
+const PHASE_ENDED: u32 = 3
+const PHASE_CANCELLED: u32 = 4
+/// A notched wheel moves 40 points a line, as other macOS windows do.
+const LINE: f32 = 40.0
+
+fn Handle.tick(mut h: Handle) needs { ui.WindowHost } {
+    h.app.now = (ui.WindowHost.now_ns() - h.born_ns).to_f64() / 1000000000.0
+}
+
+/// Routes one input through the view, and turns a menu asked for into its event, below its control.
+fn Handle.input(mut h: Handle, ev: ui.Input) {
+    h.scene.input_with(mut h.app, ev, |a, mut v| view(a, mut v), |mut a, move msg, move cmds| {
+        a.on(move msg)
+        cmds
+    })
+    if h.app.menu.take() is .Some((menu, id)) {
+        if h.scene.rect_of(id) is .Some(r) { h.app.emit(EVENT_MENU, menu, pack_point(r.x, r.y + r.h + 2.0)) }
+    }
+}
+
+/// Hands the queued events to Swift, in order, with the handle put back, so the handler may call in
+/// again: those nested calls only queue. Only the outermost call delivers.
+fn deliver(ui_: u64) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        if h.delivering || h.app.out.len() == 0 { return }
+        h.delivering = true
+    }
+    loop {
+        let next: Option<Out> = .None
+        let event: u64 = 0
+        let ctx: u64 = 0
+        {
+            let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+            defer { std.hot.box_put<Handle>(ui_, move h) }
+            event = h.event
+            ctx = h.ctx
+            if !h.destroyed && h.app.out.len() > 0 { next = .Some(h.app.out.remove(0) ?? Out { kind: 0, text: .None }) }
+        }
+        let .Some(out) = move next else { break }
+        if out.text is .Some(text) {
+            // A text with a NUL cannot be a C string: the event is dropped rather than cut.
+            if text.contains("\0") { continue }
+            PrHost.emit(event, ctx, out.kind, out.a, out.b, std.bytes.of_str(text), true)
+        } else {
+            PrHost.emit(event, ctx, out.kind, out.a, out.b, [], false)
+        }
+    }
+    let gone = false
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        h.delivering = false
+        gone = h.destroyed
+    }
+    if gone { release(ui_) }
+}
+
+fn release(ui_: u64) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        PrHost.destroy(h.host)
+        h.shell.close()
+    }
+    let _ = std.hot.try_box_drop<Handle>(ui_)
+}
+
+@export("pr_ui_create")
+pub fn pr_ui_create(layer: u64, width: f32, height: f32, scale: f32, dark: bool, ctx: u64, wake: u64, event: u64) -> u64 needs { ui.WindowHost, PrHost } {
+    let host = PrHost.create(layer, whole(width), whole(height), scale, wake, ctx)
+    if host == 0 { return 0 }
+    let shell = ui.Window.open(64.0, 64.0, "Pocket Reader", if dark { .Dark } else { .Light }, .Headless {})
+    if !shell.is_open() {
+        PrHost.destroy(host)
+        return 0
+    }
+    // The one-word view's letters: the system's monospaced face, medium.
+    let mono = "SF Mono"
+    let _ = PrHost.font(host, FACE_WORD.to_u32(), std.bytes.of_str(mono), 1)
+    let _ = shell.font(FACE_WORD, mono, 1)
+    let scene = ui.Scene.open<Msg>(2048, width, height)
+    scene.reserve_paint_text(512)
+    std.hot.box_new<Handle>(Handle {
+        app: App.new(width, height, scale, dark)
+        scene: move scene
+        shell: move shell
+        host, ctx, event
+        press: .None, click: .None, right: .None
+        born_ns: ui.WindowHost.now_ns()
+    })
+}
+
+@export("pr_ui_destroy")
+pub fn pr_ui_destroy(ui_: u64) needs { ui.WindowHost, PrHost } {
+    if ui_ == 0 { return }
+    let now = false
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        h.destroyed = true
+        h.app.out.clear()
+        now = !h.delivering
+    }
+    if now { release(ui_) }
+}
+
+@export("pr_ui_resize")
+pub fn pr_ui_resize(ui_: u64, width: f32, height: f32, scale: f32) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    PrHost.resize(h.host, whole(width), whole(height), scale)
+    h.app.scale = scale
+    if h.app.vw != width || h.app.vh != height {
+        h.app.set_viewport(width, height)
+        h.input(.Resize { width, height })
+    }
+    h.app.dirty = true
+}
+
+@export("pr_ui_set_appearance")
+pub fn pr_ui_set_appearance(ui_: u64, dark: bool, reduce_motion: bool, high_contrast: bool) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    h.app.dark = dark
+    h.app.page.reduce_motion = reduce_motion
+    h.app.page.shade.high_contrast = high_contrast
+    h.app.page.dirty = true
+    if reduce_motion { h.app.page.glide = .None }
+    h.scene.prefer(if reduce_motion { .Reduced } else { .Full })
+    let _ = h.shell.set_theme(if dark { .Dark } else { .Light })
+    h.app.dirty = true
+}
+
+/// Asks the native host for every cover the view shows, at the size it shows it.
+fn Handle.load_covers(mut h: Handle) needs { PrHost } {
+    let rows: Vec<Art> = []
+    let tiles: Vec<Art> = []
+    let waiting = false
+    let shelf = h.app.shelf()
+    let home = h.app.model.reader is .None
+    let side = h.app.sidebar() > 0.0
+    for i in 0..h.app.model.items.len() {
+        let path = h.app.model.items[i].cover
+        rows.push(if side { art_of(h.host, path, 36.0, 52.0, h.app.scale) } else { Art {} })
+        if home { tiles.push(art_of(h.host, path, shelf.tile, std.f32.round(shelf.tile * 1.45), h.app.scale)) }
+    }
+    let next = Arts { rows: move rows, tiles: move tiles }
+    if home && h.app.continued() is .Some(i) { next.continued = art_of(h.host, h.app.model.items[i].cover, 96.0, 140.0, h.app.scale) }
+    if h.app.model.reader is .Some(r) {
+        if r.look == .Cover {
+            let s = h.app.cover_side()
+            next.reader = art_of(h.host, r.cover, s, s, h.app.scale)
+        }
+        if r.contents.open { next.contents = art_of(h.host, r.cover, 48.0, 72.0, h.app.scale) }
+    }
+    for i in 0..next.rows.len() { if next.rows[i].state == ART_PENDING { waiting = true } }
+    for i in 0..next.tiles.len() { if next.tiles[i].state == ART_PENDING { waiting = true } }
+    if next.continued.state == ART_PENDING || next.reader.state == ART_PENDING || next.contents.state == ART_PENDING { waiting = true }
+    next.waiting = waiting
+    h.app.arts = move next
+}
+
+fn art_of(host: u64, path: Option<str>, w: f32, h: f32, scale: f32) -> Art needs { PrHost } {
+    let .Some(p) = path else { return Art {} }
+    let size: [f32; 2] = [0.0, 0.0]
+    let got = PrHost.cover(host, std.bytes.of_str(p), whole(w * scale), whole(h * scale), mut size)
+    Art { slot: (got & 0xffffffff).to_u32(), state: (got >> 32).to_u32(), w: size[0], h: size[1] }
+}
+
+/// The page's text goes through the fonts of the headless window.
+fn Handle.page_step(mut h: Handle) -> bool needs { ui.WindowHost } {
+    let face: u64 = if h.app.serif { FACE_SERIF.to_u64() } else { 0 }
+    let now = h.app.now
+    provide { Shaper(h.shell.host_handle(), h.app.page.size, face) } { h.app.page.step(now) }
+}
+
+@export("pr_ui_frame")
+pub fn pr_ui_frame(ui_: u64, wake_after: u64) -> u32 needs { ui.WindowHost, PrHost } {
+    let flags = frame(ui_, wake_after)
+    deliver(ui_)
+    flags
+}
+
+fn frame(ui_: u64, wake_after: u64) -> u32 needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return 0 }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    if h.destroyed { return 0 }
+    h.tick()
+    let now = h.app.now
+    // The chrome's fade and the sidebar's slide.
+    let held = h.app.held()
+    let step = h.app.chrome.step(held, now)
+    if step.changed { h.app.dirty = true }
+    let sliding = h.app.slide.sliding(now)
+    if h.app.page.pane_w != fmax(h.app.vw - h.app.sidebar(), 1.0) { h.app.relayout() }
+    if h.page_step() { h.app.dirty = true }
+    if h.app.dirty || h.app.arts.waiting {
+        h.load_covers()
+        h.app.dirty = true
+    }
+    if h.app.model.importing { h.app.dirty = true }
+    h.input(.Tick { now_ns: ui.WindowHost.now_ns() })
+    if h.app.dirty { h.scene.invalidate() }
+    h.app.dirty = false
+    let kind = h.scene.step_host_with(h.app, mut h.shell, |a, mut v| view(a, mut v))
+    if h.app.show_chapter.take() is .Some(i) {
+        // The rows have their places now: scroll the list as a wheel would, and draw again.
+        if h.scroll_to_chapter(i) { kind = h.scene.step_host_with(h.app, mut h.shell, |a, mut v| view(a, mut v)) }
+    }
+    let drew = !(kind is .Idle)
+    if drew { h.present() }
+    if h.click.take() is .Some(at) { h.app.emit(EVENT_WORD_CLICKED, at, 0) }
+    let animating = step.animating || sliding || h.app.page.glide is .Some(_) || (h.app.page.stretch != 0.0 && !h.app.page.pulled) || h.app.page.place is .Some(_)
+        || h.app.model.importing || h.app.dirty || h.scene.wants_frame()
+    PrHost.put_f64(wake_after, if step.due >= 0.0 { std.num.max<f64>(step.due - now, 0.0) } else { -1.0 })
+    (if drew { FRAME_DREW } else { 0 }) | (if animating { FRAME_ANIMATING } else { 0 })
+}
+
+/// Puts chapter `i`'s row a little above the middle of the contents list.
+fn Handle.scroll_to_chapter(mut h: Handle, i: u64) -> bool {
+    let .Some(list_id) = control(h.app, "chapters") else { return false }
+    let .Some(list) = h.scene.rect_of(list_id) else { return false }
+    let .Some(row) = h.scene.rect_of(list_id.index(i)) else { return false }
+    let dy = row.y + row.h / 2.0 - (list.y + 120.0)
+    if dy <= 0.0 { return false }
+    h.input(.Wheel { x: list.x + 20.0, y: list.y + 20.0, dy, precise: true })
+    h.scene.invalidate()
+    true
+}
+
+fn Handle.present(mut h: Handle) needs { PrHost } {
+    let fb = h.shell.core.fb
+    let text: [u8] = if fb.text.len() > 0 { fb.text.view_of() } else { h.scene.slab.v.decl.bytes.view_of() }
+    let _ = PrHost.present(h.host, fb.quads.view_of(), fb.tris.view_of(), fb.icons.view_of(), fb.runs.view_of(), text,
+        fb.strokes.view_of(), fb.images.view_of(), fb.clips.view_of())
+}
+
+// MARK: Input
+
+@export("pr_ui_pointer_move")
+pub fn pr_ui_pointer_move(ui_: u64, x: f32, y: f32) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        h.tick()
+        h.app.pointer_moved(x, y)
+        h.input(.Move { x, y })
+    }
+    deliver(ui_)
+}
+
+/// A key went down: the reader's header and control bar show at once.
+@export("pr_ui_show_chrome")
+pub fn pr_ui_show_chrome(ui_: u64) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    h.tick()
+    h.app.chrome.show_now(h.app.now)
+}
+
+@export("pr_ui_pointer_leave")
+pub fn pr_ui_pointer_leave(ui_: u64) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        h.app.end_scrub()
+        h.app.chrome.in_zone = false
+        h.input(.Move { x: -1000.0, y: -1000.0 })
+    }
+    deliver(ui_)
+}
+
+/// The menu a right click at (`x`, `y`) opens, and its item's id: `pkg/ui` routes the primary button only.
+fn Handle.menu_at(h: Handle, x: f32, y: f32) -> Option<(i64, Option<str>)> {
+    if (h.app.model.reader is .Some(r) && r.contents.open) || h.app.model.credits is .Some(_) { return .None }
+    if h.app.chrome.hit && h.inside("back", x, y) { return .Some((MENU_BACK, .None)) }
+    if h.app.chrome.hit && h.inside("forward", x, y) { return .Some((MENU_FORWARD, .None)) }
+    let side = x < h.app.sidebar()
+    let top = h.app.header() + (if side { 38.0 } else { 0.0 })
+    if y < top || (side && y >= h.app.vh - 40.0) { return .None }
+    let what = if side { "row-" } else { "tile-" }
+    if !side && h.app.model.reader is .Some(_) { return .None }
+    for i in 0..h.app.model.items.len() {
+        let id = h.app.model.items[i].id
+        if h.inside("${what}${id}", x, y) { return .Some((MENU_ROW, .Some(id.clone()))) }
+    }
+    .None
+}
+
+fn Handle.inside(h: Handle, key: str, x: f32, y: f32) -> bool {
+    let .Some(id) = control(h.app, key) else { return false }
+    let .Some(r) = h.scene.rect_of(id) else { return false }
+    x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
+}
+
+@export("pr_ui_pointer_down")
+pub fn pr_ui_pointer_down(ui_: u64, x: f32, y: f32, button: u32) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        if button == 1 {
+            h.right = h.menu_at(x, y)
+        } else {
+            h.app.swallow = false
+            h.press = .Some((x, y))
+            h.input(.Down { x, y })
+        }
+    }
+    deliver(ui_)
+}
+
+@export("pr_ui_pointer_up")
+pub fn pr_ui_pointer_up(ui_: u64, x: f32, y: f32, button: u32) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        if button == 1 { h.right_up(x, y) } else { h.left_up(x, y) }
+    }
+    deliver(ui_)
+}
+
+fn Handle.right_up(mut h: Handle, x: f32, y: f32) {
+    let .Some((menu, item)) = h.right.take() else { return }
+    let .Some((again, same)) = h.menu_at(x, y) else { return }
+    if menu != again || item != same { return }
+    if item is .Some(id) { h.app.emit_text(EVENT_MENU, menu, pack_point(x, y), id) } else { h.app.emit(EVENT_MENU, menu, pack_point(x, y)) }
+}
+
+/// A primary click (no drag) on a word of the page goes to Swift after the next frame.
+fn Handle.left_up(mut h: Handle, x: f32, y: f32) needs { ui.WindowHost } {
+    h.input(.Up { x, y })
+    let .Some((px, py)) = h.press.take() else { return }
+    let far = (x - px) * (x - px) + (y - py) * (y - py) > 16.0
+    if h.app.swallow || far || !h.app.page_hit(x, y) { return }
+    let face: u64 = if h.app.serif { FACE_SERIF.to_u64() } else { 0 }
+    let left = h.app.vw - h.app.page.pane_w
+    let top = h.app.header()
+    provide { Shaper(h.shell.host_handle(), h.app.page.size, face) } {
+        if h.app.page.offset_at(x - left, y - top) is .Some(at) { h.click = .Some(at.to_i64()) }
+    }
+}
+
+/// A scroll wheel or trackpad event, as `NSEvent` gives it. The page scrolls itself; every other list
+/// is the scene's.
+@export("pr_ui_scroll")
+pub fn pr_ui_scroll(ui_: u64, x: f32, y: f32, dx: f32, dy: f32, precise: bool, phase: u32, momentum_phase: u32, modifiers: u32) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        let k: f32 = if precise { 1.0 } else { LINE }
+        let momentum = momentum_phase != PHASE_NONE
+        if !momentum { h.app.hand_scroll(x, y, dx, dy) }
+        if h.app.page_hit(x, y) {
+            // A glide after "Back to the Word" is not stopped by the tail of an older flick.
+            if h.app.page.glide is .None {
+                let now = h.app.now
+                let done = if momentum { momentum_phase >= PHASE_ENDED } else { phase >= PHASE_ENDED }
+                let touch = precise && (momentum || phase != PHASE_NONE)
+                if if touch { h.app.page.pull(-dy * k, !momentum && !done, now) } else { h.app.page.scroll(-dy * k) } { h.app.dirty = true }
+            }
+        } else {
+            // Fingers up over something else: a stretched page still lets go.
+            if h.app.page.pulled && phase >= PHASE_ENDED { h.app.page.let_go(h.app.now) }
+            let at = phase_of(if momentum { PHASE_NONE } else { phase })
+            h.input(.Wheel { x, y, dy: -dy * k, dx: -dx * k, phase: at, momentum_phase: phase_of(momentum_phase), precise })
+        }
+    }
+    deliver(ui_)
+}
+
+fn phase_of(p: u32) -> ui.ScrollPhase {
+    if p == 1 { .Began } else if p == 2 { .Changed } else if p == 3 { .Ended } else if p == PHASE_CANCELLED { .Cancelled } else { .None }
+}
+
+/// The window has no field and no focus ring: Swift acts on every key itself.
+@export("pr_ui_key")
+pub fn pr_ui_key(ui_: u64, down: bool, keycode: u16, chars: u64, modifiers: u32) { () }
+
+@export("pr_ui_rect")
+pub fn pr_ui_rect(ui_: u64, key: Option<std.ffi.CStr>, out: u64) -> bool needs { ui.WindowHost, PrHost } {
+    let .Some(name) = key else { return false }
+    if out == 0 { return false }
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return false }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    let .Some(id) = control(h.app, name.to_str() ?? "") else { return false }
+    let .Some(r) = h.scene.rect_of(id) else { return false }
+    PrHost.put_rect(out, r.x, r.y, r.w, r.h)
+    true
+}
+
+/// `PR_CURSOR_*`: a hand over anything that takes a click.
+@export("pr_ui_cursor")
+pub fn pr_ui_cursor(ui_: u64) -> u32 needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return 0 }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    if h.scene.hovered().is_none() { 0 } else { 1 }
+}
+
+// MARK: The page
+
+@export("pr_page_set_text")
+pub fn pr_page_set_text(ui_: u64, utf8: [u8]) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    h.app.page.set_text(std.text.from_utf8_lossy(utf8))
+    h.app.dirty = true
+}
+
+@export("pr_page_set_style")
+pub fn pr_page_set_style(ui_: u64, text_size: f32, move text: PRColor, move accent: PRColor, move background: PRColor) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    h.app.text = color_of(text)
+    h.app.accent = color_of(accent)
+    h.app.background = color_of(background)
+    if h.app.page.size != text_size {
+        h.app.page.size = text_size
+        h.app.page.reflow()
+        h.app.page.place = .Some(.Instant)
+    }
+    h.app.dirty = true
+}
+
+@export("pr_page_set_word")
+pub fn pr_page_set_word(ui_: u64, offset: i64, length: i64, sentence_start: i64, sentence_end: i64) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    let word = clamped(offset)
+    h.app.page.set_word(word, word + clamped(length), clamped(sentence_start), clamped(sentence_end))
+}
+
+fn clamped(v: i64) -> u64 { if v < 0 { 0 } else { v.to_u64() } }
+
+@export("pr_page_set_font")
+pub fn pr_page_set_font(ui_: u64, path: Option<std.ffi.CStr>) -> bool needs { ui.WindowHost, PrHost } {
+    let .Some(p) = path else { return false }
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return false }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    let file = p.to_str() ?? ""
+    let ok = PrHost.font(h.host, FACE_SERIF.to_u32(), std.bytes.of_str(file), 0) == 1 && h.shell.font(FACE_SERIF, file, 0)
+    if !ok { return false }
+    // A face from a file is its first, regular one. The family's name finds the semibold.
+    let bold = ".New York"
+    if PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(bold), 2) == 0 || !h.shell.font(FACE_SERIF_BOLD, bold, 2) {
+        let _ = PrHost.font(h.host, FACE_SERIF_BOLD.to_u32(), std.bytes.of_str(file), 2)
+        let _ = h.shell.font(FACE_SERIF_BOLD, file, 2)
+    }
+    h.app.serif = true
+    h.app.page.reflow()
+    h.app.page.place = .Some(.Instant)
+    h.app.dirty = true
+    true
+}
+
+// MARK: The window
+
+/// Everything the window shows except the page's text and the word, as JSON. A state that does not
+/// parse is ignored and the last good one stays.
+@export("pr_ui_set_state")
+pub fn pr_ui_set_state(ui_: u64, json: [u8]) needs { ui.WindowHost, PrHost } {
+    {
+        let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+        defer { std.hot.box_put<Handle>(ui_, move h) }
+        h.tick()
+        match try Model.parse(json) {
+            .Ok(m) => h.app.apply(move m)
+            .Err(_) => PrHost.log(std.bytes.of_str("bad state"))
+        }
+    }
+    deliver(ui_)
+}
+
+@export("pr_ui_set_title_bar")
+pub fn pr_ui_set_title_bar(ui_: u64, height: f32, traffic_lights_width: f32) needs { ui.WindowHost, PrHost } {
+    let .Some(h) = std.hot.try_box_take<Handle>(ui_) else { return }
+    defer { std.hot.box_put<Handle>(ui_, move h) }
+    h.app.title_h = fmax(height, 0.0)
+    h.app.lights_w = fmax(traffic_lights_width, 0.0)
+    h.app.relayout()
+}

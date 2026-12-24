@@ -18,6 +18,7 @@ Contents:
 | ONNX Runtime 1.23.2 (Microsoft) | runs the model files (`libonnxruntime.1.23.2.dylib`) | MIT | https://github.com/microsoft/onnxruntime |
 | SentencePiece 0.2.1 (Google) | turns text into tokens | Apache-2.0 | https://github.com/google/sentencepiece |
 | audio.cpp (commit ae2820b, ShugoAI LLC, with changes by pingdotgg) | finds when each word is spoken, for Word Reader (`libaudiocpp.dylib`) | Apache-2.0 | https://github.com/pingdotgg/audio.cpp |
+| Blood 0.0.22: its runtime, standard library and `ui` package (Anomaly) | draws the library window (`libpocket_reader_ui.dylib`) | MIT | https://github.com/anomalyco/blood |
 | dr_libs: dr_wav, dr_mp3, dr_flac (David Reid) | audio file support inside the engine | public domain (Unlicense) or MIT-0, your choice | https://github.com/mackron/dr_libs |
 | ZIPFoundation 0.9.21 (Thomas Zoechling) | opens EPUB files, in the library | MIT | https://github.com/weichsel/ZIPFoundation |
 | pocket-tts 4.0.1 (Kyutai) | the model exporter (`tools/export_onnx.py`) is derived from it; it is a build tool and is not in the app | MIT | https://github.com/kyutai-labs/pocket-tts |
@@ -38,6 +39,7 @@ Notes:
   `audio.cpp-ThirdPartyNotices.txt`.
 - SentencePiece is used as a static library inside `libpocket_tts.dylib`, unmodified except for a build-time
   compatibility patch of one header.
+- Blood is unmodified. Its licence is "MIT License, Copyright (c) 2026 Anomaly"; the MIT text is in section 4.
 - pocket-tts is licensed MIT by Kyutai. The MIT text is in section 4.
 
 ## 2. Speech model weights

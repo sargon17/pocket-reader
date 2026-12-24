@@ -1,0 +1,757 @@
+/// The whole window: the sidebar, the empty state, the reader (header, page, one word, cover,
+/// control bar, capsules) and what goes over them (contents, credits, importing, drop highlight).
+/// Everything shown comes from `App`; every click is a `Msg`.
+///
+/// `pkg/ui` blurs only under its overlay layer, so the header, the capsules, the bar and everything
+/// over them are overlays, in this order; the sidebar and the page are the layer below.
+namespace pr
+
+pub const FACE_SERIF: u8 = 16
+pub const FACE_SERIF_BOLD: u8 = 17
+pub const FACE_WORD: u8 = 18
+
+/// The colours of the window's chrome, made from the text colour Swift sends and the appearance.
+@derive(Copy)
+struct Pal {
+    page: ui.Color
+    surface: ui.Color
+    ink: ui.Color
+    label: ui.Color
+    secondary: ui.Color
+    tertiary: ui.Color
+    separator: ui.Color
+    hover: ui.Color
+    control: ui.Color
+    selected: ui.Color
+    bar: ui.Color
+    panel: ui.Color
+    scrim: ui.Color
+}
+
+fn grey(v: u8, a: f32) -> ui.Color { ui.Color.srgb(v, v, v, a) }
+
+/// `fg` laid over the opaque `under`, mixed in sRGB as AppKit does, and opaque itself. The renderer
+/// blends in linear light, where a see-through ink comes out far too pale on paper.
+pub fn over(under: ui.Color, fg: ui.Color) -> ui.Color { ui.Color.over_srgb(under, fg.with_alpha(1.0), fg.a) }
+
+/// The colours on an opaque `surface`: the page, the sidebar, a panel.
+fn Pal.on(a: App, surface: ui.Color) -> Pal {
+    let t = a.text
+    let high = a.page.shade.high_contrast
+    let d = a.dark
+    Pal {
+        page: a.background
+        surface
+        ink: t.with_alpha(1.0)
+        label: if high { t.with_alpha(1.0) } else { over(surface, t) }
+        secondary: faded(surface, t, if high { 0.9 } else { 0.62 })
+        tertiary: faded(surface, t, if high { 0.7 } else { 0.38 })
+        separator: over(surface, t.with_alpha(if high { 0.4 } else { 0.12 }))
+        hover: over(surface, t.with_alpha(0.07))
+        control: over(surface, if d { grey(255, 0.1) } else { grey(0, 0.055) })
+        selected: over(surface, if d { grey(255, 0.1) } else { grey(0, 0.075) })
+        bar: a.background.with_alpha(if d { 0.8 } else { 0.78 })
+        panel: if d { ui.Color.srgb(44, 44, 46, 1.0) } else { ui.Color.srgb(252, 252, 253, 1.0) }
+        // 0.45 and 0.25 in sRGB, as the linear blend needs them.
+        scrim: grey(0, if d { 0.73 } else { 0.48 })
+    }
+}
+
+fn faded(surface: ui.Color, text: ui.Color, k: f32) -> ui.Color { over(surface, text.with_alpha(fmin(text.a * k, 1.0))) }
+
+/// The text's colour at strength `k`, for fills.
+fn Pal.fill(p: Pal, k: f32) -> ui.Color { over(p.surface, p.ink.with_alpha(k)) }
+
+fn sidebar_color(dark: bool) -> ui.Color { if dark { ui.Color.srgb(38, 38, 40, 1.0) } else { ui.Color.srgb(242, 242, 244, 1.0) } }
+
+// MARK: Pieces
+
+@derive(Copy)
+struct Ink { face: u8, size: f32, color: ui.Color, align: ui.TextAlign = ui.TextAlign.Left }
+
+fn font_of(i: Ink) -> ui.Font { ui.Font { face: i.face, size_pt: i.size, align: i.align, explicit_face: true } }
+
+/// The height of one line of text, as Core Text sets it.
+fn line_h(size: f32) -> f32 { std.f32.round(size * 1.27 * 4.0) / 4.0 }
+
+/// One line of text, cut with "…" at `w`.
+fn line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, i: Ink) {
+    let st = v.style(ui.Style { color: .Some(i.color), font: font_of(i) })
+    v.text_box(key, text, w, .Fixed(line_h(i.size)), st)
+}
+
+/// How many lines `text` takes in `w` points, broken at spaces.
+fn line_count(mut v: ui.View<Msg>, text: str, w: f32, i: Ink) -> f32 {
+    let font = font_of(i)
+    let space = v.measure_text(" ", font)
+    let n: f32 = 1.0
+    let x: f32 = 0.0
+    let from: u64 = 0
+    loop {
+        let to = text.find_from(" ", from) ?? text.len()
+        let word = v.measure_text(text[from..to], font)
+        if x > 0.0 && x + space + word > w {
+            n += 1.0
+            x = word
+        } else {
+            x = if x > 0.0 { x + space + word } else { word }
+        }
+        if to >= text.len() { break n }
+        from = to + 1
+    }
+}
+
+/// Text that wraps, up to `most` lines, in `w` points.
+fn lines(mut v: ui.View<Msg>, key: str, text: str, w: f32, most: f32, i: Ink) {
+    let wide = v.measure_text(text, font_of(i))
+    let need = if wide <= w { 1.0 } else { line_count(mut v, text, w, i) }
+    let st = v.style(ui.Style { color: .Some(i.color), font: font_of(i) })
+    if need <= most {
+        v.text_box(key, text, .Fixed(w), .Fixed(line_h(i.size) * fmax(need, 1.0)), st)
+        return
+    }
+    // The renderer cuts one line with "…" but not a block: cut the text to about what fits.
+    let keep = text.floor_char_boundary((text.len().to_f32() * most * w * 0.9 / wide).to_u64())
+    let cut = text[0..keep]
+    v.text_box(key, "${cut}…", .Fixed(w), .Fixed(line_h(i.size) * most), st)
+}
+
+fn plain(mut v: ui.View<Msg>, bg: ui.Color) -> ui.StyleId { v.style(ui.Style { bg: .Some(bg) }) }
+
+/// A bare glyph button: no chrome until the pointer is over it.
+fn glyph_button(mut v: ui.View<Msg>, p: Pal, key: str, symbol: str, pt: f32, side: f32, color: ui.Color, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 7.0, hover_bg: if on { .Some(p.hover) } else { .None } })
+    v.row(key, ui.Box { style: st, w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }) { mut v =>
+        v.system_symbol("glyph", symbol, side, pt, 1, .Color { color })
+        ()
+    }
+    if on { v.on_click(move msg) }
+}
+
+fn hairline(mut v: ui.View<Msg>, key: str, p: Pal) {
+    let st = plain(mut v, p.separator)
+    v.rect(key, ui.Box { style: st, w: .Fill, h: .Fixed(0.5) })
+}
+
+/// The part of `w` that `share` fills.
+fn part(w: f32, share: f64) -> f32 {
+    let s = share.to_f32()
+    w * fclamp(s, 0.0, 1.0)
+}
+
+/// A cover at `w` x `h`: its picture at its own shape, or a plain one with the title. `foot` stands it
+/// on the box's bottom left, as books stand on a shelf; `deep` is the one-cover view's shadow.
+fn cover(mut v: ui.View<Msg>, a: App, p: Pal, key: str, art: Art, title: str, author: Option<str>, w: f32, h: f32, foot: bool, shadow: f32, deep: bool) {
+    let side = fmax(w, h)
+    let k: f32 = if shadow <= 0.0 { 0.0 } else if !deep { 1.0 } else if a.dark { 2.0 } else { 3.2 }
+    let y: f32 = k * (if a.dark { 3.0 } else { 4.0 })
+    let blur: f32 = k * (if a.dark { 10.0 } else { 14.0 })
+    if art.state == ART_READY {
+        let (iw, ih) = fit_box(art.w / fmax(art.h, 1.0), w, h)
+        let rw = if foot { std.f32.round(iw) } else { iw }
+        let rh = if foot { std.f32.round(ih) } else { ih }
+        let st = v.style(ui.Style {
+            radius: fmax(fmax(iw, ih) * 0.02, 3.0), clip_children: true, bg: .Some(p.panel)
+            shadow_blur: blur, shadow_dy: y, shadow_alpha: shadow
+        })
+        v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: if foot { .End } else { .Center }, justify: if foot { .Start } else { .Center } }) { mut v =>
+            v.stack("art", ui.Box { style: st, w: .Fixed(rw), h: .Fixed(rh) }) { mut v =>
+                v.image("image", ui.Size { w: rw, h: rh }, ui.ImageId { raw: art.slot })
+            }
+        }
+        return
+    }
+    let st = v.style(ui.Style {
+        radius: fmax(side * 0.02, 3.0), clip_children: true, bg: .Some(p.control), border_w: 0.5, border: .Some(p.separator)
+    })
+    v.col(key, ui.Box { style: st, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, gap: side * 0.03 }) { mut v =>
+        if art.state == ART_PENDING { return }
+        if side < 120.0 {
+            v.system_symbol("glyph", "text.alignleft", side * 0.4, side * 0.3, 1, .Color { color: p.secondary })
+            return
+        }
+        let inner = w * 0.82
+        lines(mut v, "title", title, inner, 6.0, Ink { face: if a.serif { FACE_SERIF_BOLD } else { ui.FACE_SEMIBOLD }, size: w * 0.1, color: p.label, align: .Center })
+        if author is .Some(name) {
+            lines(mut v, "author", name, inner, 2.0, Ink { face: ui.FACE_REGULAR, size: w * 0.06, color: p.secondary, align: .Center })
+        }
+    }
+}
+
+// MARK: Sidebar
+
+/// Where a header's content starts: clear of the traffic lights while the sidebar is hidden (or
+/// sliding), a small inset next to the sidebar.
+fn header_start(a: App) -> f32 { fmax(a.lights_w + 12.0 - a.sidebar(), 10.0) }
+
+fn sidebar_toggle(mut v: ui.View<Msg>, a: App, p: Pal, on: bool) {
+    glyph_button(mut v, p, "sidebar-toggle", "sidebar.left", 14.0, BUTTON, p.secondary, on, .ToggleSidebar)
+}
+
+fn sidebar(mut v: ui.View<Msg>, a: App, w: f32) {
+    let p = Pal.on(a, sidebar_color(a.dark))
+    let st = plain(mut v, p.surface)
+    v.row("sidebar", ui.Box { style: st, w: .Fixed(w), h: .Fill }) { mut v =>
+        v.col("column", ui.Box { w: .Fixed(w - 0.5), h: .Fill }) { mut v =>
+            // The top is the traffic lights' row only; Paste and Open sit in a bar at the bottom.
+            v.spacer("lights", .Fill, .Fixed(a.header()))
+            home_row(mut v, p, a.model.selection is .None)
+            if a.model.items.len() == 0 {
+                v.col("none", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                    line(mut v, "text", "No texts", .Fill, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.tertiary, align: .Center })
+                }
+            } else {
+                v.scroll("library", ui.Box { w: .Fill, h: .Fill, gap: 2.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 8.0 } }) { mut v =>
+                    for i in 0..a.model.items.len() { library_row(mut v, a, p, i, w - 16.5) }
+                }
+            }
+            hairline(mut v, "line", p)
+            v.row("bar", ui.Box { w: .Fill, h: .Fixed(39.5), align: .Center, gap: 2.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                glyph_button(mut v, p, "paste", "clipboard", 13.0, BUTTON, p.secondary, true, .Plain(EVENT_PASTE))
+                glyph_button(mut v, p, "open", "plus", 14.0, BUTTON, p.secondary, true, .Plain(EVENT_OPEN_FILE))
+            }
+        }
+        let edge = plain(mut v, p.separator)
+        v.rect("edge", ui.Box { style: edge, w: .Fixed(0.5), h: .Fill })
+    }
+}
+
+/// The Library row above the texts: selected while no text is.
+fn home_row(mut v: ui.View<Msg>, p: Pal, selected: bool) {
+    let st = v.style(ui.Style { radius: 8.0, bg: if selected { .Some(p.selected) } else { .None }, hover_bg: .Some(if selected { p.selected } else { p.hover }) })
+    v.col("home", ui.Box { w: .Fill, h: .Fixed(38.0), pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 6.0 } }) { mut v =>
+        v.row("row", ui.Box { style: st, w: .Fill, h: .Fixed(32.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.system_symbol("glyph", "books.vertical", 16.0, 13.0, 1, .Color { color: p.secondary })
+            line(mut v, "text", "Library", .Fill, Ink { face: ui.FACE_MEDIUM, size: 13.0, color: p.label })
+        }
+        v.on_click(.Plain(EVENT_HOME))
+    }
+}
+
+fn library_row(mut v: ui.View<Msg>, a: App, p: Pal, i: u64, w: f32) {
+    let selected = if a.model.selection is .Some(id) { id == a.model.items[i].id } else { false }
+    let st = v.style(ui.Style { radius: 8.0, bg: if selected { .Some(p.selected) } else { .None }, hover_bg: .Some(if selected { p.selected } else { p.hover }) })
+    let inner = w - 64.0
+    v.row_ix(i, ui.Box { style: st, w: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(8.0, 6.0) }) { mut v =>
+        let art = if i < a.arts.rows.len() { a.arts.rows[i] } else { Art {} }
+        cover(mut v, a, p, "cover", art, a.model.items[i].title, .None, 36.0, 52.0, false, 0.0, false)
+        v.col("lines", ui.Box { w: .Fixed(inner), gap: 2.0 }) { mut v =>
+            lines(mut v, "title", a.model.items[i].title, inner, 2.0, Ink { face: ui.FACE_MEDIUM, size: 13.0, color: p.label })
+            if a.model.items[i].author is .Some(author) {
+                line(mut v, "author", author, .Fill, Ink { face: ui.FACE_REGULAR, size: 12.0, color: p.secondary })
+            }
+            line(mut v, "detail", a.model.items[i].detail, .Fill, Ink { face: ui.FACE_TABULAR_MONO, size: 12.0, color: p.tertiary })
+        }
+    }
+    v.on_click(.Select(a.model.items[i].id.clone()))
+}
+
+// MARK: The window
+
+pub fn view(a: App, mut v: ui.View<Msg>) {
+    let p = Pal.on(a, a.background)
+    let root = plain(mut v, sidebar_color(a.dark))
+    v.stack("window", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
+        let shown = a.sidebar()
+        let clip = v.style(ui.Style { clip_children: true })
+        let paper = v.style(ui.Style { bg: .Some(p.page), clip_children: true })
+        v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if shown > 0.0 {
+                // While it slides, the sidebar keeps its width and its left part goes out of view.
+                v.row("slot", ui.Box { style: clip, w: .Fixed(shown), h: .Fill, justify: .End }) { mut v =>
+                    sidebar(mut v, a, sidebar_width(a.vw))
+                }
+            }
+            v.stack("detail", ui.Box { style: paper, w: .Fill, h: .Fill }) { mut v => detail(mut v, a, p) }
+        }
+        if a.model.reader is .Some(r) && r.contents.open { contents(mut v, a, Pal.on(a, p.panel), r) }
+        if a.model.importing { importing(mut v, a, Pal.on(a, p.panel)) }
+        if a.model.credits is .Some(text) { credits(mut v, a, Pal.on(a, p.panel), text) }
+        if a.model.drop_target {
+            let st = v.style(ui.Style { overlay: true, blocks_input: false })
+            let ring = v.style(ui.Style { radius: 12.0, border_w: 3.0, border: .Some(p.fill(0.35)) })
+            v.stack("drop", ui.Box { style: st, w: .Fill, h: .Fill, pad: ui.Insets.all(4.0) }) { mut v =>
+                v.rect("ring", ui.Box { style: ring, w: .Fill, h: .Fill })
+            }
+        }
+    }
+}
+
+// MARK: Detail
+
+fn detail(mut v: ui.View<Msg>, a: App, p: Pal) {
+    let .Some(r) = a.model.reader else {
+        if a.model.items.len() == 0 { empty_state(mut v, a, p) } else { home(mut v, a, p) }
+        header(mut v, a, p)
+        return
+    }
+    if r.loaded {
+        match r.look {
+            .Page => page_view(mut v, a, p)
+            .Word => word_view(mut v, a, p, r)
+            .Cover => cover_view(mut v, a, p, r)
+        }
+    }
+    if a.chrome.opacity > 0.0 { header(mut v, a, p) }
+    capsules(mut v, a, r)
+    if r.loaded { progress_line(mut v, a, p, r.progress) }
+    if a.chrome.opacity > 0.0 { control_bar(mut v, a, p, r) }
+}
+
+/// The book's text: one flat mark per run of ink, over the page's own background.
+fn page_view(mut v: ui.View<Msg>, a: App, p: Pal) {
+    let clip = v.style(ui.Style { clip_children: true })
+    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.page, to: p.page.with_alpha(0.0), vertical: true }) })
+    let page = a.page
+    let lh = page.line_height()
+    let shift = page.base - page.offset() - page.stretch
+    let font = ui.Font { face: if a.serif { FACE_SERIF } else { ui.FACE_REGULAR }, size_pt: page.size, explicit_face: true }
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: a.header(), right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.stack("text", ui.Box { style: clip, w: .Fill, h: .Fill }) { mut v =>
+            for i in 0..page.marks.len() {
+                let m = page.marks[i]
+                let y = m.y + shift
+                if y + lh < 0.0 || y > page.pane_h { continue }
+                let color = if m.ink == SPOKEN { a.accent } else { faded(a.background, a.text, m.ink.to_f32() / 50.0) }
+                let _ = v.paint_text(page.book.paragraphs[m.row].text[m.from..m.to], ui.PaintText {
+                    at: ui.Rect.new(m.x, m.y, COLUMN + 40.0, lh), color, font, shift_y: shift
+                })
+            }
+            // The text fades out over its top 24 points, where it goes under the header.
+            v.rect("fade", ui.Box { style: fade, w: .Fill, h: .Fixed(24.0) })
+        }
+    }
+}
+
+/// An overlay over the pane, whose children sit along its bottom, `inset` points up.
+fn bottom_box(mut v: ui.View<Msg>, inset: f32, align: ui.Align) -> ui.Box {
+    let st = v.style(ui.Style { overlay: true, blocks_input: false })
+    ui.Box { style: st, w: .Fill, h: .Fill, justify: .End, align, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: inset } }
+}
+
+fn bar_style(mut v: ui.View<Msg>, p: Pal, opacity: f32) -> ui.StyleId {
+    v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.bar), frost: 1.0, opacity })
+}
+
+/// The header: the sidebar toggle, then the reader's title and buttons, or "Library" at home.
+fn header(mut v: ui.View<Msg>, a: App, p: Pal) {
+    let home = a.model.reader is .None
+    let on = home || a.chrome.hit
+    let st = bar_style(mut v, p, if home { 1.0 } else { a.chrome.opacity })
+    v.col("header", ui.Box { style: st, w: .Fill, h: .Fixed(a.header()) }) { mut v =>
+        v.row("row", ui.Box { w: .Fill, h: .Fixed(a.header() - 0.5), align: .Center, gap: 2.0, pad: ui.Insets { left: header_start(a), top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+            sidebar_toggle(mut v, a, p, on)
+            v.spacer("space", .Fixed(6.0), .Fixed(1.0))
+            let .Some(r) = a.model.reader else {
+                line(mut v, "title", "Library", .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 13.0, color: p.label })
+                return
+            }
+            v.col("titles", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                line(mut v, "title", r.title, .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 13.0, color: p.label })
+                if !r.subtitle.is_empty() {
+                    line(mut v, "subtitle", r.subtitle, .Fill, Ink { face: ui.FACE_REGULAR, size: 11.0, color: p.secondary })
+                }
+            }
+            glyph_button(mut v, p, "contents", "list.bullet", 14.0, BUTTON, p.secondary, on, .Plain(EVENT_CONTENTS))
+            let id = v.scope_id().child("options")
+            glyph_button(mut v, p, "options", "ellipsis.circle", 14.0, BUTTON, p.secondary, on, .Menu { menu: MENU_OPTIONS, id })
+        }
+        hairline(mut v, "line", p)
+    }
+}
+
+fn empty_state(mut v: ui.View<Msg>, a: App, p: Pal) {
+    v.col("empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets { left: 40.0, top: a.header(), right: 40.0, bottom: 0.0 } }) { mut v =>
+        v.system_symbol("glyph", "waveform", 40.0, 34.0, 1, .Color { color: p.tertiary })
+        line(mut v, "title", a.model.empty.title, .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 20.0, color: p.label, align: .Center })
+        lines(mut v, "body", a.model.empty.body, fmin(340.0, a.page.pane_w - 80.0), 6.0, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.secondary, align: .Center })
+        v.row("buttons", ui.Box { w: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            text_button(mut v, "empty-paste", "Paste Text", p.control, p.separator, p.label, 7.0, 26.0, 14.0, 0, .Plain(EVENT_PASTE))
+            text_button(mut v, "empty-open", "Open File…", p.control, p.separator, p.label, 7.0, 26.0, 14.0, 0, .Plain(EVENT_OPEN_FILE))
+        }
+    }
+}
+
+fn text_button(mut v: ui.View<Msg>, key: str, label: str, bg: ui.Color, hover: ui.Color, color: ui.Color, radius: f32, h: f32, pad: f32, face: u8, move msg: Msg) {
+    let st = v.style(ui.Style { radius, bg: .Some(bg), hover_bg: .Some(hover) })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(h), align: .Center, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+        line(mut v, "label", label, .Hug, Ink { face, size: 13.0, color })
+    }
+    v.on_click(move msg)
+}
+
+// MARK: Home
+
+/// No text selected: the last text started and not finished (Continue), then every text as a cover.
+fn home(mut v: ui.View<Msg>, a: App, p: Pal) {
+    let shelf = a.shelf()
+    v.col("home", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: a.header(), right: 0.0, bottom: 0.0 } }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: (a.page.pane_w - shelf.width) / 2.0, top: 28.0, right: 0.0, bottom: 40.0 } }) { mut v =>
+            v.col("column", ui.Box { w: .Fixed(shelf.width), gap: 32.0 }) { mut v =>
+                if a.continued() is .Some(i) {
+                    v.col("continue", ui.Box { gap: 12.0 }) { mut v =>
+                        line(mut v, "label", "Continue", .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 15.0, color: p.label })
+                        continue_card(mut v, a, Pal.on(a, p.control), i, shelf.width)
+                    }
+                }
+                v.col("shelf", ui.Box { gap: 28.0 }) { mut v =>
+                    let n = a.model.items.len()
+                    for r in 0..(n + shelf.columns - 1) / shelf.columns {
+                        v.row_ix(r, ui.Box { gap: TILE_GAP }) { mut v =>
+                            for c in 0..shelf.columns {
+                                let i = r * shelf.columns + c
+                                if i < n { tile(mut v, a, p, i, shelf.tile) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The last text started: its cover, title, author, how far, and Play.
+fn continue_card(mut v: ui.View<Msg>, a: App, p: Pal, i: u64, width: f32) {
+    let st = v.style(ui.Style { radius: 14.0, bg: .Some(p.surface) })
+    let w = width - 40.0 - 96.0 - 24.0
+    v.row("card", ui.Box { style: st, w: .Fill, gap: 24.0, align: .Center, pad: ui.Insets.all(20.0) }) { mut v =>
+        cover(mut v, a, p, "cover", a.arts.continued, a.model.items[i].title, a.model.items[i].author.clone(), 96.0, 140.0, false, if a.dark { 0.3 } else { 0.18 }, false)
+        v.on_click(.Select(a.model.items[i].id.clone()))
+        v.col("lines", ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
+            lines(mut v, "title", a.model.items[i].title, w, 2.0, Ink { face: ui.FACE_SEMIBOLD, size: 20.0, color: p.label })
+            if a.model.items[i].author is .Some(author) {
+                line(mut v, "author", author, .Fill, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.secondary })
+            }
+            v.spacer("above", .Fill, .Fixed(6.0))
+            bar(mut v, "progress", 240.0, 4.0, 2.0, a.model.items[i].progress, p.separator, p.fill(0.55))
+            line(mut v, "detail", a.model.items[i].detail, .Fill, Ink { face: ui.FACE_TABULAR_MONO, size: 12.0, color: p.tertiary })
+            v.spacer("below", .Fill, .Fixed(8.0))
+            let play = v.style(ui.Style { radius: 15.0, bg: .Some(p.label), hover_bg: .Some(p.label) })
+            v.row("play", ui.Box { style: play, w: .Hug, h: .Fixed(30.0), gap: 6.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                v.system_symbol("glyph", "play.fill", 12.0, 11.0, 1, .Color { color: p.page })
+                line(mut v, "text", "Play", .Hug, Ink { face: ui.FACE_MEDIUM, size: 13.0, color: p.page })
+            }
+            v.on_click(.PlayItem(a.model.items[i].id.clone()))
+        }
+    }
+}
+
+fn bar(mut v: ui.View<Msg>, key: str, w: f32, h: f32, radius: f32, share: f64, back: ui.Color, fill: ui.Color) {
+    let st = v.style(ui.Style { radius, bg: .Some(back), clip_children: true })
+    let on = v.style(ui.Style { radius, bg: .Some(fill) })
+    v.row(key, ui.Box { style: st, w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.rect("fill", ui.Box { style: on, w: .Fixed(part(w, share)), h: .Fill })
+    }
+}
+
+/// A text on the shelf: its cover, title and how far. A click opens it; a right click is its menu.
+fn tile(mut v: ui.View<Msg>, a: App, p: Pal, i: u64, w: f32) {
+    v.col_ix(i, ui.Box { w: .Fixed(w), gap: 4.0 }) { mut v =>
+        let art = if i < a.arts.tiles.len() { a.arts.tiles[i] } else { Art {} }
+        cover(mut v, a, p, "cover", art, a.model.items[i].title, a.model.items[i].author.clone(), w, std.f32.round(w * 1.45), true, 0.0, false)
+        v.spacer("space", .Fill, .Fixed(2.0))
+        lines(mut v, "title", a.model.items[i].title, w, 2.0, Ink { face: ui.FACE_MEDIUM, size: 12.0, color: p.label })
+        line(mut v, "detail", a.model.items[i].detail, .Fill, Ink { face: ui.FACE_TABULAR_MONO, size: 11.0, color: p.tertiary })
+    }
+    v.on_click(.Select(a.model.items[i].id.clone()))
+}
+
+// MARK: The other looks
+
+/// What the one-word and cover views fill: the pane between the header and the bar.
+fn between(a: App) -> ui.Insets { ui.Insets { left: 0.0, top: a.header(), right: 0.0, bottom: BAR_H } }
+
+fn word_view(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
+    let w = a.page.pane_w
+    let (size, cell) = word_size(w, char_count(r.before), char_count(r.after))
+    let x = w * 0.4
+    let shade = p.fill(a.text.a * 0.6)
+    let h = a.page.pane_h - BAR_H
+    v.col("word-box", ui.Box { w: .Fill, h: .Fill, pad: between(a) }) { mut v =>
+        v.row("word", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            line(mut v, "before", r.before, .Fixed(x - cell / 2.0), Ink { face: FACE_WORD, size, color: shade, align: .Right })
+            line(mut v, "letter", r.letter, .Fixed(cell), Ink { face: FACE_WORD, size, color: p.label, align: .Center })
+            line(mut v, "after", r.after, .Fixed(fmax(w - x - cell / 2.0, 0.0)), Ink { face: FACE_WORD, size, color: shade })
+        }
+        v.on_click(.Plain(EVENT_TOGGLE_PLAY))
+    }
+}
+
+fn cover_view(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
+    let side = a.cover_side()
+    let art = a.arts.reader
+    let aspect: f32 = if art.state == ART_READY { art.w / fmax(art.h, 1.0) } else { 2.0 / 3.0 }
+    let (w, h) = fit_box(aspect, fmax(a.page.pane_w - 64.0, 1.0), side)
+    let small: f32 = if r.playing || a.page.reduce_motion { 1.0 } else { 0.92 }
+    let k = v.spring("cover-scale", small, ui.motion.Token { enter: ui.motion.Spring { duration: 0.4, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.4, bounce: 0.0 } })
+    v.col("cover-box", ui.Box { w: .Fill, h: .Fill, pad: between(a) }) { mut v =>
+        v.col("cover", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            cover(mut v, a, p, "art", art, r.title, .None, w * k, h * k, false, if a.dark { 0.3 } else { 0.25 }, true)
+        }
+        v.on_click(.Plain(EVENT_TOGGLE_PLAY))
+    }
+}
+
+// MARK: Capsules
+
+fn capsules(mut v: ui.View<Msg>, a: App, r: Reader) {
+    let glass = if a.dark { ui.Color.srgb(58, 58, 60, 1.0) } else { grey(250, 1.0) }
+    let p = Pal.on(a, glass)
+    let back = r.look == .Page && !r.follows
+    if r.notice is .None && !back { return }
+    let place = bottom_box(mut v, BAR_H + 12.0, .Center)
+    v.col("capsules", place) { mut v =>
+        let st = v.style(ui.Style {
+            overlay: true, blocks_input: false, radius: 20.0, frost: 1.0
+            bg: .Some(glass.with_alpha(0.86))
+            border_w: 0.5, border: .Some(p.separator), shadow_blur: 24.0, shadow_dy: 4.0, shadow_alpha: 0.14
+        })
+        if r.notice is .Some(message) {
+            let i = Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.label, align: .Center }
+            let w = fmin(std.f32.ceil(v.measure_text(message, font_of(i))) + 2.0, fmax(a.page.pane_w - 48.0, 120.0) - 32.0)
+            v.row("notice", ui.Box { style: st, w: .Hug, pad: ui.Insets.xy(16.0, 9.0) }) { mut v => lines(mut v, "text", message, w, 3.0, i) }
+            v.on_click(.Plain(EVENT_DISMISS_NOTICE))
+        } else {
+            v.row("back-to-word", ui.Box { style: st, w: .Hug, gap: 7.0, align: .Center, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
+                v.system_symbol("glyph", "arrow.right", 14.0, 11.0, 2, .Color { color: p.label })
+                line(mut v, "text", "Back to the Word", .Hug, Ink { face: ui.FACE_MEDIUM, size: 13.0, color: p.label })
+            }
+            v.on_click(.Plain(EVENT_BACK_TO_WORD))
+        }
+    }
+}
+
+// MARK: Control bar
+
+/// What stays while the chrome is hidden: a 2 pt line along the bottom of the pane, the part read a
+/// little stronger than the rest. No labels.
+fn progress_line(mut v: ui.View<Msg>, a: App, p: Pal, progress: f64) {
+    let rest = 1.0 - a.chrome.opacity
+    if rest <= 0.0 { return }
+    let shown = a.scrub ?? progress
+    let st = v.style(ui.Style { opacity: rest })
+    let place = bottom_box(mut v, 0.0, .Start)
+    v.col("progress", place) { mut v =>
+        v.row("line", ui.Box { style: st, w: .Fill, h: .Fixed(2.0) }) { mut v =>
+            bar(mut v, "bar", a.page.pane_w, 2.0, 0.0, shown, p.fill(0.1), p.fill(0.4))
+        }
+    }
+}
+
+fn scrubber(mut v: ui.View<Msg>, a: App, p: Pal, progress: f64, on: bool) {
+    let id = v.scope_id().child("scrubber")
+    let dragging = a.scrub is .Some(_)
+    let active = dragging || (on && v.is_hovered(id))
+    let thick = v.spring("thick", if active { 6.0 } else { 3.0 }, ui.motion.SWIFT)
+    let w = a.page.pane_w - 2.0 * BAR_PAD
+    v.col("scrubber", ui.Box { w: .Fill, h: .Fixed(14.0), justify: .Center }) { mut v =>
+        bar(mut v, "track", w, thick, 3.0, a.scrub ?? progress, p.fill(0.12), p.fill(if dragging { 0.8 } else { 0.5 }))
+    }
+    if on {
+        v.on_drag() { e =>
+            let phase = match e.kind { .Start => SCRUB_DOWN, .Move => SCRUB_MOVE, .End => SCRUB_UP, .Cancel => SCRUB_UP }
+            .Some(Msg.Scrub { phase, at: e.ratio_x().to_f64() })
+        }
+    }
+}
+
+fn control_bar(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
+    let items = bar_items(a.page.pane_w, r.page_label, r.time_left, r.speed)
+    let on = a.chrome.hit
+    let sec = p.secondary
+    let st = bar_style(mut v, p, a.chrome.opacity)
+    let place = bottom_box(mut v, 0.0, .Start)
+    v.col("bottom", place) { mut v =>
+        v.col("bar", ui.Box { style: st, w: .Fill, h: .Fixed(BAR_H) }) { mut v =>
+            hairline(mut v, "line", p)
+            v.col("inside", ui.Box { w: .Fill, h: .Fill, gap: 7.0, pad: ui.Insets { left: BAR_PAD, top: 8.5, right: BAR_PAD, bottom: 0.0 } }) { mut v =>
+                scrubber(mut v, a, p, r.progress, on)
+                v.stack("controls", ui.Box { w: .Fill, h: .Fixed(PLAY) }) { mut v =>
+                    v.row("left", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                        if items.page_label { label_button(mut v, p, "page-label", r.page_label, 0.0, on, .Plain(EVENT_CONTENTS)) }
+                    }
+                    v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 6.0 }) { mut v =>
+                        let id = v.scope_id().child("speed")
+                        label_button(mut v, p, "speed", r.speed, 6.0, on, .Menu { menu: MENU_SPEED, id })
+                        if items.time_left { line(mut v, "time-left", r.time_left, .Hug, Ink { face: ui.FACE_TABULAR_MONO, size: 13.0, color: sec }) }
+                    }
+                    v.row("transport", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: TRANSPORT_GAP }) { mut v =>
+                        glyph_button(mut v, p, "voice", if r.voice_on { "speaker.wave.2.fill" } else { "speaker.slash.fill" }, 13.0, BUTTON, sec, on, .Plain(EVENT_VOICE))
+                        glyph_button(mut v, p, "back", "backward.end.fill", 13.0, BUTTON, sec, on, .Plain(EVENT_BACK))
+                        glyph_button(mut v, p, "play", if r.playing { "pause.fill" } else { "play.fill" }, 21.0, PLAY, p.label, on, .Plain(EVENT_TOGGLE_PLAY))
+                        glyph_button(mut v, p, "forward", "forward.end.fill", 13.0, BUTTON, sec, on, .Plain(EVENT_FORWARD))
+                        let look = match r.look { .Page => "text.alignleft", .Word => "character", .Cover => "book.closed" }
+                        let id = v.scope_id().child("show")
+                        glyph_button(mut v, p, "show", look, 14.0, BUTTON, sec, on, .Menu { menu: MENU_SHOW, id })
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn label_button(mut v: ui.View<Msg>, p: Pal, key: str, label: str, left: f32, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 6.0, hover_bg: if on { .Some(p.hover) } else { .None } })
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets { left, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
+        line(mut v, "label", label, .Hug, Ink { face: ui.FACE_TABULAR_MONO, size: 13.0, color: p.secondary })
+    }
+    if on { v.on_click(move msg) }
+}
+
+// MARK: Overlays
+
+/// Everything below, under `color`: a click there closes what is open.
+fn scrim(mut v: ui.View<Msg>, color: ui.Color) {
+    let st = plain(mut v, color)
+    v.row("scrim", ui.Box { style: st, w: .Fill, h: .Fill }) { mut v => () }
+    v.on_click(.Plain(EVENT_DISMISS))
+}
+
+fn contents(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
+    let c = r.contents
+    // Ends above the control bar, so the last row never sits over the transport.
+    let room = a.page.pane_h - (a.header() - 6.0) - BAR_H - 8.0
+    let height = fmin(if c.chapters.len() == 0 { 200.0 } else { 460.0 }, fmax(room, 160.0))
+    let over = v.style(ui.Style { overlay: true })
+    let st = v.style(ui.Style {
+        radius: 12.0, clip_children: true, bg: .Some(p.panel), border_w: 0.5, border: .Some(p.separator)
+        shadow_blur: 40.0, shadow_dy: 10.0, shadow_alpha: if a.dark { 0.5 } else { 0.22 }
+    })
+    v.stack("contents", ui.Box { style: over, w: .Fill, h: .Fill }) { mut v =>
+        scrim(mut v, ui.Color.clear())
+        v.row("place", ui.Box { w: .Fill, h: .Hug, justify: .End, pad: ui.Insets { left: 0.0, top: a.header() - 6.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+            v.col("panel", ui.Box { style: st, w: .Fixed(360.0), h: .Fixed(height) }) { mut v =>
+                v.row("head", ui.Box { gap: 14.0, align: .Center, pad: ui.Insets.all(14.0) }) { mut v =>
+                    cover(mut v, a, p, "cover", a.arts.contents, r.title, .None, 48.0, 72.0, false, 0.0, false)
+                    v.row("numbers", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                        for i in 0..c.numbers.len() {
+                            v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                line(mut v, "value", c.numbers[i].value, .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 20.0, color: p.label })
+                                line(mut v, "label", c.numbers[i].label, .Fill, Ink { face: ui.FACE_REGULAR, size: 11.0, color: p.secondary })
+                            }
+                        }
+                    }
+                }
+                hairline(mut v, "line", p)
+                if c.chapters.len() == 0 {
+                    v.col("none", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                        line(mut v, "text", c.empty, .Fill, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.secondary, align: .Center })
+                    }
+                } else {
+                    v.scroll("chapters", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+                        for i in 0..c.chapters.len() { chapter(mut v, p, c.chapters[i], i) }
+                    }
+                }
+            }
+            v.on_click(.Nothing)
+        }
+    }
+}
+
+fn chapter(mut v: ui.View<Msg>, p: Pal, c: Chapter, i: u64) {
+    let st = v.style(ui.Style { hover_bg: .Some(p.hover) })
+    v.row_ix(i, ui.Box { style: st, w: .Fill, gap: 10.0, align: .Center, pad: ui.Insets { left: if c.level > 0 { 30.0 } else { 14.0 }, top: 5.0, right: 14.0, bottom: 5.0 } }) { mut v =>
+        line(mut v, "title", c.title, .Fill, Ink { face: if c.current { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, size: 13.0, color: p.label })
+        if c.current { v.system_symbol("mark", "bookmark.fill", 11.0, 10.0, 1, .Color { color: p.label }) }
+        line(mut v, "page", c.page, .Hug, Ink { face: ui.FACE_TABULAR_MONO, size: 13.0, color: p.secondary })
+    }
+    v.on_click(.Chapter(i))
+}
+
+fn credits(mut v: ui.View<Msg>, a: App, p: Pal, text: str) {
+    let over = v.style(ui.Style { overlay: true })
+    let w = fmin(560.0, a.vw - 48.0)
+    let st = v.style(ui.Style {
+        radius: 14.0, clip_children: true, bg: .Some(p.panel), border_w: 0.5, border: .Some(p.separator)
+        shadow_blur: 56.0, shadow_dy: 14.0, shadow_alpha: 0.35
+    })
+    v.stack("credits", ui.Box { style: over, w: .Fill, h: .Fill }) { mut v =>
+        scrim(mut v, p.scrim)
+        v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("sheet", ui.Box { style: st, w: .Fixed(w), h: .Fixed(fmin(520.0, a.vh - 48.0)) }) { mut v =>
+                v.scroll("text", ui.Box { w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets.all(20.0) }) { mut v =>
+                    let body = v.style(ui.Style { color: .Some(p.label), font: ui.Font { size_pt: 12.0, explicit_face: true } })
+                    let i: u64 = 0
+                    let from: u64 = 0
+                    loop {
+                        let to = text.find_from("\n\n", from) ?? text.len()
+                        let para = text[from..to].trim()
+                        v.row_ix(i, ui.Box { w: .Fill }) { mut v => v.text_box("text", para, .Fill, .Hug, body) }
+                        i += 1
+                        if to >= text.len() { break }
+                        from = to + 2
+                    }
+                }
+                hairline(mut v, "line", p)
+                v.row("foot", ui.Box { w: .Fill, justify: .End, pad: ui.Insets.all(12.0) }) { mut v =>
+                    text_button(mut v, "done", "Done", p.label, p.label, p.page, 7.0, 26.0, 16.0, ui.FACE_MEDIUM, .Plain(EVENT_DISMISS))
+                }
+            }
+            v.on_click(.Nothing)
+        }
+    }
+}
+
+fn importing(mut v: ui.View<Msg>, a: App, p: Pal) {
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let st = v.style(ui.Style {
+        radius: 12.0, bg: .Some(p.panel), border_w: 0.5, border: .Some(p.separator), shadow_blur: 32.0, shadow_dy: 8.0, shadow_alpha: 0.25
+    })
+    let turn = (a.now * 1.2 - std.f64.floor(a.now * 1.2)).to_f32() * 6.2831855
+    v.col("importing", ui.Box { style: over, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.row("panel", ui.Box { style: st, w: .Hug, gap: 12.0, align: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
+            v.canvas("spinner", ui.Size { w: 18.0, h: 18.0 }) { mut c, _ =>
+                c.arc(ui.canvas.Pt.new(9.0, 9.0), 6.4, turn, turn + 4.712389, ui.canvas.StrokeStyle { width: 1.7, ink: p.secondary })
+            }
+            line(mut v, "text", "Opening…", .Hug, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.label })
+        }
+    }
+}
+
+// MARK: Where a control is
+
+/// The id of the control Swift knows by `key` (VoiceOver, the tests), or none for an unknown one.
+pub fn control(a: App, key: str) -> Option<ui.Id> {
+    let window = ui.key("window")
+    let detail = window.child("split").child("detail")
+    let side = window.child("split").child("slot").child("sidebar").child("column")
+    let head = detail.child("header")
+    let bar = detail.child("bottom").child("bar")
+    let inside = bar.child("inside")
+    let controls = inside.child("controls")
+    let contents = window.child("contents").child("place").child("panel")
+    let column = detail.child("home").child("scroll").child("column")
+    if key == "window" { return .Some(window) }
+    if key == "detail" { return .Some(detail) }
+    if key == "header" { return .Some(head) }
+    if key == "bar" { return .Some(bar) }
+    if key == "sidebar" { return .Some(side) }
+    if key == "sidebar-bar" { return .Some(side.child("bar")) }
+    if key == "home" { return .Some(side.child("home")) }
+    if key == "paste" || key == "open" { return .Some(side.child("bar").child(key)) }
+    if key == "sidebar-toggle" || key == "contents" || key == "options" { return .Some(head.child("row").child(key)) }
+    if key == "voice" || key == "back" || key == "play" || key == "forward" || key == "show" { return .Some(controls.child("transport").child(key)) }
+    if key == "speed" || key == "time-left" { return .Some(controls.child("right").child(key)) }
+    if key == "page-label" { return .Some(controls.child("left").child(key)) }
+    if key == "scrubber" { return .Some(inside.child(key)) }
+    if key == "continue-play" { return .Some(column.child("continue").child("card").child("lines").child("play")) }
+    if key == "home-column" { return .Some(column) }
+    if key == "notice" || key == "back-to-word" { return .Some(detail.child("capsules").child(key)) }
+    if key == "word" { return .Some(detail.child("word-box").child(key)) }
+    if key == "cover" { return .Some(detail.child("cover-box").child(key)) }
+    if key == "page" { return .Some(detail.child("page").child("text")) }
+    if key == "chapters" { return .Some(contents.child(key)) }
+    if key == "credits-done" { return .Some(window.child("credits").child("place").child("sheet").child("foot").child("done")) }
+    if key == "empty-paste" || key == "empty-open" { return .Some(detail.child("empty").child("buttons").child(key)) }
+    if key.starts_with("chapter-") {
+        let n = std.num.parse_u64(key[8..]) ?? 0
+        return .Some(contents.child("chapters").index(n))
+    }
+    for i in 0..a.model.items.len() {
+        if key.starts_with("row-") && key[4..] == a.model.items[i].id { return .Some(side.child("library").index(i)) }
+        if key.starts_with("tile-") && key[5..] == a.model.items[i].id {
+            return .Some(column.child("shelf").index(i / a.shelf().columns).index(i))
+        }
+    }
+    .None
+}

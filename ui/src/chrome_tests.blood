@@ -1,0 +1,59 @@
+namespace pr.chrome_tests
+
+test "a show during a hide turns from where the fade is" {
+    let c = pr.Chrome {}
+    c.turn(0.0, 10.0)
+    let mid = c.at(10.15)
+    assert mid > 0.05 && mid < 0.95
+    c.turn(1.0, 10.15)
+    assert std.f32.abs(c.at(10.15) - mid) < 0.000001
+    assert c.at(10.2) > mid
+    assert c.at(10.15 + pr.SHOW + 0.000001) == 1.0
+}
+
+test "the fades take their times" {
+    let c = pr.Chrome {}
+    c.turn(0.0, 0.0)
+    assert c.fading(pr.HIDE - 0.01) && !c.fading(pr.HIDE + 0.000001)
+    assert c.at(pr.HIDE) == 0.0
+    c.turn(1.0, 1.0)
+    assert c.fading(1.0 + pr.SHOW - 0.01) && !c.fading(1.0 + pr.SHOW + 0.000001)
+    assert c.at(1.0 + pr.SHOW / 3.0) > 0.7
+}
+
+test "the timer hides after two idle seconds and a hold restarts it" {
+    let c = pr.Chrome {}
+    c.wake(1.0)
+    let s = c.step(false, 2.9)
+    assert !s.changed && s.due == 3.0
+    let _ = c.step(false, 3.0)
+    assert c.step(false, 3.15).animating
+    assert c.opacity > 0.0 && c.opacity < 1.0
+    let _ = c.step(false, 3.4)
+    assert c.opacity == 0.0 && !c.hit
+    let end = c.step(false, 3.5)
+    assert !end.changed && !end.animating && end.due < 0.0
+    let _ = c.step(true, 4.0)
+    let _ = c.step(true, 9.0)
+    assert c.opacity == 1.0 && c.hit
+    assert c.step(false, 10.0).due == 11.0
+}
+
+test "a key shows the chrome at once" {
+    let c = pr.Chrome {}
+    c.turn(0.0, 0.0)
+    let _ = c.step(false, 5.0)
+    assert c.opacity == 0.0
+    c.show_now(6.0)
+    let _ = c.step(false, 6.0)
+    assert c.opacity == 1.0
+}
+
+test "the sidebar slides for its button and jumps for the menu" {
+    let s = pr.Slide {}
+    s.go(false, 1.0, true)
+    assert s.sliding(1.1) && s.at(1.05) > 0.0 && s.at(1.05) < 1.0
+    assert s.at(1.2) == 0.0
+    s.go(true, 2.0, false)
+    assert !s.sliding(2.0) && s.at(2.0) == 1.0
+}

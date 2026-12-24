@@ -4,10 +4,10 @@ import Observation
 import PocketReaderUI
 import ReaderCore
 
-/// The whole content of the library window, drawn by Rune (ui/CONTRACT.md). The logic is in WindowController;
+/// The whole content of the library window, drawn by Blood (ui/CONTRACT.md). The logic is in WindowController;
 /// this view sends its state (at most once a frame) and the page, turns events and keys into commands, and
 /// shows the native menus, the open panel and the sheets.
-final class WindowView: RuneView, WindowPresenter {
+final class WindowView: CanvasView, WindowPresenter {
     let controller: WindowController
     private var books: Books { controller.books }
     private var settings: ReadingSettings { controller.settings }
@@ -21,7 +21,7 @@ final class WindowView: RuneView, WindowPresenter {
     private var pageWord: Token?
     private var pageSize = 0.0
     private var sentence = 0..<0
-    /// The title bar Rune was last told about.
+    /// The title bar Blood was last told about.
     private var sentTitleBar: (Float, Float)?
 
     private let access = Access()
@@ -53,11 +53,11 @@ final class WindowView: RuneView, WindowPresenter {
 
     override func attached() {
         guard let ui else { return }
-        // New York, as the AppKit page's `.serif` design: Rune takes it from its file.
+        // New York, as the AppKit page's `.serif` design: Blood takes it from its file.
         let base = NSFont.systemFont(ofSize: 19)
         let serif = base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: 19) } ?? base
         if let url = CTFontCopyAttribute(serif as CTFont, kCTFontURLAttribute) as? URL, !pr_page_set_font(ui, url.path) {
-            Log.info("rune: could not load \(url.path), the page uses the sans font")
+            Log.info("ui: could not load \(url.path), the page uses the sans font")
         }
         changed()
     }
@@ -90,7 +90,7 @@ final class WindowView: RuneView, WindowPresenter {
         accessState = state
     }
 
-    /// The state the accessibility elements still have to follow, once Rune laid it out.
+    /// The state the accessibility elements still have to follow, once Blood laid it out.
     private var accessState: WindowState?
 
     override func didFrame() {
@@ -99,7 +99,7 @@ final class WindowView: RuneView, WindowPresenter {
         access.update(self, state: state)
     }
 
-    /// Where Rune drew the control with this key in the last frame.
+    /// Where Blood drew the control with this key in the last frame.
     func rect(_ key: String) -> CGRect? {
         guard let ui else { return nil }
         var r = PRRect()
@@ -166,7 +166,7 @@ final class WindowView: RuneView, WindowPresenter {
         changed() // the title bar and the accessibility frames follow the size (willFrame)
     }
 
-    /// Where the traffic lights are, so Rune keeps that corner clear. Checked before every frame (a resize,
+    /// Where the traffic lights are, so Blood keeps that corner clear. Checked before every frame (a resize,
     /// full screen and the title bar all change it), sent only when it changed.
     private func titleBarChanged() {
         guard let ui, let window else { return }
@@ -182,12 +182,12 @@ final class WindowView: RuneView, WindowPresenter {
     // MARK: Events, keys, menus, panels
 
     override func event(_ kind: UInt32, _ a: Int64, _ b: Int64, _ text: String?) {
-        guard let command = WindowCommand.event(kind, a, b, text) else { return Log.info("rune: unknown event \(kind)") }
+        guard let command = WindowCommand.event(kind, a, b, text) else { return Log.info("ui: unknown event \(kind)") }
         controller.perform(command)
         changed()
     }
 
-    /// Keys, as in other players and readers. The rest go to Rune.
+    /// Keys, as in other players and readers. The rest go to Blood.
     override func keyDown(with event: NSEvent) {
         showChrome()
         guard !event.modifierFlags.contains(.command), let command = key(event) else { return super.keyDown(with: event) }
@@ -228,7 +228,7 @@ final class WindowView: RuneView, WindowPresenter {
                           overlayOpen: controller.overlayOpen, selection: books.selection)
     }
 
-    /// Menus, panels and alerts run their own event loop: never inside a Rune event (which comes from
+    /// Menus, panels and alerts run their own event loop: never inside a window event (which comes from
     /// inside pr_ui_frame or an input call), always on the next turn of the main queue.
     private func later(_ work: @escaping @MainActor () -> Void) {
         DispatchQueue.main.async { MainActor.assumeIsolated(work) }
@@ -310,8 +310,8 @@ final class WindowView: RuneView, WindowPresenter {
 
     override func accessibilityChildren() -> [Any]? { access.children }
 
-    /// What VoiceOver can use over the Rune view: the main controls, as buttons that act, where Rune drew
-    /// them (`pr_ui_rect`). A control Rune did not draw is left out.
+    /// What VoiceOver can use over the drawn view: the main controls, as buttons that act, where Blood drew
+    /// them (`pr_ui_rect`). A control Blood did not draw is left out.
     @MainActor final class Access {
         private(set) var children: [NSAccessibilityElement] = []
         private var elements: [String: Element] = [:]

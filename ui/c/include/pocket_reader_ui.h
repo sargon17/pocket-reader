@@ -1,4 +1,4 @@
-// Pocket Reader's Rune views (ui/src/lib.rs), for the Swift app.
+// Pocket Reader's drawn views (ui/src), for the Swift app.
 //
 // Swift owns the window, the CAMetalLayer, the display link and the app's state; it feeds this
 // library input and what to show, and the library draws and reports what the user did through the
@@ -19,7 +19,7 @@ typedef struct PRColor { float r, g, b, a; } PRColor;
 /// A rectangle in view points from the top left.
 typedef struct PRRect { float x, y, width, height; } PRRect;
 
-/// Rune wants a frame. Called from any thread: hop to the main thread before touching the view.
+/// Blood wants a frame. Called from any thread: hop to the main thread before touching the view.
 typedef void (*PRWake)(void *ctx);
 /// The user did something (PR_EVENT_*). Called on the main thread from inside a pr_* call, after
 /// the library let go of the handle, so the handler may call pr_* again: those calls only queue
@@ -111,9 +111,9 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 
 // MARK: The view
 
-/// Attaches Rune to `layer` (a CAMetalLayer that outlives the handle), `width` x `height` points at
+/// Attaches Blood to `layer` (a CAMetalLayer that outlives the handle), `width` x `height` points at
 /// `scale`. `ctx` goes back to `wake` and `event` as is. NULL when no GPU surface could be made, or
-/// when the app was built without the Rust library (the stub, ui/c/stub.c).
+/// when the app was built without the Blood library (the stub, ui/c/stub.c).
 PRUi *pr_ui_create(void *layer, float width, float height, float scale, bool dark, void *ctx, PRWake wake, PREvent event);
 void pr_ui_destroy(PRUi *ui);
 
@@ -146,7 +146,7 @@ void pr_ui_show_chrome(PRUi *ui);
 /// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed". False when
 /// it was not drawn.
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out);
-/// The cursor Rune wants under the pointer: PR_CURSOR_*.
+/// The cursor Blood wants under the pointer: PR_CURSOR_*.
 uint32_t pr_ui_cursor(PRUi *ui);
 
 // MARK: The window
@@ -155,7 +155,7 @@ uint32_t pr_ui_cursor(PRUi *ui);
 /// Swift sends the whole state when something in it changes, at most once a frame.
 void pr_ui_set_state(PRUi *ui, const uint8_t *json, size_t len);
 /// Where the view stays clear for the window's title bar buttons (traffic lights), in points from
-/// the top. Rune draws nothing that takes clicks there; the sidebar's toolbar sits to their right.
+/// the top. Blood draws nothing that takes clicks there; the sidebar's toolbar sits to their right.
 void pr_ui_set_title_bar(PRUi *ui, float height, float traffic_lights_width);
 
 // MARK: The page
