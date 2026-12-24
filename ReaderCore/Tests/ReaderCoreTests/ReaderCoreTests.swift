@@ -153,11 +153,12 @@ let book = Book(body)
     #expect(Pages(starts: [], textLength: 3001).count == 3 && Pages(starts: [], textLength: 3001).number(at: 3001) == 3)
 }
 
-private func zip(_ files: [String: String]) throws -> URL {
+func zip(_ files: [String: String]) throws -> URL { try zip(files.mapValues { Data($0.utf8) }) }
+
+func zip(_ files: [String: Data]) throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).epub")
     let archive = try Archive(url: url, accessMode: .create, pathEncoding: nil)
-    for (name, text) in files {
-        let data = Data(text.utf8)
+    for (name, data) in files {
         try archive.addEntry(with: name, type: .file, uncompressedSize: Int64(data.count), compressionMethod: .deflate) { at, size in
             data.subdata(in: Int(at)..<Int(at) + size)
         }
@@ -191,4 +192,32 @@ private func zip(_ files: [String: String]) throws -> URL {
     let contents = try EPUB.read(url)
     for c in contents.chapters { print(c.level, c.start, c.title, "→", String(book.paragraphs[book.paragraph(at: c.start)].text.prefix(50))) }
     print("cover: \(contents.cover?.count ?? 0) bytes")
+}
+
+@Test func aPieceEndsBeforeAHeading() {
+    let b = Book("It was dark.\nSecond Part.\nThe rain fell.")
+    #expect(b.chunk(from: 0, limit: 400)?.text == "It was dark. Second Part. The rain fell.")
+    let cut = b.chunk(from: 0, limit: 400, breaks: [13])
+    #expect(cut?.text == "It was dark." && cut?.end == 13)
+    #expect(b.chunk(from: 13, limit: 400, breaks: [13])?.text == "Second Part. The rain fell.")
+}
+
+@Test func speechPiecesKeepTheMelodyOfASentence() {
+    #expect(Sentences.pieces("Short one. Another.", limit: 40) == ["Short one. Another."])
+    #expect(Sentences.pieces("  ", limit: 40).isEmpty)
+    // A sentence end wins over a fuller piece that would end at a comma.
+    #expect(Sentences.pieces("He met Mr. Hall at noon. It was cold, and nobody else came.", limit: 40)
+        == ["He met Mr. Hall at noon.", "It was cold, and nobody else came."])
+    // One sentence stays whole while it is not much over the limit.
+    let bridge = "She bought peaches, bread, and cheese, and then she walked home, slowly, by the river."
+    #expect(Sentences.pieces(bridge, limit: 60) == [bridge])
+    // The comma before a clause, not the last one that fits.
+    #expect(Sentences.pieces(bridge, limit: 40) == ["She bought peaches, bread, and cheese,", "and then she walked home, slowly, by the river."])
+    // Without a mark, before a joining word.
+    #expect(Sentences.pieces("The men from the harbour carried the boxes to the warehouse because the rain had started early", limit: 40)
+        == ["The men from the harbour carried the boxes to the warehouse", "because the rain had started early"])
+    #expect(Sentences.isOpen("“Well,”") && Sentences.isOpen("one two") && !Sentences.isOpen("(He left.)") && !Sentences.isOpen("“Why?”"))
+    let long = String(repeating: "word ", count: 400)
+    let pieces = Sentences.pieces(long, limit: 40)
+    #expect(pieces.allSatisfy { $0.count <= 72 } && pieces.joined(separator: " ") == long.trimmingCharacters(in: .whitespaces))
 }

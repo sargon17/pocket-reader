@@ -1,10 +1,10 @@
 import Foundation
 
-/// HTML character references: the 252 names of HTML 4, and numbers.
+/// HTML character references: the 252 names of HTML 4, the HTML 5 names that books use, and numbers.
 enum Entities {
     private static let names: [Substring: Unicode.Scalar] = {
-        let list = table.split(whereSeparator: \.isWhitespace)
-        return Dictionary(uniqueKeysWithValues: stride(from: 0, to: list.count, by: 2).map { (list[$0], Unicode.Scalar(UInt32(list[$0 + 1])!)!) })
+        let list = (table + " " + html5).split(whereSeparator: \.isWhitespace)
+        return Dictionary(stride(from: 0, to: list.count, by: 2).map { (list[$0], Unicode.Scalar(UInt32(list[$0 + 1])!)!) }, uniquingKeysWith: { first, _ in first })
     }()
 
     static func decode(_ s: String) -> String {
@@ -13,7 +13,7 @@ enum Entities {
         while let amp = rest.firstIndex(of: "&") {
             out += rest[..<amp]
             rest = rest[rest.index(after: amp)...]
-            guard let end = rest.prefix(12).firstIndex(of: ";"), let scalar = scalar(rest[..<end]) else { out += "&"; continue }
+            guard let end = rest.prefix(32).firstIndex(of: ";"), let scalar = scalar(rest[..<end]) else { out += "&"; continue }
             out.unicodeScalars.append(scalar)
             rest = rest[rest.index(after: end)...]
         }
@@ -26,6 +26,23 @@ enum Entities {
         let code = digits.lowercased().hasPrefix("x") ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits)
         return code.flatMap(Unicode.Scalar.init)
     }
+
+    /// HTML 5 names that are not in HTML 4.
+    private static let html5 = """
+        apos 39 hairsp 8202 ThinSpace 8201 VeryThinSpace 8202 NonBreakingSpace 160 ZeroWidthSpace 8203 numsp 8199 puncsp 8200
+        emsp13 8196 emsp14 8197 dash 8208 hyphen 8208 horbar 8213 bullet 8226 nldr 8229 mldr 8230 lsquor 8218 rsquor 8217
+        ldquor 8222 rdquor 8221 OpenCurlyQuote 8216 CloseCurlyQuote 8217 OpenCurlyDoubleQuote 8220 CloseCurlyDoubleQuote 8221
+        half 189 frac13 8531 frac23 8532 frac15 8533 frac18 8539 frac38 8540 frac58 8541 frac78 8542
+        lbrack 91 rbrack 93 lpar 40 rpar 41 comma 44 period 46 colon 58 semi 59 excl 33 quest 63 num 35 dollar 36 percnt 37
+        ast 42 plus 43 equals 61 commat 64 lowbar 95 grave 96 lcub 123 rcub 125 verbar 124 vert 124 bsol 92 sol 47
+        Tab 9 NewLine 10 check 10003 cross 10007 star 9734 starf 9733 phone 9742 male 9794 female 9792 sung 9834
+        copysr 8471 incare 8453 numero 8470 trade 8482 TRADE 8482 COPY 169 REG 174 AMP 38 LT 60 GT 62 QUOT 34
+        Amacr 256 amacr 257 Abreve 258 abreve 259 Aogon 260 aogon 261 Cacute 262 cacute 263 Ccaron 268 ccaron 269
+        Dcaron 270 dcaron 271 Emacr 274 emacr 275 Eogon 280 eogon 281 Ecaron 282 ecaron 283 Gbreve 286 gbreve 287
+        Imacr 298 imacr 299 Lstrok 321 lstrok 322 Nacute 323 nacute 324 Ncaron 327 ncaron 328 Omacr 332 omacr 333
+        Rcaron 344 rcaron 345 Sacute 346 sacute 347 Scedil 350 scedil 351 Tcaron 356 tcaron 357 Umacr 362 umacr 363
+        Uring 366 uring 367 Zacute 377 zacute 378 Zdot 379 zdot 380 Zcaron 381 zcaron 382 imath 305 inodot 305
+        """
 
     private static let table = """
         AElig 198 Aacute 193 Acirc 194 Agrave 192 Alpha 913 Aring 197 Atilde 195 Auml 196 Beta 914 Ccedil 199 Chi 935

@@ -30,7 +30,7 @@ final class WindowView: CanvasView, WindowPresenter {
         self.controller = controller ?? WindowController()
         super.init(frame: frame)
         self.controller.presenter = self
-        registerForDraggedTypes([.fileURL, .string])
+        registerForDraggedTypes([.fileURL, .URL, .string])
         appChanges = self.controller.app.objectWillChange.sink { [weak self] _ in self?.changed() }
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyChanged), name: name, object: nil)
@@ -295,15 +295,19 @@ final class WindowView: CanvasView, WindowPresenter {
             books.open(urls)
             return true
         }
+        if let link = (board.readObjects(forClasses: [NSURL.self]) as? [URL])?.first {
+            books.addText(link.absoluteString)
+            return true
+        }
         if let text = board.string(forType: .string) {
-            books.add { try Importer.paste(text) }
+            books.addText(text)
             return true
         }
         return false
     }
 
     static func canRead(_ board: NSPasteboard) -> Bool {
-        board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || board.availableType(from: [.string]) != nil
+        board.canReadObject(forClasses: [NSURL.self]) || board.availableType(from: [.string]) != nil
     }
 
     // MARK: Accessibility

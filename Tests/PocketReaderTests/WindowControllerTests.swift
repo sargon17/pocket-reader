@@ -49,7 +49,7 @@ final class WindowControllerTests: XCTestCase {
         let second = (text as NSString).range(of: "Chapter Two").location
         var imported = try Importer.paste(text)
         imported.details.chapters = [Chapter(title: "Chapter One", start: 0, level: 0), Chapter(title: "Chapter Two", start: second, level: 0)]
-        let item = try books.library.add(imported)
+        let item = try await books.library.add(imported)
         controller.perform(.select(item.id))
         let reader = try XCTUnwrap(books.reader)
         await reader.open()

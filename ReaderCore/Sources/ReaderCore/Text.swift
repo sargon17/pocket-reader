@@ -120,7 +120,8 @@ public struct Chunk: Equatable, Sendable {
 
 extension Book {
     /// The next piece for the voice: whole sentences up to `limit` characters, across short paragraphs.
-    public func chunk(from offset: Int, limit: Int) -> Chunk? {
+    /// A piece never runs on into a paragraph that starts at one of `breaks` (a heading): it ends before it.
+    public func chunk(from offset: Int, limit: Int, breaks: Set<Int> = []) -> Chunk? {
         guard offset < length else { return nil }
         var index = paragraph(at: offset)
         if offset >= paragraphs[index].end { index += 1 }
@@ -128,7 +129,9 @@ extension Book {
         var start = max(offset, paragraphs[index].start)
         if paragraphs[index].text.slice(start - paragraphs[index].start, start - paragraphs[index].start + 1) == " " { start += 1 }
         var end = start, text = ""
+        let first = index
         while index < paragraphs.count {
+            if index > first, breaks.contains(paragraphs[index].start) { break }
             let p = paragraphs[index], from = max(start, p.start)
             let ends = Sentences.starts(p.text).dropFirst().map { p.start + $0 }.filter { $0 > from } + [p.end]
             guard let fit = ends.last(where: { $0 - start <= limit }) else {
@@ -175,20 +178,32 @@ extension Book {
         var out: [String] = []
         let text = raw.replacing(#"[\x{ad}\x{200b}-\x{200d}\x{2060}\x{feff}]"#, with: "")
         for line in text.components(separatedBy: .newlines) {
-            var rest = line.replacing(#"\s+"#, with: " ").trimmingCharacters(in: .whitespaces)
-            // A huge paragraph (a file without line breaks) is split between sentences, to keep pages light.
-            while rest.utf16.count > longest {
-                let at = Sentences.starts(rest).last { $0 > 0 && $0 <= longest } ?? Sentences.cut(rest, limit: longest)
-                out.append(rest.slice(0, at).trimmingCharacters(in: .whitespaces))
-                rest = rest.slice(at, rest.utf16.count).trimmingCharacters(in: .whitespaces)
-            }
-            if !rest.isEmpty { out.append(rest) }
+            let rest = line.replacing(#"\s+"#, with: " ").trimmingCharacters(in: .whitespaces)
+            out += pieces(of: rest).map { rest.slice($0.lowerBound, $0.upperBound) }
         }
         return out.joined(separator: "\n")
     }
+
+    /// The UTF-16 ranges of the lines a cleaned paragraph becomes: itself, or, when it is over 1500 units, cut between
+    /// sentences. Empty for an empty paragraph. The builders of structure use it so their offsets match `clean`.
+    static func pieces(of line: String) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        var rest = line, base = 0
+        // A huge paragraph (a file without line breaks) is split between sentences, to keep pages light.
+        while rest.utf16.count > longest {
+            let at = Sentences.starts(rest).last { $0 > 0 && $0 <= longest } ?? Sentences.cut(rest, limit: longest)
+            let head = rest.slice(0, at).trimmingCharacters(in: .whitespaces), tail = rest.slice(at, rest.utf16.count)
+            out.append(base..<(base + head.utf16.count))
+            let skipped = tail.unicodeScalars.prefix { CharacterSet.whitespaces.contains($0) }.reduce(0) { $0 + $1.utf16.count }
+            base += at + skipped
+            rest = tail.trimmingCharacters(in: .whitespaces)
+        }
+        if !rest.isEmpty { out.append(base..<(base + rest.utf16.count)) }
+        return out
+    }
 }
 
-enum Sentences {
+public enum Sentences {
     private static let end = try! NSRegularExpression(pattern: #"[.!?…]+["'”’)\]]*\s+(?=["'“‘(\[]?[\p{Lu}\p{N}])"#)
     private static let abbreviation = try! NSRegularExpression(
         pattern: #"(?:^|[\s("“‘])(?:Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|vs|etc|cf|e\.g|i\.e|No|Vol|Fig|pp?|ed|Capt|Col|Gen|Lt|Sgt|Rev|Hon|[A-Z])\.$"#)
@@ -214,6 +229,81 @@ enum Sentences {
         if let mark = units[..<limit].lastIndex(where: marks.contains), mark > limit / 4 { return mark + 1 }
         if let space = units[..<limit].lastIndex(of: 32), space > 0 { return space }
         return UTF16.isTrailSurrogate(units[limit]) ? limit - 1 : limit
+    }
+
+    /// Splits text for a voice that reads best in pieces of up to about `limit` characters. Of all ways to split it,
+    /// this takes the one with the lowest cost: a break costs more the more it disturbs the melody of the sentence,
+    /// and pieces that are very short or over the limit cost too. A sentence stays whole up to about 1.75 times the limit,
+    /// because a voice lowers its pitch at the end of every piece, also after a comma.
+    public static func pieces(_ text: String, limit: Int) -> [String] {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines), units = Array(text.utf16)
+        guard units.count > limit else { return text.isEmpty ? [] : [text] }
+        let breaks = [(at: 0, cost: 0.0)] + breaks(in: text, units) + [(at: units.count, cost: 0.0)]
+        var best = [(cost: 0.0, from: 0)]
+        for end in 1..<breaks.count {
+            var choice = (cost: Double.infinity, from: end - 1)
+            for start in stride(from: end - 1, through: 0, by: -1) {
+                let length = Double(breaks[end].at - breaks[start].at) / Double(limit)
+                if length > 2, choice.cost < .infinity { break }
+                let size = length > 1.75 ? 2 + 12 * (length - 1.75) : length > 1 ? 2.6 * (length - 1) : length < 0.3 ? 4 * (0.3 - length) : 0
+                let cost = best[start].cost + breaks[end].cost + size + 0.3
+                if cost < choice.cost { choice = (cost, start) }
+            }
+            best.append(choice)
+        }
+        var out: [String] = [], end = breaks.count - 1
+        while end > 0 {
+            let start = best[end].from
+            out.append(text.slice(breaks[start].at, breaks[end].at).trimmingCharacters(in: .whitespacesAndNewlines))
+            end = start
+        }
+        return out.reversed()
+    }
+
+    /// True when the text stops inside a sentence: "one day,” " but not "one day.” ".
+    public static func isOpen(_ piece: String) -> Bool {
+        guard let last = piece.last(where: { !"\"'”’)] ".contains($0) }) else { return false }
+        return !".!?…".contains(last)
+    }
+
+    private static let clause: Set = ["and", "but", "or", "so", "yet", "for", "nor", "because", "although", "though", "while", "when",
+                                      "where", "which", "who", "whose", "if", "unless", "until", "since", "as", "before", "after", "whether", "then"]
+
+    /// Words that open a phrase, or the verb after a long subject.
+    private static let phrase: Set = ["that", "than", "with", "without", "over", "under", "in", "into", "on", "at", "by", "from", "through", "during",
+                                      "between", "among", "towards", "against", "about", "is", "are", "was", "were", "has", "had", "have", "will", "would", "could"]
+
+    /// Every space where a voice could stop, with how much a stop there disturbs the sentence.
+    private static func breaks(in text: String, _ units: [UInt16]) -> [(at: Int, cost: Double)] {
+        let sentences = Set(starts(text)), spaces = units.indices.dropFirst().filter { units[$0 - 1] == 32 || units[$0 - 1] == 10 }
+        var out: [(at: Int, cost: Double)] = [], depth = 0, seen = 0, lastComma = 0
+        for (index, at) in spaces.enumerated() {
+            for unit in units[seen..<at] {
+                switch unit {
+                case 0x201C, 0x28, 0x5B: depth += 1 // “ ( [
+                case 0x201D, 0x29, 0x5D: depth = max(0, depth - 1)
+                default: break
+                }
+            }
+            seen = at
+            if sentences.contains(at) { out.append((at, 0)); depth = 0; lastComma = at; continue }
+            let next = text.slice(at, index + 1 < spaces.count ? spaces[index + 1] : units.count).lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            var mark = at - 2
+            while mark > 0, "\"'”’)]".utf16.contains(units[mark]) { mark -= 1 }
+            let word = next.trimmingCharacters(in: .punctuationCharacters), opensClause = clause.contains(word)
+            var cost: Double
+            switch mark >= 0 ? units[mark] : 0 {
+            case 0x3B, 0x3A, 0x2014, 0x2013: cost = 0.8 // ; : — –
+            case 0x2C:
+                // Commas a few words apart are a list: "peaches, bread, and cheese".
+                cost = opensClause ? 1.2 : 1.6
+                if at - lastComma < 25 { cost += 1 }
+                lastComma = at
+            default: cost = opensClause ? 4 : phrase.contains(word) ? 5 : 8
+            }
+            out.append((at, cost + (depth > 0 ? 0.8 : 0)))
+        }
+        return out
     }
 }
 

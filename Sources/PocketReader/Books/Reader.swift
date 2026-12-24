@@ -37,6 +37,10 @@ final class ReadingSettings {
     /// Words a minute without the voice.
     var pace: Double { didSet { store.set(pace, forKey: "pace") } }
     var textSize: Double { didSet { store.set(textSize, forKey: "textSize") } }
+    var theme: PageTheme { didSet { store.set(theme.rawValue, forKey: "theme") } }
+    var font: PageFont { didSet { store.set(font.rawValue, forKey: "font") } }
+    var spacing: PageSpacing { didSet { store.set(spacing.rawValue, forKey: "spacing") } }
+    var margins: PageMargins { didSet { store.set(margins.rawValue, forKey: "margins") } }
     /// Read books with the Mac voice instead of Pocket TTS.
     var systemVoice: Bool { didSet { store.set(systemVoice, forKey: "bookSystemVoice") } }
     /// Whether the library window shows its sidebar (⌃⌘S, View > Show Sidebar, the toolbar button).
@@ -49,6 +53,10 @@ final class ReadingSettings {
         textLook = store.string(forKey: "textLook").flatMap(Look.init) ?? (saved == .cover ? .page : saved)
         pace = store.object(forKey: "pace") as? Double ?? 250
         textSize = store.object(forKey: "textSize") as? Double ?? 19
+        theme = store.string(forKey: "theme").flatMap(PageTheme.init) ?? .auto
+        font = store.string(forKey: "font").flatMap(PageFont.init) ?? .newYork
+        spacing = store.string(forKey: "spacing").flatMap(PageSpacing.init) ?? .normal
+        margins = store.string(forKey: "margins").flatMap(PageMargins.init) ?? .normal
         systemVoice = store.bool(forKey: "bookSystemVoice")
         sidebarShown = store.object(forKey: "sidebarShown") as? Bool ?? true
     }
@@ -70,7 +78,14 @@ final class ReadingSettings {
 final class Reader {
     let item: LibraryItem
     private(set) var book = Book("")
+    /// Goes up when the pictures of the page changed.
+    private(set) var pageRevision = 0
+    private(set) var hasMissingImages = false
+    private var hasArticleSource = false
+    private(set) var retryingImages = false
     private(set) var chapters: [Chapter] = []
+    /// Headings, lists, quotes, emphasis, figures and notes of the text, cut down to what lines up with it; nil for a flat book.
+    private(set) var structure: Structure?
     private(set) var pages = Pages(starts: [], textLength: 0)
     /// The word on screen. Its offset is the position that is saved.
     private(set) var word = Token(text: "", offset: 0, length: 0)
@@ -84,7 +99,7 @@ final class Reader {
     var isLoading: Bool { isPlaying && settings.voiceOn && speaker.state == .loading }
     /// Until the text is loaded, the place from the library, so the controls do not start at zero.
     var progress: Double { book.paragraphs.isEmpty ? item.progress : atEnd ? 1 : Double(word.offset) / Double(max(book.length, 1)) }
-    var timeLeft: Double { settings.seconds(for: Int((1 - progress) * Double(item.length))) }
+    var timeLeft: Double { settings.seconds(for: Int((1 - progress) * Double(book.paragraphs.isEmpty ? item.length : book.length))) }
 
     private let library: Library
     private let settings = ReadingSettings.shared
@@ -114,8 +129,11 @@ final class Reader {
             pages = Pages(starts: details.pages, textLength: book.length)
             chapters = details.chapters
             self.book = book
+            updatePage(details)
             artwork = await Cover.load(library.cover(item.id), side: 600).map(Self.artwork)
-            move(to: library.position(of: item.id))
+            // A book not started opens where its body begins; the front matter stays above it.
+            let place = library.position(of: item.id)
+            move(to: place > 0 ? place : structure?.start ?? 0)
             library.opened(item.id)
             listenToSystem()
         } catch {
@@ -123,6 +141,31 @@ final class Reader {
             message = "This text could not be opened."
         }
     }
+
+    private func updatePage(_ details: Details) {
+        structure = details.structure?.validated(for: book)
+        pageRevision += 1
+        hasMissingImages = (details.missingImages ?? 0) > 0
+        hasArticleSource = details.source != nil
+    }
+
+    func figureUnavailable() {
+        if hasArticleSource, !hasMissingImages { hasMissingImages = true }
+    }
+
+    func retryImages() async {
+        guard !retryingImages else { return }
+        retryingImages = true
+        defer { retryingImages = false }
+        do {
+            updatePage(try await library.retryImages(item.id))
+            message = hasMissingImages ? "Some article images are still unavailable." : nil
+        } catch {
+            message = "Article images could not be downloaded."
+        }
+    }
+
+    func figureFile(_ figure: Figure) -> URL { library.asset(item.id, figure.asset) }
 
     func close() {
         pause()
@@ -200,6 +243,8 @@ final class Reader {
     }
 
     private func save() {
+        // Standing at the start of a book that was never read is not a place: the library keeps showing it as new.
+        if library.position(of: item.id) == 0, !atEnd, word.offset == (structure?.start ?? 0), read.units == 0 { return }
         lastSave = Date()
         library.setPosition(atEnd ? book.length : word.offset, of: item.id, units: read.units, seconds: read.seconds)
         read = (0, 0)
@@ -220,7 +265,7 @@ final class Reader {
         keepAwake()
         if !settings.voiceOn { startClock() } else if !speaker.resume() {
             speaker.rate = settings.rate
-            speaker.play(book, from: word.offset, voice: voice())
+            speaker.play(book, from: word.offset, voice: voice(), pauses: headingPauses)
         }
         updateNowPlaying()
     }

@@ -11,13 +11,15 @@ struct ImportedText: Sendable {
     var details = Details()
     /// The image of the cover, as it was in the file.
     var cover: Data?
-}
+    /// The pictures of the text, as stored: the names the figures in `details.structure` carry.
+    var assets: [String: Data] = [:]
+    /// The file as it was picked, kept so a later parser can read it again.
+    var source: Source?
 
-/// What belongs to a text and does not change while reading. Kept apart from the list, which is saved often.
-struct Details: Codable, Sendable {
-    var chapters: [Chapter] = []
-    /// Where the pages of a PDF start.
-    var pages: [Int] = []
+    struct Source: Sendable {
+        var data: Data
+        var ext: String
+    }
 }
 
 enum Importer {
@@ -32,23 +34,46 @@ enum Importer {
         switch url.pathExtension.lowercased() {
         case "epub":
             let book = try EPUB.read(url)
-            return try make(title: book.title ?? name, author: book.author, text: book.text, details: Details(chapters: book.chapters), cover: book.cover)
+            var structure = book.structure
+            let assets = Assets.prepare(&structure, files: book.assets)
+            return try make(title: book.title ?? name, author: book.author, text: book.text,
+                            details: Details(chapters: book.chapters, version: ParserVersion.epub, structure: structure), cover: book.cover,
+                            assets: assets, source: try source(url, "epub"))
         case "pdf":
             guard let document = PDFDocument(url: url) else { throw ImportError.damaged }
             guard !document.isLocked else { throw ImportError.protected }
-            let pages = (0..<document.pageCount).map { i in autoreleasepool { document.page(at: i)?.string ?? "" } }
-            let (text, starts) = PDFText.read(pages: pages)
+            let layouts = PDFReader.layouts(of: document)
+            var (text, structure, starts) = PDFText.build(layouts)
+            var pageCount = document.pageCount
+            if text.isEmpty {
+                // No fonts or places from PDFKit: the plain text of each page, as before.
+                let pages = (0..<document.pageCount).map { i in autoreleasepool { document.page(at: i)?.string ?? "" } }
+                (text, starts) = PDFText.read(pages: pages)
+                structure = Structure()
+                pageCount = pages.count
+            } else {
+                // The pictures are cut out when they are first shown (`PictureCutter`).
+                structure.placeFigures(in: layouts, longEdge: Assets.longEdge)
+            }
             // Scans have no text, or a few stray marks.
-            guard text.count >= 20 * max(pages.count / 10, 1) else { throw ImportError.scanned }
+            guard text.count >= 20 * max(pageCount / 10, 1) else { throw ImportError.scanned }
             let title = (document.documentAttributes?[PDFDocumentAttribute.titleAttribute] as? String)?.trimmingCharacters(in: .whitespaces)
             let author = document.documentAttributes?[PDFDocumentAttribute.authorAttribute] as? String
-            var imported = try make(title: title.flatMap { $0.isEmpty ? nil : $0 } ?? name, author: author, text: text)
-            imported.details = Details(chapters: PDFText.chapters(outline(of: document), starts: starts, in: Book(imported.body)), pages: starts)
-            imported.cover = document.page(at: 0).map { $0.thumbnail(of: CGSize(width: 900, height: 900), for: .cropBox) }.flatMap(Cover.png)
-            return imported
+            let chapters = PDFText.chapters(outline(of: document), starts: starts, in: Book(Book.clean(text)))
+            return try make(title: PDFText.title(metadata: title, layouts: layouts, fallback: name), author: author, text: text,
+                            details: Details(chapters: chapters, pages: starts, version: ParserVersion.pdf, structure: structure),
+                            cover: document.page(at: 0).map { $0.thumbnail(of: CGSize(width: 900, height: 900), for: .cropBox) }.flatMap(Cover.png),
+                            source: try source(url, "pdf"))
         case "md", "markdown":
-            let (text, chapters) = Markdown.read(try plain(url))
-            return try make(title: name, text: text, details: Details(chapters: chapters))
+            // Pictures beside the file: those that cannot be read are left out.
+            let folder = url.deletingLastPathComponent()
+            let document = Markdown.parse(try plain(url)) { path in
+                path.hasPrefix("/") ? nil : try? Data(contentsOf: folder.appendingPathComponent(path))
+            }
+            var structure = document.structure
+            let assets = Assets.prepare(&structure, files: document.assets)
+            return try make(title: name, text: document.text, details: Details(chapters: document.chapters, version: ParserVersion.markdown, structure: structure),
+                            assets: assets, source: try source(url, "md"))
         case "txt", "text", "":
             return try make(title: name, text: try plain(url))
         default:
@@ -78,10 +103,35 @@ enum Importer {
         return out
     }
 
-    private static func make(title: String, author: String? = nil, text: String, details: Details = Details(), cover: Data? = nil) throws -> ImportedText {
+    /// The parser version that made a book of this file type, or nil when nothing in it depends on a parser.
+    static func version(forExtension ext: String) -> Int? {
+        switch ext.lowercased() {
+        case "epub": ParserVersion.epub
+        case "md", "markdown": ParserVersion.markdown
+        case "pdf": ParserVersion.pdf
+        default: nil
+        }
+    }
+
+    private static func source(_ url: URL, _ ext: String) throws -> ImportedText.Source {
+        ImportedText.Source(data: try Data(contentsOf: url, options: .mappedIfSafe), ext: ext)
+    }
+
+    private static func make(title: String, author: String? = nil, text: String, details: Details = Details(), cover: Data? = nil,
+                                         assets: [String: Data] = [:], source: ImportedText.Source? = nil) throws -> ImportedText {
         let body = Book.clean(text)
         guard body.contains(where: { $0.isLetter || $0.isNumber }) else { throw ImportError.empty }
-        return ImportedText(title: title, author: author.flatMap { $0.isEmpty ? nil : $0 }, body: body, details: details, cover: cover)
+        var details = details
+        // Structure, chapters and pages point into the text as the parser made it; if cleaning changed it, none of them lines up.
+        if body != text, details.structure != nil || !details.chapters.isEmpty || !details.pages.isEmpty {
+            Log.info("text of \"\(title)\" changed in cleaning: structure, chapters and pages dropped")
+            details.structure = nil
+            details.chapters = []
+            details.pages = []
+        }
+        details.structure = details.structure?.validated(for: Book(body))
+        return ImportedText(title: title, author: author.flatMap { $0.isEmpty ? nil : $0 }, body: body, details: details, cover: cover,
+                            assets: details.structure == nil ? [:] : assets, source: source)
     }
 
     private static func plain(_ url: URL) throws -> String {

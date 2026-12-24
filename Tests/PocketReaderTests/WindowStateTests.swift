@@ -31,7 +31,7 @@ final class WindowStateTests: XCTestCase {
         XCTAssertEqual(WindowState.speed(voiceOn: false, rate: 1.5, pace: 250), "250 wpm")
     }
 
-    func testAnEmptyLibrarySaysNothingToReadYet() throws {
+    func testAnEmptyLibrarySaysNothingToReadYet() async throws {
         let library = Library(folder: folder)
         let state = WindowState.make(library: library, selection: nil, reader: nil, importing: false, settings: .shared,
                                      view: WindowViewState(), credits: "Credits")
@@ -48,9 +48,9 @@ final class WindowStateTests: XCTestCase {
         XCTAssertEqual(empty["body"], WindowState.emptyBody)
     }
 
-    func testItemsCarryTheRowLabelsAndTheSelection() throws {
+    func testItemsCarryTheRowLabelsAndTheSelection() async throws {
         let library = Library(folder: folder)
-        let item = try library.add(Importer.paste("A first line.\nAnd a second one, a bit longer than the first."))
+        let item = try await library.add(Importer.paste("A first line.\nAnd a second one, a bit longer than the first."))
         library.setPosition(item.length / 2, of: item.id)
         var view = WindowViewState()
         view.dropTarget = true
@@ -73,7 +73,7 @@ final class WindowStateTests: XCTestCase {
         XCTAssertEqual((json["empty"] as? [String: String])?["title"], "Pick a text")
     }
 
-    func testTheRowDetailIsFinishedAtTheEndAndOnlyTheTimeBeforeTheStart() throws {
+    func testTheRowDetailIsFinishedAtTheEndAndOnlyTheTimeBeforeTheStart() async throws {
         var item = LibraryItem(title: "T", length: 5400)
         XCTAssertFalse(WindowState.detail(item, settings: .shared).contains("%"))
         item.position = 5400
@@ -81,7 +81,7 @@ final class WindowStateTests: XCTestCase {
     }
 
     /// A menu, a sheet or a window that is not key holds the reader's chrome (focus while listening).
-    func testChromeHeldFollowsTheMenuAndTheWindow() throws {
+    func testChromeHeldFollowsTheMenuAndTheWindow() async throws {
         let library = Library(folder: folder)
         func held(_ view: WindowViewState) throws -> Bool? {
             try object(WindowState.make(library: library, selection: nil, reader: nil, importing: false, settings: .shared,
