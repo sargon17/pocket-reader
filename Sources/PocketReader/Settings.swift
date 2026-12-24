@@ -17,6 +17,11 @@ enum Settings {
         get { d.string(forKey: "voice") ?? defaultVoice }
         set { d.set(newValue, forKey: "voice") }
     }
+    /// The yes to the use rules of the Blue voices.
+    static var blueAgreed: Bool {
+        get { d.bool(forKey: "blueAgreed") }
+        set { d.set(newValue, forKey: "blueAgreed") }
+    }
     /// Show the words one at a time while reading.
     static var wordReader: Bool {
         get { d.bool(forKey: "wordReader") }

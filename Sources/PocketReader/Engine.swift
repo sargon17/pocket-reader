@@ -143,6 +143,8 @@ final class SpeechEngine: ObservableObject {
 
     @Published private(set) var status: Status = .loading
     private var core: EngineCore?
+    /// Reads with the `.f32` files.
+    var blue: BlueCore?
     private var loading: Task<Void, Never>?
     private let paths: EnginePaths
 
@@ -171,7 +173,9 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
+    /// The file tells the engine: `.kv` is a Pocket TTS voice, `.f32` a Blue one.
     func stream(text: String, voiceFile: URL) -> AsyncThrowingStream<[Float], Error> {
+        if voiceFile.pathExtension == "f32", let blue { return blue.stream(text: text, style: voiceFile) }
         guard let core else { return AsyncThrowingStream { $0.finish(throwing: EngineError.notReady) } }
         return core.stream(text: text, voiceFile: voiceFile.path)
     }

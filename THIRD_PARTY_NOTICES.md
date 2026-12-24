@@ -17,6 +17,7 @@ Contents:
 | PocketTTS.cpp (VolgaGerm, commit e801e7d) with our patches | the speech engine (`libpocket_tts.dylib`) | MIT | https://github.com/VolgaGerm/PocketTTS.cpp |
 | ONNX Runtime 1.23.2 (Microsoft) | runs the model files (`libonnxruntime.1.23.2.dylib`) | MIT | https://github.com/microsoft/onnxruntime |
 | SentencePiece 0.2.1 (Google) | turns text into tokens | Apache-2.0 | https://github.com/google/sentencepiece |
+| polyg2p 0.1.0 (Maxim Melichov and contributors) with our changes | turns English text into sounds for the Blue voices (`libpocket_blue.dylib`) | Apache-2.0 | https://pypi.org/project/polyg2p/ |
 | audio.cpp (commit ae2820b, ShugoAI LLC, with changes by pingdotgg) | finds when each word is spoken, for Word Reader (`libaudiocpp.dylib`) | Apache-2.0 | https://github.com/pingdotgg/audio.cpp |
 | Blood 0.0.22: its runtime, standard library and `ui` package (Anomaly) | draws the library window (`libpocket_reader_ui.dylib`) | MIT | https://github.com/anomalyco/blood |
 | dr_libs: dr_wav, dr_mp3, dr_flac (David Reid) | audio file support inside the engine | public domain (Unlicense) or MIT-0, your choice | https://github.com/mackron/dr_libs |
@@ -40,6 +41,9 @@ Notes:
   `audio.cpp-ThirdPartyNotices.txt`.
 - SentencePiece is used as a static library inside `libpocket_tts.dylib`, unmodified except for a build-time
   compatibility patch of one header.
+- polyg2p is built from its source with the other languages left out and a C interface added (`scripts/build-blue.sh`).
+  Its licence, its notices and those of the Rust libraries inside it are in `Licenses/Blue` in the app and in
+  `third_party/Blue/Licenses` here.
 - Blood is unmodified. Its licence is "MIT License, Copyright (c) 2026 Anomaly"; the MIT text is in section 4.
 - pocket-tts is licensed MIT by Kyutai. The MIT text is in section 4.
 
@@ -56,6 +60,21 @@ language model in 8 bits, in blocks of 32 (`tools/shrink_model.py`). Kyutai did 
 The model card also asks that the model is not used for voice impersonation without consent, for
 disinformation or deception, or for illegal, harmful or abusive content. Pocket Reader only reads text the user
 selects, aloud, in one of the voices listed below.
+
+**Blue** (optional), the model BlueTTS (BlueV3) by Maxim Melichov, https://huggingface.co/notmax123/BlueV3-onnx, MIT except
+for the parts below. Its speech is made by a machine: say so when you share it. It is not in the app or this repository.
+The app downloads it after the user agrees to its use rules.
+
+- Its audio decoder is fine-tuned from the [Supertonic-3](https://huggingface.co/Supertone/supertonic-3) vocoder by Supertone
+  and is under the BigScience OpenRAIL-M licence, with **use restrictions that apply to you too** (Attachment A of
+  `LICENSE.OpenRAIL-M`).
+- The voice styles come from speakers of LibriTTS-R (Koizumi et al., Interspeech 2023),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `LICENSES.md` lists them.
+- The English pronunciation data come from the CMU Pronouncing Dictionary, Copyright (C) 1993-2015 Carnegie Mellon University.
+
+**Changes we made:** the matrices are quantized to 4 and 8 bits, one convolution is written as a matrix product, and the voice
+styles are stored as 32-bit floats (`CHANGES.txt`). The makers did not make or endorse these changes. The full texts are in
+`Licenses/Blue` in the app and in `third_party/Blue/Licenses` here.
 
 **MMS-300M forced aligner** (optional, for Word Reader), from Meta's Massively Multilingual Speech project, adapted by
 Mahmoud Ashraf and converted to GGUF by yashsingh1, https://huggingface.co/yashsingh1/mms-forced-aligner-gguf, licensed

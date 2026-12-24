@@ -4,7 +4,7 @@
 # The bundle holds the C++/ONNX engine: its dylibs in Contents/Frameworks, the models and
 # the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
 # and scripts/export-models.sh makes the models; scripts/build-aligner.sh builds the word
-# aligner dylib for the word reader; scripts/build-ui.sh builds the dylib that draws the
+# aligner dylib for the word reader; scripts/build-blue.sh builds the engine of the Blue voices; scripts/build-ui.sh builds the dylib that draws the
 # library window (all skip when nothing changed). scripts/build-share.sh builds the extension
 # that puts Pocket Reader in the Share menu, in Contents/PlugIns.
 #
@@ -23,6 +23,7 @@ cd "$(dirname "$0")/.."
 
 [ -f Resources/voices.json ] || { echo "error: Resources/voices.json is missing" >&2; exit 1; }
 scripts/build-engine.sh
+scripts/build-blue.sh
 scripts/build-aligner.sh
 scripts/build-ui.sh
 scripts/build-share.sh
@@ -49,11 +50,12 @@ cp THIRD_PARTY_NOTICES.md "$LIC/"
 cp build/engine/onnxruntime-LICENSE.txt "$LIC/onnxruntime-LICENSE.txt"
 cp build/engine/onnxruntime-ThirdPartyNotices.txt "$LIC/onnxruntime-ThirdPartyNotices.txt"
 cp third_party/PocketTTS.cpp/LICENSE "$LIC/PocketTTS.cpp-LICENSE.txt"
+cp -R third_party/Blue/Licenses "$LIC/Blue"
 
 cp build/aligner/audio.cpp-LICENSE.txt build/aligner/audio.cpp-ThirdPartyNotices.txt "$LIC/"
 
 # The window's and the engine's dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.
-cp build/ui/libpocket_reader_ui.dylib build/aligner/libaudiocpp.dylib build/engine/libpocket_tts.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
+cp build/ui/libpocket_reader_ui.dylib build/aligner/libaudiocpp.dylib build/engine/libpocket_tts.dylib build/blue/libpocket_blue.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"
 ENGINE="$APP/Contents/Resources/Engine"
 mkdir -p "$ENGINE/models" "$ENGINE/voices"
 for f in flow_lm_main.onnx flow_lm_flow_int8.onnx mimi_decoder_int8.onnx text_conditioner.onnx tokenizer.model; do

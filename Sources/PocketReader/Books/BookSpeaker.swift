@@ -62,9 +62,8 @@ final class BookSpeaker {
         startTicker()
         task = Task { [weak self] in
             var at = offset, index = 0
-            // The first piece is short so that the voice starts soon. The next two are short too: the exact
-            // word times exist only once a piece is complete.
-            while let chunk = book.chunk(from: at, limit: index == 0 ? 100 : index < 3 ? 160 : 400, breaks: Set(pauses.keys)) {
+            let limits = voice.firstLimits
+            while let chunk = book.chunk(from: at, limit: index < limits.count ? limits[index] : 400, breaks: Set(pauses.keys)) {
                 while let self, self.session == session, self.pendingFrames > Int(40 * Self.sampleRate) { try? await Task.sleep(for: .milliseconds(200)) }
                 guard let self, self.session == session else { return }
                 if index > 0, let silence = pauses[chunk.start] { self.schedule([Float](repeating: 0, count: Int(silence * Self.sampleRate)), piece: -1) }

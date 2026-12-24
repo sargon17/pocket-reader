@@ -184,14 +184,16 @@ final class WindowController {
         case .setPace(let pace): settings.pace = pace
         case .setTextSize(let size): settings.textSize = size
         case .pickVoice(let id):
-            // A Pocket TTS voice that is not on this Mac downloads; Michael reads until it is here.
+            // A voice that is not on this Mac downloads; Michael reads until it is here.
             if id == WindowCommand.macVoice {
                 settings.systemVoice = true
+                reader?.restart()
             } else {
-                settings.systemVoice = false
-                app.selectVoice(id)
+                app.selectVoice(id) { [settings, books] in
+                    settings.systemVoice = false
+                    books.reader?.restart()
+                }
             }
-            reader?.restart()
         case .credits: local.creditsOpen = true
         case .toggleSidebar: settings.sidebarShown.toggle()
         case .note(let i, let point):
@@ -256,7 +258,11 @@ final class WindowController {
             let current = settings.systemVoice ? WindowCommand.macVoice : app.voice
             let voices = app.voices.voices.map {
                 MenuEntry(title: "\($0.name) · \(app.voices.availability(of: $0).label)", checked: current == $0.id, command: .pickVoice($0.id))
-            } + [.separator, MenuEntry(title: "Mac Voice", checked: current == WindowCommand.macVoice, command: .pickVoice(WindowCommand.macVoice))]
+            } + [.separator,
+                 MenuEntry(title: app.blue.menuTitle, checked: Blue.isBlue(current), submenu: Blue.voices.map {
+                     MenuEntry(title: Blue.shortName($0), checked: current == $0, command: .pickVoice($0))
+                 }),
+                 .separator, MenuEntry(title: "Mac Voice", checked: current == WindowCommand.macVoice, command: .pickVoice(WindowCommand.macVoice))]
             let sizes = ReadingSettings.sizes.map { MenuEntry(title: "\(Int($0)) pt", checked: settings.textSize == $0, command: .setTextSize($0)) }
             return [MenuEntry(title: "Voice", submenu: voices), .separator,
                     MenuEntry(title: "Page Colour", submenu: PageTheme.allCases.map { MenuEntry(title: $0.label, checked: settings.theme == $0, command: .theme($0)) }),
