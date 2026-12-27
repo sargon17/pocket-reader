@@ -11,7 +11,7 @@ Speed goes from 1.0× to 2.0× and the pitch stays the same.
 ## Build
 
 The app runs on macOS 26 or later. Building it needs macOS 26+, Apple Silicon, Xcode command-line tools, CMake,
-Blood ([install](https://blood-lang.org)) and Rust ([rustup](https://rustup.rs), for TinyASR and the Blue voices). The speech engine
+Blood ([install](https://blood-lang.org)) and Rust ([rustup](https://rustup.rs), for the Blue voices). The speech engine
 ([PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp), ONNX Runtime) is built from `third_party/` and
 ships inside the app, so there is no Python, uv or server to install.
 
@@ -93,9 +93,9 @@ defaults write dev.pocketreader.PocketReader voiceBaseURL -string "https://examp
 word stays in the same place, so the eyes do not move. Drag the panel anywhere; it remembers the place and never takes
 the keyboard focus. Its buttons go back one sentence, pause and stop.
 
-Word Reader uses the bundled [TinyASR](https://github.com/dkaraush/tinyasr) English, Spanish, Italian and
-Portuguese pack. Recognition runs locally in English. Word Reader estimates timing until each chunk is ready
-and keeps the original text on screen. Previous MMS downloads are left untouched.
+Pocket and Blue voices use pauses in the audio to estimate word times immediately. Apple SpeechAnalyzer
+refines them on device using the English (US) speech asset. The system may download it on first use.
+If it is unavailable, playback continues with pause estimates. The original text stays on screen.
 
 ## Permissions
 
@@ -140,9 +140,8 @@ first-audio latency, underruns).
    chunk generates while the current one plays. At most ~30 s of audio is queued ahead.
 6. **Playback** – `AVAudioPlayerNode → AVAudioUnitTimePitch → mixer`. `rate` sets the speed and keeps the pitch;
    the unit is bypassed at 1.0×.
-7. **Word times** – TinyASR resamples completed chunks to 16 kHz and recognizes the words off the main thread.
-   Word Reader matches them in order and estimates gaps between matches. If fewer than half the source words
-   match, it keeps the estimated timing for that chunk.
+7. **Word times** – Apple times are adjusted by 80 ms and matched in order to source words. Nearby
+   silence boundaries anchor the timing. Unmatched words use interpolated pause estimates.
 8. **Word on screen** – `WordClock` turns the player's sample time, minus the output latency, into a word 60 times a second.
 
 Measured in the spike on the M3 Pro (2026-10): first audio 40–60 ms after the stream starts.

@@ -1,13 +1,14 @@
 import Foundation
 
-/// Experimental word starts in seconds. Only the source text determines what is displayed.
-enum Adaptive {
-    struct Mark {
+/// Word starts in seconds. Only the source text determines what is displayed.
+public enum Adaptive {
+    public struct Mark: Sendable {
+        public init(text: String, time: Double) { self.text = text; self.time = time }
         let text: String
         let time: Double
     }
 
-    static func starts(words: [Token], duration: Double, pauses: [Span], heard: [Mark]) -> [Double] {
+    public static func starts(words: [Token], duration: Double, pauses: [Span], heard: [Mark]) -> [Double] {
         let estimates = WordTimes.starts(words, duration: duration, pauses: pauses)
         guard !words.isEmpty, !heard.isEmpty else { return estimates }
         func key(_ text: String) -> String { text.lowercased().filter { $0.isLetter || $0.isNumber } }
@@ -41,6 +42,7 @@ enum Adaptive {
             }
         }
         for (i, j) in matches where !source[i].isEmpty {
+            guard heard[j].time >= 0 else { continue }
             let apple = heard[j].time + 0.080
             guard apple.isFinite, apple >= 0, apple < duration else { continue }
             let delta = estimates[i] - apple

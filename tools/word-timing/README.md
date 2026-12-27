@@ -3,7 +3,7 @@
 Run on Apple Silicon with macOS 26 or later and Xcode. From a directory with 20 sentences in
 `texts` (one per line) and matching `0.pcm` through `19.pcm` (mono Float32 LE, 24 kHz),
 run `/path/to/tools/word-timing/run.sh > adaptive.jsonl`. Apple may download its en-US asset.
-This executable does not link TinyASR or change the reader's timing engine.
+This benchmark uses the same recognition and timing code as the reader.
 
 Use `python3 /path/to/tools/word-timing/score.py mms.out adaptive.jsonl` with the same audio
 timed by the MMS Q4_K harness. Each MMS line contains space-separated pass, zero-based clip,

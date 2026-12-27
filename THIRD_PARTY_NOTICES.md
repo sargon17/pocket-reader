@@ -18,8 +18,6 @@ Contents:
 | ONNX Runtime 1.23.2 (Microsoft) | runs the model files (`libonnxruntime.1.23.2.dylib`) | MIT | https://github.com/microsoft/onnxruntime |
 | SentencePiece 0.2.1 (Google) | turns text into tokens | Apache-2.0 | https://github.com/google/sentencepiece |
 | polyg2p 0.1.0 (Maxim Melichov and contributors) with our changes | turns English text into sounds for the Blue voices (`libpocket_blue.dylib`) | Apache-2.0 | https://pypi.org/project/polyg2p/ |
-| TinyASR (commit 39021c5) | local word timing in Word Reader | GPL-3.0-or-later | https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b |
-| Silero VAD (Silero Team) | speech detection in TinyASR | MIT | https://github.com/snakers4/silero-vad |
 | Blood 0.0.22: its runtime, standard library and `ui` package (Anomaly) | draws the library window (`libpocket_reader_ui.dylib`) | MIT | https://github.com/anomalyco/blood |
 | dr_libs: dr_wav, dr_mp3, dr_flac (David Reid) | audio file support inside the engine | public domain (Unlicense) or MIT-0, your choice | https://github.com/mackron/dr_libs |
 | ZIPFoundation 0.9.21 (Thomas Zoechling) | opens EPUB files, in the library | MIT | https://github.com/weichsel/ZIPFoundation |
@@ -37,8 +35,6 @@ Notes:
   listed in `third_party/PocketTTS.cpp/PATCHES.md`.
 - ONNX Runtime is the unmodified Microsoft release. Its own bundled list of third-party notices
   (`ThirdPartyNotices.txt`, in the ONNX Runtime release archive) applies to it.
-- TinyASR is statically linked, unmodified. Its GPL licence is included in `TinyASR-LICENSE.txt`.
-- Silero VAD is unmodified. Copyright (c) 2020-present Silero Team. See the MIT text in section 4.
 - SentencePiece is used as a static library inside `libpocket_tts.dylib`, unmodified except for a build-time
   compatibility patch of one header.
 - polyg2p is built from its source with the other languages left out and a C interface added (`scripts/build-blue.sh`).
@@ -75,10 +71,6 @@ The app downloads it after the user agrees to its use rules.
 **Changes we made:** the matrices are quantized to 4 and 8 bits, one convolution is written as a matrix product, and the voice
 styles are stored as 32-bit floats (`CHANGES.txt`). The makers did not make or endorse these changes. The full texts are in
 `Licenses/Blue` in the app and in `third_party/Blue/Licenses` here.
-
-**TinyASR** supplies the bundled `en-es-it-pt.tzf` model under GPL-3.0-or-later and the Silero VAD model.
-Both are decompressed from the pinned [upstream files](https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b/models).
-TinyASR credits [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, CC BY 3.0) as its primary training dataset.
 
 ## 3. Voices
 

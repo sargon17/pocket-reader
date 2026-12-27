@@ -14,7 +14,6 @@ final class AppState: ObservableObject {
     /// Asks for a yes to the rules of the Blue voices.
     var agreeToBlue: (String) -> Bool = BlueTerms.ask
     let speaker = Speaker()
-    @Published private(set) var timingError: String?
     /// Show the words one at a time while reading.
     @Published private(set) var wordReader = Settings.wordReader
     @Published var voice: String = Settings.voice { didSet { Settings.voice = voice } }
@@ -153,21 +152,7 @@ final class AppState: ObservableObject {
     func setWordReader(_ on: Bool) {
         wordReader = on
         Settings.wordReader = on
-        timingError = nil
-        speaker.align = nil
-        guard on else { return }
-        // The closure owns the model only while Word Reader is enabled.
-        let recognizer = TinyASR()
-        speaker.align = { [weak self] tokens, samples in
-            do {
-                return try await recognizer.align(tokens, samples: samples)
-            } catch {
-                Log.info("words: TinyASR failed: \(error.localizedDescription)")
-                if self?.wordReader == true { self?.timingError = error.localizedDescription }
-                return nil
-            }
-        }
-        Log.info("words: using bundled TinyASR (English)")
+        speaker.timing = on ? AppleTiming() : nil
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -183,6 +168,6 @@ final class AppState: ObservableObject {
 
     func shutdown() {
         speaker.stop()
-        speaker.align = nil
+        speaker.timing = nil
     }
 }

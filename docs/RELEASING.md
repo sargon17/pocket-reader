@@ -45,9 +45,8 @@ Four build steps feed `scripts/build-app.sh`; it runs them for you, and each ski
    `models/english_2026-10.sha256` pins them. A different checksum fails the script. The first export takes about
    1 minute. Run it once per machine. `scripts/export-models.sh <voice-id>...` also exports other voices.
    Models are not in git.
-3. **Word timing** uses `scripts/build-tinyasr.sh` to build the pinned Rust library and bundle the
-   English, Spanish, Italian and Portuguese model plus Silero VAD. Verify GPL distribution terms and
-   availability of corresponding source before publishing a binary.
+3. **Word timing** uses Apple SpeechAnalyzer. Check that the release includes no third-party timing
+   library or speech recognition model and that playback continues without the English speech asset.
 4. **Blue voices**, `scripts/build-blue.sh`: builds `third_party/Blue` and polyg2p (Rust, pinned SHA-256) into
    `build/blue/libpocket_blue.dylib`. It needs Rust ([rustup](https://rustup.rs)). The voices are not part of the app: it
    downloads them from the release `voice-blue-v3-en_2026-12`.

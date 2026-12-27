@@ -3,7 +3,7 @@
 #
 # The bundle holds the C++/ONNX engine: its dylibs in Contents/Frameworks, the models and
 # the michael voice in Contents/Resources/Engine. scripts/build-engine.sh builds the dylibs
-# and scripts/export-models.sh makes the models. scripts/build-tinyasr.sh builds Word Reader timing.
+# and scripts/export-models.sh makes the models.
 # scripts/build-blue.sh builds the engine of the Blue voices; scripts/build-ui.sh builds the dylib that draws the
 # library window (all skip when nothing changed). scripts/build-share.sh builds the extension
 # that puts Pocket Reader in the Share menu, in Contents/PlugIns.
@@ -24,14 +24,11 @@ cd "$(dirname "$0")/.."
 [ -f Resources/voices.json ] || { echo "error: Resources/voices.json is missing" >&2; exit 1; }
 scripts/build-engine.sh
 scripts/build-blue.sh
-scripts/build-tinyasr.sh
 scripts/build-ui.sh
 scripts/build-share.sh
 ENGINE_MODELS="$(scripts/export-models.sh | tee /dev/stderr | tail -n 1)"
 # The manifest links build/ui only when it is there: evaluate it again rather than trust the cache.
-swift build -c release --arch arm64 --manifest-cache none \
-  -Xswiftc -I -Xswiftc "$PWD/build/timing/include" \
-  -Xlinker "$PWD/build/timing/tinyasr/target/release/libtinyasr.a"
+swift build -c release --arch arm64 --manifest-cache none
 APP="build/Pocket Reader.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
@@ -53,10 +50,6 @@ cp build/engine/onnxruntime-LICENSE.txt "$LIC/onnxruntime-LICENSE.txt"
 cp build/engine/onnxruntime-ThirdPartyNotices.txt "$LIC/onnxruntime-ThirdPartyNotices.txt"
 cp third_party/PocketTTS.cpp/LICENSE "$LIC/PocketTTS.cpp-LICENSE.txt"
 cp -R third_party/Blue/Licenses "$LIC/Blue"
-
-cp build/timing/TinyASR-LICENSE.txt "$LIC/"
-mkdir -p "$APP/Contents/Resources/TinyASR"
-cp build/timing/models/{en-es-it-pt.tzf,vad.onnx} "$APP/Contents/Resources/TinyASR/"
 
 # The window's and the engine's dylibs next to each other in Frameworks; the five models and michael in Resources/Engine.
 cp build/ui/libpocket_reader_ui.dylib build/engine/libpocket_tts.dylib build/blue/libpocket_blue.dylib build/engine/libonnxruntime.1.23.2.dylib "$APP/Contents/Frameworks/"

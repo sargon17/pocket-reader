@@ -44,7 +44,7 @@ enum WordTimeline {
         return out
     }
 
-    /// TinyASR maps back to one span per original token, including numbers.
+    /// Keep one time per original token, including numbers.
     static func starts(_ tokens: [Token], spans: [ClosedRange<Double>], duration: Double) -> [Double] {
         if spans.count == tokens.count { return spans.map(\.lowerBound) }
         return interpolate(tokens, times: Array(repeating: nil, count: tokens.count), duration: duration)
@@ -117,6 +117,11 @@ final class WordClock: ObservableObject {
         let offset = last.map { $0.chunk == chunk ? $0.offset + $0.frames : 0 } ?? 0
         segments.append(Segment(chunk: chunk, offset: offset, start: max(last.map { $0.start + $0.frames } ?? 0, now),
                                 frames: Double(frames)))
+    }
+
+    func update(chunk: Int, starts: [Double]) {
+        guard tracks[chunk]?.tokens.count == starts.count else { return }
+        tracks[chunk]?.starts = starts
     }
 
     /// Sets the word times of a chunk: aligned ones, or an estimate when `spans` is empty.

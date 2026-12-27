@@ -5,7 +5,7 @@ import ReaderCore
 enum SpeechEvent: Sendable {
     case samples([Float])
     /// Silences in the whole piece, for the word times. From Pocket TTS.
-    case pauses([Span])
+    case pauses([Span], audio: [Float])
     /// The start of words: UTF-16 offset in the piece, seconds. From the system voice.
     case marks([(offset: Int, time: Double)])
 }
@@ -48,7 +48,7 @@ struct PocketVoice: SpeechVoice {
                         all += block
                         out.yield(.samples(block))
                     }
-                    out.yield(.pauses(Silences.find(all)))
+                    out.yield(.pauses(Silences.find(all), audio: all))
                     out.finish()
                 } catch { out.finish(throwing: error) }
             }

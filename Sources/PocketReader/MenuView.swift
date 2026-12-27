@@ -42,7 +42,6 @@ struct MenuView: View {
         .animation(stateAnimation, value: state.trusted)
         .animation(stateAnimation, value: state.voices.isDownloading)
         .animation(stateAnimation, value: state.blue.status)
-        .animation(stateAnimation, value: state.timingError)
         .animation(stateAnimation, value: state.lastMessage)
         .background {
             // ⌘Q keeps working while the panel is key, as before.
@@ -86,11 +85,6 @@ struct MenuView: View {
                 .transition(fade)
         case .absent, .ready:
             EmptyView()
-        }
-        if let reason = state.timingError {
-            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Using estimated word timing",
-                   message: reason, action: ("Retry", { state.setWordReader(true) }))
-                .transition(fade)
         }
         if !state.trusted {
             Banner(icon: "hand.raised.fill", tint: .orange, title: "Allow Accessibility access",
