@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+#if !TINYASR_PROTOTYPE
 @main
 struct PocketReaderApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
@@ -25,6 +26,8 @@ struct PocketReaderApp: App {
         }
     }
 }
+
+#endif
 
 /// View > Show Sidebar / Hide Sidebar (⌃⌘S) for the library window, where macOS apps have it.
 struct SidebarCommand: Commands {

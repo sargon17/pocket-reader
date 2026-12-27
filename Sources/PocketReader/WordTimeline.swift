@@ -58,10 +58,16 @@ enum WordTimeline {
     /// `spoken` form, in order; pass [] to estimate them all. Tokens without a time share the gap
     /// between their neighbours by weight.
     static func starts(_ tokens: [Token], spans: [ClosedRange<Double>], duration: Double) -> [Double] {
+        // Recognizers can also time numbers. MMS only supplies spans for spoken forms.
+        if spans.count == tokens.count { return spans.map(\.lowerBound) }
         var times = [ClosedRange<Double>?](repeating: nil, count: tokens.count)
         let timed = tokens.indices.filter { !tokens[$0].spoken.isEmpty }
         if spans.count == timed.count { for (i, span) in zip(timed, spans) { times[i] = span } }
 
+        return interpolate(tokens, times: times, duration: duration)
+    }
+
+    static func interpolate(_ tokens: [Token], times: [ClosedRange<Double>?], duration: Double) -> [Double] {
         var out = [Double](repeating: 0, count: tokens.count)
         var i = 0, from = 0.0
         while i < tokens.count {
