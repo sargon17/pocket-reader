@@ -10,7 +10,7 @@ Speed goes from 1.0× to 2.0× and the pitch stays the same.
 
 ## Build
 
-The app runs on macOS 14.4 or later. Building it needs macOS 15+, Apple Silicon, Xcode command-line tools, CMake,
+The app runs on macOS 26 or later. Building it needs macOS 26+, Apple Silicon, Xcode command-line tools, CMake,
 Blood ([install](https://blood-lang.org)) and Rust ([rustup](https://rustup.rs), for TinyASR and the Blue voices). The speech engine
 ([PocketTTS.cpp](https://github.com/VolgaGerm/PocketTTS.cpp), ONNX Runtime) is built from `third_party/` and
 ships inside the app, so there is no Python, uv or server to install.

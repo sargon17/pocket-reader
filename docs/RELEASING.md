@@ -96,4 +96,4 @@ must match `Resources/voices.json`.
 - [x] ~~Check the licences of the Pocket TTS weights and the voices.~~ Done: `docs/voices.md`, `THIRD_PARTY_NOTICES.md`
       (CC BY-NC voices cosette and jean are excluded).
 - [ ] Add auto-updates (Sparkle 2 with an appcast on GitHub Releases).
-- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 14.4 (the oldest macOS Blood builds for).
+- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 26.0 (same generation as the iPhone app).

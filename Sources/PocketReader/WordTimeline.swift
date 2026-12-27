@@ -31,7 +31,7 @@ enum WordTimeline {
                 out.append(Token(text: current, offset: start))
             }
         }
-        for word in chunk.enumerated().split(whereSeparator: { $0.element.isWhitespace }) {
+        for word in Array(chunk.enumerated()).split(whereSeparator: { $0.element.isWhitespace }) {
             let long = word.count > 14
             for (offset, c) in word {
                 if current.isEmpty { start = offset }
