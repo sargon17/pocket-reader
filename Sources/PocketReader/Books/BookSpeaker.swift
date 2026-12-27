@@ -18,6 +18,7 @@ final class BookSpeaker {
     @ObservationIgnored var onError: (Error) -> Void = { _ in }
 
     private static let sampleRate = 24_000.0
+    @ObservationIgnored private let timing = AppleTiming()
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let timePitch = AVAudioUnitTimePitch()
@@ -96,8 +97,12 @@ final class BookSpeaker {
                 total += samples.count
                 // Blocks of a quarter second, so that playback does not start dry.
                 if waiting.count >= 6_000 { schedule(waiting, piece: index); waiting = [] }
-            case .pauses(let pauses):
+            case .pauses(let pauses, let audio):
                 pieces[index]?.starts = WordTimes.starts(words, duration: Double(total) / Self.sampleRate, pauses: pauses)
+                timing.refine(words, samples: audio, pauses: pauses) { [weak self] starts in
+                    guard let self, self.session == session else { return }
+                    self.pieces[index]?.starts = starts
+                }
             case .marks(let marks) where !marks.isEmpty:
                 pieces[index]?.starts = words.map { word in marks[marks.lastIndex(notAfter: word.offset - chunk.start) { $0.offset }].time }
             case .marks: break
@@ -155,6 +160,7 @@ final class BookSpeaker {
     }
 
     func stop() {
+        timing.cancel()
         session += 1
         task?.cancel(); task = nil
         ticker?.cancel(); ticker = nil

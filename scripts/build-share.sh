@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 OUT=build/Share.appex
 rm -rf "$OUT"
 mkdir -p "$OUT/Contents/MacOS"
-swiftc -O -parse-as-library -application-extension -module-name Share -target arm64-apple-macos14.4 \
+swiftc -O -parse-as-library -application-extension -module-name Share -target arm64-apple-macos26.0 \
   -framework AppKit -Xlinker -e -Xlinker _NSExtensionMain \
   ShareExtension/ShareViewController.swift -o "$OUT/Contents/MacOS/Share"
 cp ShareExtension/Info.plist "$OUT/Contents/Info.plist"

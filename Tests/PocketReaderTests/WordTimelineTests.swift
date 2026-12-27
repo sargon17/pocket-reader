@@ -18,14 +18,9 @@ final class WordTimelineTests: XCTestCase {
         XCTAssertEqual(texts("one — two • three"), ["one —", "two •", "three"])
     }
 
-    func testSpokenFormIsLatinLettersOnly() {
-        let spoken = WordTimeline.tokens("It’s café, 2026 Москва (v2.0)").map(\.spoken)
-        XCTAssertEqual(spoken, ["it's", "cafe", "", "", "v"])
-    }
-
     func testStartsUseAlignedTimesAndFillGaps() {
         let t = WordTimeline.tokens("In 2026 it cost $1,250 99")
-        let s = WordTimeline.starts(t, spans: [0.1...0.2, 1.2...1.3, 1.4...1.6], duration: 4)
+        let s = WordTimeline.interpolate(t, times: [0.1...0.2, nil, 1.2...1.3, 1.4...1.6, nil, nil], duration: 4)
         XCTAssertEqual(s[0], 0.1)
         XCTAssertEqual(s[1], 0.2)           // the number fills the gap after "In"
         XCTAssertEqual(s[2], 1.2)

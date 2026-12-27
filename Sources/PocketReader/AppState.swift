@@ -14,7 +14,6 @@ final class AppState: ObservableObject {
     /// Asks for a yes to the rules of the Blue voices.
     var agreeToBlue: (String) -> Bool = BlueTerms.ask
     let speaker = Speaker()
-    let aligner = WordAligner()
     /// Show the words one at a time while reading.
     @Published private(set) var wordReader = Settings.wordReader
     @Published var voice: String = Settings.voice { didSet { Settings.voice = voice } }
@@ -41,7 +40,6 @@ final class AppState: ObservableObject {
         voices.onError = { [weak self] message in self?.lastMessage = message }
         speaker.onError = { [weak self] message in self?.lastMessage = message }
         speaker.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
-        aligner.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
     }
 
     func start() {
@@ -151,28 +149,10 @@ final class AppState: ObservableObject {
         if voice == id { voice = Settings.defaultVoice }
     }
 
-    /// Turns the word panel on or off. Turning it on downloads the word timing model when it is missing;
-    /// until that is ready, the word times are estimated.
     func setWordReader(_ on: Bool) {
         wordReader = on
         Settings.wordReader = on
-        Log.info("words: word reader \(on ? "on" : "off")")
-        if on {
-            let aligner = aligner
-            speaker.align = { tokens, samples in
-                await aligner.align(tokens, samples: samples, sampleRate: WordClock.sampleRate)
-            }
-            aligner.start()
-        } else {
-            speaker.align = nil
-            aligner.stop()
-        }
-    }
-
-    /// Deletes the word timing model. The word reader needs it, so it turns off too.
-    func deleteWordModel() {
-        setWordReader(false)
-        aligner.deleteModel()
+        speaker.timing = on ? AppleTiming() : nil
     }
 
     func setLaunchAtLogin(_ on: Bool) {
@@ -186,10 +166,8 @@ final class AppState: ObservableObject {
         Log.info("app: launch at login = \(launchAtLogin)")
     }
 
-    /// At exit the speaker stops; the engine is not torn down, the process end frees it.
-    /// The aligner must be (see `AlignerCore.close`).
     func shutdown() {
         speaker.stop()
-        aligner.shutdown()
+        speaker.timing = nil
     }
 }

@@ -45,9 +45,8 @@ Four build steps feed `scripts/build-app.sh`; it runs them for you, and each ski
    `models/english_2026-10.sha256` pins them. A different checksum fails the script. The first export takes about
    1 minute. Run it once per machine. `scripts/export-models.sh <voice-id>...` also exports other voices.
    Models are not in git.
-3. **Word aligner**, `scripts/build-aligner.sh`: builds audio.cpp (pinned commit, only the MMS forced aligner) into
-   `build/aligner/libaudiocpp.dylib`. A cold build fetches the source with git and takes about 80 s. Its model is not
-   part of the app: Word Reader downloads it.
+3. **Word timing** uses Apple SpeechAnalyzer. Check that the release includes no third-party timing
+   library or speech recognition model and that playback continues without the English speech asset.
 4. **Blue voices**, `scripts/build-blue.sh`: builds `third_party/Blue` and polyg2p (Rust, pinned SHA-256) into
    `build/blue/libpocket_blue.dylib`. It needs Rust ([rustup](https://rustup.rs)). The voices are not part of the app: it
    downloads them from the release `voice-blue-v3-en_2026-12`.
@@ -96,4 +95,4 @@ must match `Resources/voices.json`.
 - [x] ~~Check the licences of the Pocket TTS weights and the voices.~~ Done: `docs/voices.md`, `THIRD_PARTY_NOTICES.md`
       (CC BY-NC voices cosette and jean are excluded).
 - [ ] Add auto-updates (Sparkle 2 with an appcast on GitHub Releases).
-- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 14.4 (the oldest macOS Blood builds for).
+- [x] ~~Decide arm64-only vs universal.~~ arm64-only (Apple Silicon), `LSMinimumSystemVersion` 26.0 (same generation as the iPhone app).

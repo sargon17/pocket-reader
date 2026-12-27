@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ReaderCore
 
 /// Reads text aloud: splits it into chunks, asks the engine for each chunk in order,
 /// and plays the streamed samples through AVAudioPlayerNode → AVAudioUnitTimePitch.
@@ -21,7 +22,7 @@ final class Speaker: ObservableObject {
     /// Follows the spoken word for the word panel.
     let words = WordClock()
     /// Times the words of finished audio. Set while the word reader is on.
-    var align: (([WordTimeline.Token], [Float]) async -> [ClosedRange<Double>]?)?
+    var timing: AppleTiming? { willSet { timing?.cancel() } }
     /// Called with a message when a reading produced no audio because the engine failed.
     var onError: ((String) -> Void)?
 
@@ -71,7 +72,7 @@ final class Speaker: ObservableObject {
     }
 
     private func chunked(_ text: String) -> [String] {
-        align == nil ? Chunker.chunks(text) : Chunker.chunks(text, early: 160)
+        timing == nil ? Chunker.chunks(text) : Chunker.chunks(text, early: 160)
     }
 
     /// Reads again from the start of this sentence, or from the one before if this one just began.
@@ -141,7 +142,7 @@ final class Speaker: ObservableObject {
         for try await block in tts.stream(text: text, voiceFile: voiceFile) {
             try Task.checkCancellation()
             samples.append(contentsOf: block)
-            if align != nil { spoken.append(contentsOf: block) }
+            if timing != nil { spoken.append(contentsOf: block) }
             if samples.count >= flushFrames {
                 total += samples.count
                 schedule(samples, chunk: index, session: mySession, started: started)
@@ -158,14 +159,15 @@ final class Speaker: ObservableObject {
 
     /// Replaces the estimated word times of a chunk by measured ones. Runs beside the next chunk's generation.
     private func alignWords(of text: String, index: Int, samples: [Float], session mySession: Int) {
-        guard let align else { return }
-        Task {
-            let started = Date()
-            let spans = await align(WordTimeline.tokens(text), samples)
-            guard session == mySession, let spans else { return }
-            words.setTimes(chunk: index, spans: spans, duration: Double(samples.count) / 24_000)
-            Log.info(String(format: "words: chunk %d, %d words timed in %.2f s%@", index, spans.count,
-                            Date().timeIntervalSince(started), words.position.chunk == index && index > 0 ? " (already playing)" : ""))
+        guard let timing, !samples.isEmpty else { return }
+        let tokens = WordTimeline.tokens(text).map { Token(text: $0.text, offset: $0.offset, length: $0.text.utf16.count) }
+        let pauses = Silences.find(samples)
+        let duration = Double(samples.count) / 24_000
+        words.update(chunk: index, starts: WordTimes.starts(tokens, duration: duration, pauses: pauses))
+        timing.refine(tokens, samples: samples, pauses: pauses) { [weak self] starts in
+            guard let self, self.session == mySession else { return }
+            self.words.update(chunk: index, starts: starts)
+            Log.info("words: Apple timing applied to \(starts.count) words")
         }
     }
 
@@ -261,6 +263,7 @@ final class Speaker: ObservableObject {
     func stop() {
         guard state != .idle || task != nil else { return }
         session += 1
+        timing?.cancel()
         task?.cancel(); task = nil
         player.stop()
         words.end()

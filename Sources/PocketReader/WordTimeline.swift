@@ -7,16 +7,6 @@ enum WordTimeline {
         var text: String
         /// Character offset in the chunk.
         var offset: Int
-        /// The word as the aligner needs it: a–z and apostrophes. Empty for numbers, symbols and
-        /// words in other scripts, which the aligner cannot time.
-        var spoken: String { Self.romanized(text) }
-
-        private static func romanized(_ s: String) -> String {
-            let plain = s.replacingOccurrences(of: "’", with: "'").decomposedStringWithCompatibilityMapping.lowercased()
-            let kept = String(plain.unicodeScalars.filter { ("a"..."z").contains($0) || $0 == "'" })
-            return kept.contains { $0 != "'" } ? kept : ""
-        }
-
         /// How long the word takes to say, relative to the others. Digits are read out as words,
         /// and punctuation brings a pause.
         var weight: Double {
@@ -41,7 +31,7 @@ enum WordTimeline {
                 out.append(Token(text: current, offset: start))
             }
         }
-        for word in chunk.enumerated().split(whereSeparator: { $0.element.isWhitespace }) {
+        for word in Array(chunk.enumerated()).split(whereSeparator: { $0.element.isWhitespace }) {
             let long = word.count > 14
             for (offset, c) in word {
                 if current.isEmpty { start = offset }
@@ -54,14 +44,13 @@ enum WordTimeline {
         return out
     }
 
-    /// The start of every token, in seconds. `spans` are the aligner's times for the tokens with a
-    /// `spoken` form, in order; pass [] to estimate them all. Tokens without a time share the gap
-    /// between their neighbours by weight.
+    /// Keep one time per original token, including numbers.
     static func starts(_ tokens: [Token], spans: [ClosedRange<Double>], duration: Double) -> [Double] {
-        var times = [ClosedRange<Double>?](repeating: nil, count: tokens.count)
-        let timed = tokens.indices.filter { !tokens[$0].spoken.isEmpty }
-        if spans.count == timed.count { for (i, span) in zip(timed, spans) { times[i] = span } }
+        if spans.count == tokens.count { return spans.map(\.lowerBound) }
+        return interpolate(tokens, times: Array(repeating: nil, count: tokens.count), duration: duration)
+    }
 
+    static func interpolate(_ tokens: [Token], times: [ClosedRange<Double>?], duration: Double) -> [Double] {
         var out = [Double](repeating: 0, count: tokens.count)
         var i = 0, from = 0.0
         while i < tokens.count {
@@ -128,6 +117,11 @@ final class WordClock: ObservableObject {
         let offset = last.map { $0.chunk == chunk ? $0.offset + $0.frames : 0 } ?? 0
         segments.append(Segment(chunk: chunk, offset: offset, start: max(last.map { $0.start + $0.frames } ?? 0, now),
                                 frames: Double(frames)))
+    }
+
+    func update(chunk: Int, starts: [Double]) {
+        guard tracks[chunk]?.tokens.count == starts.count else { return }
+        tracks[chunk]?.starts = starts
     }
 
     /// Sets the word times of a chunk: aligned ones, or an estimate when `spans` is empty.

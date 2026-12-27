@@ -11,7 +11,7 @@ let drawnUI = FileManager.default.fileExists(atPath: "\(uiLibrary)/libpocket_rea
 
 let package = Package(
     name: "PocketReader",
-    platforms: [.macOS("14.4")],
+    platforms: [.macOS("26.0")],
     // ReaderCore (text, EPUB, PDF, Markdown, chapters, pages, word times) is shared with the iPhone app.
     dependencies: [.package(path: "ReaderCore")],
     targets: [

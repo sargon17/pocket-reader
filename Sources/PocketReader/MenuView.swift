@@ -42,7 +42,6 @@ struct MenuView: View {
         .animation(stateAnimation, value: state.trusted)
         .animation(stateAnimation, value: state.voices.isDownloading)
         .animation(stateAnimation, value: state.blue.status)
-        .animation(stateAnimation, value: state.aligner.status)
         .animation(stateAnimation, value: state.lastMessage)
         .background {
             // ⌘Q keeps working while the panel is key, as before.
@@ -85,19 +84,6 @@ struct MenuView: View {
                    message: reason, action: ("Retry", { state.blue.download() }))
                 .transition(fade)
         case .absent, .ready:
-            EmptyView()
-        }
-        switch state.aligner.status {
-        case .downloading(let fraction):
-            Banner(icon: nil, tint: .secondary, title: "Downloading word timing… \(Int(fraction * 100))%",
-                   message: "Until then, word timing is estimated.",
-                   action: ("Cancel", { state.setWordReader(false) }))
-                .transition(fade)
-        case .failed(let reason):
-            Banner(icon: "exclamationmark.triangle.fill", tint: .orange, title: "Word timing problem",
-                   message: reason, action: ("Retry", { state.aligner.start() }))
-                .transition(fade)
-        case .off, .loading, .ready:
             EmptyView()
         }
         if !state.trusted {
@@ -235,12 +221,6 @@ private struct NowPlayingHeader: View {
 private struct MoreMenu: View {
     @EnvironmentObject var state: AppState
 
-    private var wordReaderLabel: String {
-        if state.wordReader || state.aligner.isDownloaded { return "Word Reader" }
-        let size = ByteCountFormatter.string(fromByteCount: Int64(WordAligner.modelBytes), countStyle: .file)
-        return "Word Reader · \(size) download"
-    }
-
     var body: some View {
         Menu {
             Button("Open Library…") { LibraryWindow.shared.show() }
@@ -263,10 +243,7 @@ private struct MoreMenu: View {
                     }
                 }
             }
-            Toggle(wordReaderLabel, isOn: Binding(get: { state.wordReader }, set: { state.setWordReader($0) }))
-            if state.aligner.isDownloaded {
-                Button("Remove Word Timing Model") { state.deleteWordModel() }
-            }
+            Toggle("Word Reader", isOn: Binding(get: { state.wordReader }, set: { state.setWordReader($0) }))
             Toggle("Launch at Login", isOn: Binding(get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
             Divider()
             Button("Show Logs in Finder") { NSWorkspace.shared.open(Log.directory) }
