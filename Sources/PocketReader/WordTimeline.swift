@@ -7,16 +7,6 @@ enum WordTimeline {
         var text: String
         /// Character offset in the chunk.
         var offset: Int
-        /// The word as the aligner needs it: a–z and apostrophes. Empty for numbers, symbols and
-        /// words in other scripts, which the aligner cannot time.
-        var spoken: String { Self.romanized(text) }
-
-        private static func romanized(_ s: String) -> String {
-            let plain = s.replacingOccurrences(of: "’", with: "'").decomposedStringWithCompatibilityMapping.lowercased()
-            let kept = String(plain.unicodeScalars.filter { ("a"..."z").contains($0) || $0 == "'" })
-            return kept.contains { $0 != "'" } ? kept : ""
-        }
-
         /// How long the word takes to say, relative to the others. Digits are read out as words,
         /// and punctuation brings a pause.
         var weight: Double {
@@ -54,17 +44,10 @@ enum WordTimeline {
         return out
     }
 
-    /// The start of every token, in seconds. `spans` are the aligner's times for the tokens with a
-    /// `spoken` form, in order; pass [] to estimate them all. Tokens without a time share the gap
-    /// between their neighbours by weight.
+    /// TinyASR maps back to one span per original token, including numbers.
     static func starts(_ tokens: [Token], spans: [ClosedRange<Double>], duration: Double) -> [Double] {
-        // Recognizers can also time numbers. MMS only supplies spans for spoken forms.
         if spans.count == tokens.count { return spans.map(\.lowerBound) }
-        var times = [ClosedRange<Double>?](repeating: nil, count: tokens.count)
-        let timed = tokens.indices.filter { !tokens[$0].spoken.isEmpty }
-        if spans.count == timed.count { for (i, span) in zip(timed, spans) { times[i] = span } }
-
-        return interpolate(tokens, times: times, duration: duration)
+        return interpolate(tokens, times: Array(repeating: nil, count: tokens.count), duration: duration)
     }
 
     static func interpolate(_ tokens: [Token], times: [ClosedRange<Double>?], duration: Double) -> [Double] {

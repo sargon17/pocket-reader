@@ -19,6 +19,10 @@ final class RecognizedTimingTests: XCTestCase {
         XCTAssertEqual(try times("Check the README now.", ["check", "uh", "the", "rhidmi", "now"]), [0, 2, 2.5, 4])
     }
 
+    func testSpelledOutTimeKeepsSourceAndNextAnchor() throws {
+        XCTAssertEqual(try times("At 7:45 today", ["at", "seven", "forty", "five", "today"]), [0, 0.5, 4])
+    }
+
     func testRepeatedWordAndMissingWord() throws {
         XCTAssertEqual(try times("Very very quiet here", ["very", "very", "here"]), [0, 1, 1.5, 2])
     }
