@@ -3,11 +3,21 @@ import SwiftUI
 
 @main
 struct TimingPrototype: App {
+    @NSApplicationDelegateAdaptor(TimingDelegate.self) private var delegate
+
     var body: some Scene {
         Window("Word Reader · Timing prototype", id: "timing") {
             TimingView()
         }
         .windowResizability(.contentSize)
+    }
+}
+
+// SwiftUI can terminate after the last window closes without calling onDisappear.
+// Release the MMS Metal session before audio.cpp runs its exit handlers.
+private final class TimingDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        MainActor.assumeIsolated { AppState.shared.shutdown() }
     }
 }
 
@@ -85,7 +95,7 @@ private struct TimingView: View {
                 state.setWordReader(true)
             }
         }
-        .onDisappear { state.shutdown() }
+        .onDisappear { speaker.stop() }
     }
 
     private var status: String {
