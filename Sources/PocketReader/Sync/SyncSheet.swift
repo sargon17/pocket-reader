@@ -13,14 +13,30 @@ struct SyncSheet: View {
     @State private var error: String?
     @State private var signIn: SyncSignIn?
 
-    /// The sheet's window, sized to what it shows.
+    /// The sheet's window, sized to what it shows. The size is set here and never by SwiftUI's constraints: those
+    /// resized the window inside its own layout, again and again while the sheet opened, until AppKit ended the app.
     static func window(_ sync: Sync, close: @escaping () -> Void) -> NSWindow {
-        let controller = NSHostingController(rootView: SyncSheet(sync: sync, close: close))
-        controller.sizingOptions = .preferredContentSize
-        let window = NSWindow(contentViewController: controller)
-        window.styleMask = [.titled]
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
         window.title = "Sync"
+        let content = SyncSheet(sync: sync, close: close).onGeometryChange(for: CGFloat.self, of: \.size.height) { [weak window] height in
+            // Never from inside a layout.
+            DispatchQueue.main.async { if let window { fit(window, height) } }
+        }
+        let host = NSHostingView(rootView: content)
+        host.sizingOptions = []
+        window.contentView = host
+        fit(window, host.fittingSize.height)
         return window
+    }
+
+    private static let width: CGFloat = 420
+
+    /// The top edge stays: the sheet hangs from it.
+    private static func fit(_ window: NSWindow, _ height: CGFloat) {
+        let size = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: height.rounded(.up))).size
+        guard height > 0, size != window.frame.size else { return }
+        window.setFrame(NSRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
     var body: some View {
@@ -37,9 +53,9 @@ struct SyncSheet: View {
             }
             .padding(.top, 4)
         }
-        .fixedSize(horizontal: false, vertical: true)
         .padding(24)
-        .frame(width: 420)
+        .frame(width: Self.width)
+        .fixedSize(horizontal: false, vertical: true)
         .onExitCommand(perform: close)
     }
 
