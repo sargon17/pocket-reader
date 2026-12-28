@@ -81,8 +81,12 @@ public struct PDFPageLayout: Equatable, Sendable {
     /// In the order PDFKit reads them.
     public var lines: [PDFLine]
     public var images: [PDFImage]
-    /// The painted paths of the page, as boxes; kept only to look for drawn figures and tables (see `PDFFigures`).
     public var paths: [PDFPath]
+
+    /// Release drawing details after figure detection, retaining wide backgrounds for boxed prose.
+    public mutating func keepBoxBackgrounds() {
+        paths = paths.filter { $0.filled && $0.width > width * 0.7 && $0.height > 0.05 * height }
+    }
 
     public init(width: Double, height: Double, lines: [PDFLine], images: [PDFImage] = [], paths: [PDFPath] = []) {
         self.width = width
@@ -281,6 +285,8 @@ private struct PDFEntry {
     var tail = false
     /// The line goes on a sentence that a picture (with its caption) interrupted: it is not a new paragraph, whatever the gap above it.
     var resumes = false
+    var inBox = false
+    var boxTitle = false
 
     /// The text without note markers, trimmed.
     let plain: String
@@ -367,11 +373,48 @@ private struct PDFComposer {
 
     private func inBand(_ line: PDFLine, _ page: PDFPageLayout) -> Bool { line.y < 0.1 * page.height || line.bottom > 0.92 * page.height }
 
-    /// Running heads and page numbers: in the top or bottom band, and either alone a number or repeated page after page.
-    private func repeatedKeys() -> Set<String> {
-        var seen: [String: Int] = [:]
-        for page in pages {
-            for k in Set(page.lines.filter { inBand($0, page) && $0.size <= 1.15 * body }.map(Self.key)) where !k.isEmpty { seen[k, default: 0] += 1 }
+    private enum RunningHead: Hashable {
+        case wording(String)
+        case folio(offset: Int, row: Int)
+    }
+
+    /// The right-hand head can change with every section. Its page number still advances
+    /// with the PDF page, at the same height and in smaller type.
+    private func runningHeads(_ line: PDFLine, page: PDFPageLayout, index: Int) -> [RunningHead] {
+        var keys: [RunningHead] = [.wording(Self.key(line))]
+        guard line.size < body, line.text.contains(where: \.isLetter) else { return keys }
+        let words = line.text.split(whereSeparator: \.isWhitespace)
+        guard let first = words.first, let last = words.last, words.count > 1 else { return keys }
+        let row = line.y < 0.1 * page.height ? line.y : line.bottom - page.height
+        for word in [first, last] {
+            guard let n = Self.folioNumber(word) else { continue }
+            keys.append(.folio(offset: n - index, row: Int((row * 2 / body).rounded())))
+        }
+        return keys
+    }
+
+    private static func folioNumber(_ word: Substring) -> Int? {
+        if word.count <= 4, let n = Int(word), n > 0 { return n }
+        // Front matter commonly uses lower-case Roman numerals.
+        guard word.count <= 8, String(word).has(#"^(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$"#) else { return nil }
+        let values: [Character: Int] = ["i": 1, "v": 5, "x": 10, "l": 50, "c": 100]
+        var total = 0, previous = 0
+        for letter in word.reversed() {
+            let value = values[letter] ?? 0
+            total += value < previous ? -value : value
+            previous = value
+        }
+        return total
+    }
+
+    private func repeatedKeys() -> Set<RunningHead> {
+        var seen: [RunningHead: Int] = [:]
+        for (index, page) in pages.enumerated() {
+            var keys = Set<RunningHead>()
+            for line in page.lines where inBand(line, page) && line.size <= 1.15 * body && !line.vertical {
+                keys.formUnion(runningHeads(line, page: page, index: index))
+            }
+            for key in keys { seen[key, default: 0] += 1 }
         }
         let threshold = max(3, min(pages.count / 10, 5))
         return Set(seen.filter { $0.value >= threshold }.keys)
@@ -504,21 +547,66 @@ private struct PDFComposer {
         return out
     }
 
+    /// A shaded inset can be read one column at a time, with its label in either column.
+    /// Use the painted background to bound the inset, never a guess about where its prose ends.
+    private func arrangeBox(_ lines: inout [PDFLine], on page: PDFPageLayout) -> Range<Double>? {
+        guard !page.paths.isEmpty,
+              let label = lines.first(where: { $0.spans.contains { $0.size > body && $0.text.contains("BOX") }
+                  && $0.text.has(#"\bBOX\s+\d+\.\d+\b"#) }),
+              let range = label.text.firstRange(#"\bBOX\s+\d+\.\d+\b"#),
+              let frame = page.paths.filter({ $0.filled && $0.width > page.width * 0.7 &&
+                  $0.y <= label.y && $0.maxY > label.bottom && label.y - $0.y < 0.12 * page.height &&
+                  $0.x <= label.x && $0.maxX >= label.x + label.width / 2
+              }).min(by: { $0.height < $1.height }) else { return nil }
+
+        let title = lines.filter { $0.y >= frame.y && abs($0.y - label.y) < 2 * body && ($0 == label || $0.size > 1.1 * body) }
+            .sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+        let words = title.map { line in
+            (line == label ? line.text.replacingCharacters(in: range, with: "") : line.text)
+                .trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        let heading = ([String(label.text[range])] + words).joined(separator: " ")
+        let rest = lines.filter { !title.contains($0) }
+        var inset = rest.filter { $0.y >= frame.y && $0.y < frame.maxY }
+        // Some PDFs put the right column first, followed by the left and then the source.
+        // Leave full-width rows (including tables) in their original order.
+        let middle = frame.x + frame.width / 2
+        if !inset.contains(where: { $0.x < middle && $0.x + $0.width > middle }) {
+            inset = inset.filter { $0.x < middle } + inset.filter { $0.x >= middle }
+        }
+        let line = PDFLine(heading, size: label.size, bold: true, x: label.x, y: label.y, width: label.width)
+        lines = rest.filter { $0.y < frame.y } + [line] + inset + rest.filter { $0.y >= frame.maxY }
+        return frame.y..<frame.maxY
+    }
+
     /// The lines of a page in reading order, classified, with notes and decoration taken out.
-    private func classify(_ page: PDFPageLayout, index: Int, repeated: Set<String>, notes: inout [(key: String, text: String)]) -> [PDFEntry] {
+    private func classify(_ page: PDFPageLayout, index: Int, repeated: Set<RunningHead>, notes: inout [(key: String, text: String)]) -> [PDFEntry] {
         // Upright text is left out, but not the caption of a sideways figure or table.
         var lines = page.lines.filter { !$0.vertical || PDFFigures.isCaption($0.text) }
-        // Page numbers and running heads.
-        lines = lines.filter { line in
-            guard inBand(line, page), line.size <= 1.15 * body else { return true }
-            return !(line.text.has(Self.bareNumber) || repeated.contains(Self.key(line)))
+        // A running head and a larger title can overlap. PDFKit then gives us a single
+        // line with both fonts. Only remove the span that matches the running head.
+        lines = lines.compactMap { line in
+            guard inBand(line, page) else { return line }
+            func repeatedHead(_ candidate: PDFLine) -> Bool {
+                !repeated.isDisjoint(with: runningHeads(candidate, page: page, index: index))
+            }
+            if line.spans.count > 1, line.spans.contains(where: { $0.size > 1.15 * body }) {
+                let kept = line.spans.filter { span in
+                    span.size >= body || !repeatedHead(PDFLine(span.text, size: span.size, y: line.y))
+                }
+                return PDFLine(spans: kept, x: line.x, y: line.y, width: line.width, height: line.height)
+            }
+            guard line.size <= 1.15 * body else { return line }
+            return line.text.has(Self.bareNumber) || repeatedHead(line) ? nil : line
         }
+        let boxRange = arrangeBox(&lines, on: page)
+        func inBox(_ line: PDFLine) -> Bool { boxRange?.contains(line.y) == true }
         // Tick labels of a chart, equation numbers: nothing to say. A number that ends a running sentence stays.
         var before: String?
         lines = lines.filter { line in
             let text = line.text.trimmingCharacters(in: .whitespaces)
             defer { before = text }
-            guard !text.contains(where: \.isLetter) else { return true }
+            guard !inBox(line), !text.contains(where: \.isLetter) else { return true }
             let continues = before.map { $0.contains(where: \.isLetter) && !(ended($0) || $0.hasSuffix(",") == false && $0.count < 4) } ?? false
             return continues || !(text.count <= 12 || text.split(separator: " ").count >= 5)
         }
@@ -534,7 +622,7 @@ private struct PDFComposer {
 
         // A footnote: small text low on the page that begins with its own number or symbol.
         var removed = Set<Int>()
-        let candidates = all.indices.filter { all[$0].line.size <= 0.88 * body && all[$0].line.y > 0.6 * page.height }.sorted { all[$0].line.y < all[$1].line.y }
+        let candidates = all.indices.filter { !inBox(all[$0].line) && all[$0].line.size <= 0.88 * body && all[$0].line.y > 0.6 * page.height }.sorted { all[$0].line.y < all[$1].line.y }
         // The block starts at the first small line that begins with a number or symbol; small lines above it are something else.
         // A page of mostly small text is a page of notes, not a page with footnotes: it stays as it is.
         let blockStart = candidates.count * 100 <= all.count * 35 ? candidates.firstIndex { Self.footnoteLabel(all[$0].line) != nil } : nil
@@ -573,7 +661,8 @@ private struct PDFComposer {
                 previous = line
                 continue
             }
-            if caption {
+            let boxTitle = inBox(line) && plain.has(#"^BOX\s+\d+\.\d+\b"#)
+            if boxTitle || caption {
                 kind = .body
             } else if let last = entries.last, case .heading = last.kind, last.page == index, line.bottom > last.line.bottom, line.bottom - last.line.bottom < 1.6 * last.line.size,
                abs(line.size - last.line.size) < 0.1 * last.line.size, abs(left - last.left) < 3 * body, plain.count < 60, !ended(plain), !plain.has(Self.bulletStart) {
@@ -585,6 +674,8 @@ private struct PDFComposer {
                 kind = heading
             }
             var entry = PDFEntry(page: index, index: i, line: line, pieces: entryPieces, kind: kind, left: left)
+            entry.inBox = inBox(line)
+            entry.boxTitle = boxTitle
             entry.isCaption = caption
             entries.append(entry)
             previous = line
@@ -782,18 +873,23 @@ private struct PDFComposer {
         return true
     }
 
-    /// Captions (with the lines that go on them, and so their pictures) that stand inside a sentence move behind the paragraph the
-    /// sentence is in, and that paragraph goes on without a break, over a page or more.
+    /// Move an inset or caption interrupting a sentence behind its paragraph, even across pages.
     private func settingFloats(_ entries: [PDFEntry]) -> [PDFEntry] {
         var list = entries
         var i = 1
         while i < list.count {
-            guard list[i].isCaption, !list[i].isHeading, list[i].captionOf == nil else { i += 1; continue }
+            let box = list[i].boxTitle
+            guard box || list[i].isCaption, !list[i].isHeading, list[i].captionOf == nil else { i += 1; continue }
             var j = i
-            while j + 1 < list.count, list[j + 1].isCaption || captionContinues(list[j], list[j + 1]) { j += 1 }
+            if box {
+                while j + 1 < list.count, list[j + 1].inBox, list[j + 1].page == list[i].page { j += 1 }
+            } else {
+                while j + 1 < list.count, list[j + 1].isCaption || captionContinues(list[j], list[j + 1]) { j += 1 }
+            }
             guard j + 1 < list.count else { break }
             let before = list[i - 1], after = list[j + 1]
-            guard before.kind == .body, before.captionOf == nil, !before.isCaption, !ended(before.plain),
+            guard !before.inBox, !after.inBox, before.kind == .body, before.captionOf == nil, !before.isCaption,
+                  !ended(before.plain) || (box && before.plain.hasSuffix("”")),
                   after.kind == .body, after.captionOf == nil, after.plain.first?.isLowercase == true else { i = j + 1; continue }
             // The end of the paragraph the sentence is in.
             var end = j + 1
@@ -808,6 +904,7 @@ private struct PDFComposer {
     }
 
     private func relation(_ p: PDFEntry, _ e: PDFEntry, inCaption: Bool) -> PDFRelation {
+        if p.boxTitle || e.boxTitle || p.inBox != e.inBox { return .paragraph }
         if inCaption, !captionContinues(p, e) { return .paragraph }
         if p.isHeading || e.isHeading {
             if case .heading(let a, let ab) = p.kind, case .heading(let b, let bb) = e.kind, a == b, ab == bb, p.page == e.page,
@@ -824,7 +921,7 @@ private struct PDFComposer {
         if ended(text), p.line.width < 0.78 * full || p.isCaption { return .paragraph }
         // The row of a table: short, and mostly numbers.
         if p.captionOf == nil, p.line.width < 0.85 * full, text.filter(\.isNumber).count * 100 >= text.count * 30 { return .paragraph }
-        if indented(e), !indented(p), p.kind != .bullet, abs(p.line.x - p.left) < 1.5 + 0.2 * body { return .paragraph }
+        if !e.resumes, indented(e), !indented(p), p.kind != .bullet, abs(p.line.x - p.left) < 1.5 + 0.2 * body { return .paragraph }
         // The 9/11 report sets its line-end hyphens as "=": a letter, "=", and a line that goes on in lower case.
         if text.hasSuffix("="), text.dropLast().last?.isLetter == true, e.plain.first?.isLowercase == true { return .glue(dropHyphen: true) }
         if text.hasSuffix("-") || text.hasSuffix("\u{AD}") || text.hasSuffix("\u{2010}") {
@@ -945,7 +1042,11 @@ private struct PDFComposer {
         let (text, structure) = builder.finish()
         var resolved = starts
         var next = text.utf16.count
-        for i in resolved.indices.reversed() { if let s = resolved[i] { next = s } else { resolved[i] = next } }
+        // A whole page of boxed text can move past the first sentence on the following page.
+        for i in resolved.indices.reversed() {
+            if let s = resolved[i] { next = min(next, s) }
+            resolved[i] = next
+        }
         return (text, structure, resolved.map { min($0 ?? 0, text.utf16.count) })
     }
 

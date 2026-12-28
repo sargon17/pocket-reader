@@ -6,7 +6,7 @@ import Foundation
 public enum ParserVersion {
     public static let epub = 1
     public static let markdown = 1
-    public static let pdf = 6
+    public static let pdf = 7
 }
 
 /// What the page view needs beyond the spoken string: headings, lists, quotes, emphasis, figures and notes.
