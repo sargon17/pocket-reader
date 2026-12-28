@@ -51,6 +51,8 @@ public struct PDFLine: Equatable, Sendable {
     }
 
     var bottom: Double { y + height }
+    /// Text that runs up the page, as the caption and cells of a sideways table do.
+    var vertical: Bool { height > 2.5 * max(width, 1) && text.count >= 4 }
 }
 
 /// A raster picture on a page, as a box. `asset` is the name its figure gets.
@@ -60,7 +62,7 @@ public struct PDFImage: Equatable, Sendable {
     public var y: Double
     public var width: Double
     public var height: Double
-    /// A table drawn as a picture: its caption usually stands above it, not below.
+    /// A table or a framed figure drawn as a picture: its caption usually stands above it, so it may be lower than other pictures.
     public var table: Bool
 
     public init(asset: String, x: Double, y: Double, width: Double, height: Double, table: Bool = false) {
@@ -274,6 +276,9 @@ private struct PDFEntry {
     var left: Double
     /// The picture whose caption the line is part of, when the line stands under a small picture.
     var captionOf: Int?
+    /// The line begins the caption of a figure or table; `tail` when it goes on the caption above it.
+    var isCaption = false
+    var tail = false
     /// The line goes on a sentence that a picture (with its caption) interrupted: it is not a new paragraph, whatever the gap above it.
     var resumes = false
 
@@ -320,7 +325,7 @@ private struct PDFComposer {
 
     private mutating func statistics(measuring: Bool) {
         var sizes: [Int: Int] = [:]
-        for page in pages { for line in page.lines where !Self.vertical(line) {
+        for page in pages { for line in page.lines where !line.vertical {
             for span in line.spans { sizes[Int((span.size * 2).rounded()), default: 0] += span.text.reduce(0) { $0 + ($1.isWhitespace ? 0 : 1) } }
         } }
         body = Double(sizes.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? 20) / 2
@@ -331,7 +336,7 @@ private struct PDFComposer {
         var widths: [Double] = [], gaps: [Double] = []
         for page in pages {
             var previous: PDFLine?
-            for line in page.lines where !Self.vertical(line) {
+            for line in page.lines where !line.vertical {
                 guard abs(line.size - body) < 0.07 * body else { previous = nil; continue }
                 widths.append(line.width)
                 if let p = previous, line.bottom > p.bottom, abs(line.x - p.x) < 4 * body || abs((line.x + line.width) - (p.x + p.width)) < 4 * body {
@@ -352,8 +357,6 @@ private struct PDFComposer {
             }
         } }
     }
-
-    static func vertical(_ line: PDFLine) -> Bool { line.height > 2.5 * max(line.width, 1) && line.text.count >= 4 }
 
     // MARK: classification
 
@@ -376,7 +379,6 @@ private struct PDFComposer {
 
     private static let markerLabel = #"^(\d{1,3}|[*∗†‡§¶]+)$"#
     private static let footnoteStart = #"^([*∗†‡§¶]+\s*|\d{1,3}\s+)\S"#
-    private static let caption = #"^(Figure|Fig\.|Table)\s+[\dIVX]+[.:]"#
     private static let bulletStart = #"^[•▪◦‣●·∙■]\s*"#
 
     static func normalized(label: String) -> String { label.replacingOccurrences(of: "∗", with: "*") }
@@ -446,7 +448,7 @@ private struct PDFComposer {
                 // A second line of the heading: short, of this size, close.
                 let more = sameSize && tight && next.text.count < 25 && !ended(next.text)
                 if abs(next.size - body) < 0.1 * body, !more {
-                    return next.text.count >= 25 && next.text.filter(\.isNumber).count * 100 < next.text.count * 25 && !next.text.has(Self.caption)
+                    return next.text.count >= 25 && next.text.filter(\.isNumber).count * 100 < next.text.count * 25 && !PDFFigures.isCaption(next.text)
                 }
                 guard sameSize, tight else { return false }
                 previous = next
@@ -492,7 +494,7 @@ private struct PDFComposer {
         // Cells of one row of a table come as separate lines on one baseline: they become one line.
         var rows: [PDFLine] = []
         for line in merged {
-            if let last = rows.last, line.x >= last.x + last.width - 1, abs(line.bottom - last.bottom) < 0.3 * max(last.height, line.height),
+            if let last = rows.last, !line.vertical, line.x >= last.x + last.width - 1, abs(line.bottom - last.bottom) < 0.3 * max(last.height, line.height),
                abs(line.size - last.size) < 0.15 * last.size {
                 rows[rows.count - 1] = PDFLine(spans: last.spans + [PDFSpan(" ", size: last.size)] + line.spans, x: last.x, y: min(last.y, line.y), width: line.x + line.width - last.x, height: max(last.height, line.height))
             } else { rows.append(line) }
@@ -504,7 +506,8 @@ private struct PDFComposer {
 
     /// The lines of a page in reading order, classified, with notes and decoration taken out.
     private func classify(_ page: PDFPageLayout, index: Int, repeated: Set<String>, notes: inout [(key: String, text: String)]) -> [PDFEntry] {
-        var lines = page.lines.filter { !Self.vertical($0) }
+        // Upright text is left out, but not the caption of a sideways figure or table.
+        var lines = page.lines.filter { !$0.vertical || PDFFigures.isCaption($0.text) }
         // Page numbers and running heads.
         lines = lines.filter { line in
             guard inBand(line, page), line.size <= 1.15 * body else { return true }
@@ -562,6 +565,7 @@ private struct PDFComposer {
             let gap = previous.map { line.bottom - $0.bottom }
             var kind = PDFKind.body
             var entryPieces = pieces
+            let caption = PDFFigures.isCaption(plain) && !refers(line, plain, after: entries.last)
             if let group = captioned[position] {
                 var entry = PDFEntry(page: index, index: i, line: line, pieces: pieces, kind: .body, left: left)
                 entry.captionOf = group
@@ -569,7 +573,9 @@ private struct PDFComposer {
                 previous = line
                 continue
             }
-            if let last = entries.last, case .heading = last.kind, last.page == index, line.bottom > last.line.bottom, line.bottom - last.line.bottom < 1.6 * last.line.size,
+            if caption {
+                kind = .body
+            } else if let last = entries.last, case .heading = last.kind, last.page == index, line.bottom > last.line.bottom, line.bottom - last.line.bottom < 1.6 * last.line.size,
                abs(line.size - last.line.size) < 0.1 * last.line.size, abs(left - last.left) < 3 * body, plain.count < 60, !ended(plain), !plain.has(Self.bulletStart) {
                 kind = last.kind
             } else if plain.has(Self.bulletStart) {
@@ -578,7 +584,9 @@ private struct PDFComposer {
             } else if let heading = headingClass(line, text: plain, gapAbove: gap, starts: previous == nil, following: remaining[(position + 1)...].prefix(4).map { all[$0].line }) {
                 kind = heading
             }
-            entries.append(PDFEntry(page: index, index: i, line: line, pieces: entryPieces, kind: kind, left: left))
+            var entry = PDFEntry(page: index, index: i, line: line, pieces: entryPieces, kind: kind, left: left)
+            entry.isCaption = caption
+            entries.append(entry)
             previous = line
         }
         // The words under pictures are read after the text of the page, each picture's words as a paragraph of their own.
@@ -597,6 +605,13 @@ private struct PDFComposer {
             }
         }
         return entries
+    }
+
+    /// "Table 9.1." that goes straight on from a full line with an unfinished sentence is the end of that sentence, not a caption.
+    private func refers(_ line: PDFLine, _ text: String, after previous: PDFEntry?) -> Bool {
+        guard let p = previous, !p.isCaption, !p.isHeading, !ended(p.plain), p.line.width > 0.8 * full else { return false }
+        let dy = line.bottom - p.line.bottom
+        return dy > 0 && dy <= 1.3 * leading && abs(line.size - p.line.size) < 0.06 * p.line.size && (PDFFigures.isBareLabel(text) || line.width > 0.8 * full)
     }
 
     /// The number or symbol a footnote begins with, and the rest of its first line.
@@ -678,7 +693,7 @@ private struct PDFComposer {
             // Small: narrow on the page, and narrower than a line of text. A chart as wide as a column of a two-column paper is not.
             guard image.width <= 0.45 * page.width, image.width <= 0.6 * full, !image.table else { return false }
             return !lines.contains { line in
-                text(of: line).has(caption) && line.x >= image.x - 14 && line.x <= image.x + image.width + 14
+                PDFFigures.isCaption(line.text) && line.x >= image.x - 14 && line.x <= image.x + image.width + 14
                     && line.y >= image.y + image.height - 4 && line.y - (image.y + image.height) < 2.5 * body
             }
         }
@@ -687,7 +702,7 @@ private struct PDFComposer {
         let limit = 1.05 * body
         var tail: [Int: Double] = [:]   // picture -> bottom of the last caption line so far
         for (n, line) in lines.enumerated().sorted(by: { $0.element.y < $1.element.y }) {
-            guard !text(of: line).isEmpty, !PDFComposer.vertical(line), line.size < limit else { continue }
+            guard !text(of: line).isEmpty, !line.vertical, line.size < limit else { continue }
             let under = small.filter { i in
                 let image = images[i]
                 return line.x >= image.x - 14 && line.x + line.width <= image.x + image.width + 14 && line.y >= image.y + image.height - 4
@@ -705,8 +720,41 @@ private struct PDFComposer {
 
     private static func text(of line: PDFLine) -> String { line.text.trimmingCharacters(in: .whitespaces) }
 
+    /// Gives each picture the caption nearest to it, above or below (left or right of it for sideways text): the entry that begins it.
+    /// The lines of the same size between a caption and the picture under it are the rest of the caption.
+    private func captions(of images: [PDFImage], in entries: inout [PDFEntry]) -> [Int: (entry: Int, above: Bool)] {
+        var pairs: [(gap: Double, image: Int, entry: Int, above: Bool)] = []
+        for (e, entry) in entries.enumerated() where entry.isCaption && entry.captionOf == nil {
+            let c = entry.line
+            for (k, image) in images.enumerated() {
+                let across = c.vertical ? min(c.bottom, image.y + image.height) - max(c.y, image.y) : min(c.x + c.width, image.x + image.width) - max(c.x, image.x)
+                guard across > 0 else { continue }
+                let before = c.vertical ? image.x - (c.x + c.width) : image.y - c.bottom
+                let after = c.vertical ? c.x - (image.x + image.width) : c.y - (image.y + image.height)
+                if before >= -3, before <= 4 * body { pairs.append((before, k, e, true)) }
+                if after >= -3, after <= 4 * body { pairs.append((after, k, e, false)) }
+            }
+        }
+        var out: [Int: (entry: Int, above: Bool)] = [:]
+        var taken = Set<Int>()
+        for pair in pairs.sorted(by: { ($0.gap, $0.image) < ($1.gap, $1.image) }) where out[pair.image] == nil && !taken.contains(pair.entry) {
+            out[pair.image] = (pair.entry, pair.above)
+            taken.insert(pair.entry)
+            guard pair.above else { continue }
+            let first = entries[pair.entry].line
+            var e = pair.entry + 1
+            while e < entries.count, !entries[e].isCaption, abs(entries[e].line.size - first.size) < 0.06 * first.size,
+                  entries[e].line.y > first.y, entries[e].line.bottom <= images[pair.image].y + 2 {
+                entries[e].tail = true
+                entries[e].kind = .body
+                e += 1
+            }
+        }
+        return out
+    }
+
     static func keeps(_ image: PDFImage, _ page: PDFPageLayout) -> Bool {
-        if image.table { return image.width >= 50 && image.height >= 24 && image.width * image.height <= 0.7 * page.width * page.height }
+        if image.table { return image.width >= 50 && image.height >= 24 && image.width * image.height <= 0.9 * page.width * page.height }
         return image.width >= 50 && image.height >= 50 && image.width * image.height <= 0.7 * page.width * page.height
     }
 
@@ -722,33 +770,35 @@ private struct PDFComposer {
         return d > 0.6 * body && d < 4.5 * body
     }
 
-    /// Whether the line `e` goes on the caption that `p` is part of: the same size and indent, close below, and the caption has not ended.
+    /// Whether the line `e` goes on the caption that `p` is part of: the same size and indent (or centred under it), close below, and the caption has not ended.
     private func captionContinues(_ p: PDFEntry, _ e: PDFEntry) -> Bool {
-        guard !e.isHeading, !p.isHeading, e.kind != .bullet, e.captionOf == nil, p.captionOf == nil, !e.plain.has(Self.caption), p.page == e.page else { return false }
-        guard abs(e.line.size - p.line.size) < 0.06 * p.line.size, abs(p.left - e.left) < 3 * body, abs(e.line.x - p.line.x) < 2 * body else { return false }
+        if e.tail { return true }
+        guard !e.isHeading, !p.isHeading, e.kind != .bullet, e.captionOf == nil, p.captionOf == nil, !e.isCaption, p.page == e.page else { return false }
+        // The next line of a caption starts where the first does, or is centred under it.
+        let centred = abs((e.line.x + e.line.width / 2) - (p.line.x + p.line.width / 2)) < body
+        guard abs(e.line.size - p.line.size) < 0.06 * p.line.size, centred || abs(p.left - e.left) < 3 * body && abs(e.line.x - p.line.x) < 2 * body else { return false }
         guard e.line.bottom > p.line.bottom, e.line.bottom - p.line.bottom <= 1.6 * leading else { return false }
         if ended(p.plain), p.line.width < 0.78 * full || abs(p.line.size - body) < 0.06 * body { return false }
         return true
     }
 
-    /// A caption (and the lines that go on it) that stands inside a sentence moves behind the paragraph the sentence is in, and that
-    /// paragraph goes on without a break.
-    private func settingFloats(_ entries: [PDFEntry], after last: PDFEntry?) -> [PDFEntry] {
+    /// Captions (with the lines that go on them, and so their pictures) that stand inside a sentence move behind the paragraph the
+    /// sentence is in, and that paragraph goes on without a break, over a page or more.
+    private func settingFloats(_ entries: [PDFEntry]) -> [PDFEntry] {
         var list = entries
-        var i = 0
+        var i = 1
         while i < list.count {
-            guard list[i].plain.has(Self.caption), !list[i].isHeading, list[i].captionOf == nil else { i += 1; continue }
+            guard list[i].isCaption, !list[i].isHeading, list[i].captionOf == nil else { i += 1; continue }
             var j = i
-            while j + 1 < list.count, captionContinues(list[j], list[j + 1]) { j += 1 }
-            guard let before = i > 0 ? list[i - 1] : last else { i = j + 1; continue }
+            while j + 1 < list.count, list[j + 1].isCaption || captionContinues(list[j], list[j + 1]) { j += 1 }
             guard j + 1 < list.count else { break }
-            let after = list[j + 1]
-            guard before.kind == .body, before.captionOf == nil, !before.plain.has(Self.caption), !ended(before.plain),
-                  after.kind == .body, after.captionOf == nil, !after.plain.has(Self.caption), after.plain.first?.isLowercase == true else { i = j + 1; continue }
+            let before = list[i - 1], after = list[j + 1]
+            guard before.kind == .body, before.captionOf == nil, !before.isCaption, !ended(before.plain),
+                  after.kind == .body, after.captionOf == nil, after.plain.first?.isLowercase == true else { i = j + 1; continue }
             // The end of the paragraph the sentence is in.
             var end = j + 1
-            while end + 1 < list.count, list[end + 1].page == list[end].page, relation(list[end], list[end + 1], inCaption: false) != .paragraph { end += 1 }
-            list[j + 1].resumes = true
+            list[end].resumes = true
+            while end + 1 < list.count, !list[end + 1].isCaption, relation(list[end], list[end + 1], inCaption: false) != .paragraph { end += 1 }
             let group = Array(list[i...j])
             list.removeSubrange(i...j)
             list.insert(contentsOf: group, at: end - group.count + 1)
@@ -764,13 +814,14 @@ private struct PDFComposer {
                e.line.bottom > p.line.bottom, e.line.bottom - p.line.bottom < 1.6 * p.line.size { return .space }
             return .paragraph
         }
-        if e.kind == .bullet || e.plain.has(Self.caption) { return .paragraph }
+        if e.kind == .bullet || e.isCaption { return .paragraph }
+        if e.tail, !p.plain.hasSuffix("-") { return .space }
         if p.captionOf != e.captionOf { return .paragraph }
         let samePage = p.page == e.page
         let sameColumn = abs(p.left - e.left) < 3 * body
         if samePage, sameColumn, !e.resumes, e.line.bottom > p.line.bottom, e.line.bottom - p.line.bottom > 1.6 * leading { return .paragraph }
         let text = p.plain
-        if ended(text), p.line.width < 0.78 * full || text.has(Self.caption) { return .paragraph }
+        if ended(text), p.line.width < 0.78 * full || p.isCaption { return .paragraph }
         // The row of a table: short, and mostly numbers.
         if p.captionOf == nil, p.line.width < 0.85 * full, text.filter(\.isNumber).count * 100 >= text.count * 30 { return .paragraph }
         if indented(e), !indented(p), p.kind != .bullet, abs(p.line.x - p.left) < 1.5 + 0.2 * body { return .paragraph }
@@ -795,76 +846,74 @@ private struct PDFComposer {
         let repeated = repeatedKeys()
         var perPage: [[PDFEntry]] = []
         var notes: [(key: String, text: String)] = []
+        // Pictures with a caption stand beside it, wherever it is read: entry -> assets before and after the caption.
+        var ahead: [Int: [String]] = [:], under: [Int: [String]] = [:]
+        var trailing: [Int: [String]] = [:]
+        func id(_ e: PDFEntry) -> Int { e.page * 100_000 + e.index }
         for (i, page) in pages.enumerated() {
-            perPage.append(settingFloats(classify(page, index: i, repeated: repeated, notes: &notes), after: perPage.last?.last))
+            var entries = classify(page, index: i, repeated: repeated, notes: &notes)
+            let kept = page.images.filter { Self.keeps($0, page) }
+            let matches = captions(of: kept, in: &entries)
+            for (k, pair) in matches {
+                let anchor = id(entries[pair.entry])
+                if pair.above { under[anchor] = [kept[k].asset] } else { ahead[anchor] = [kept[k].asset] }
+            }
+            // Pictures without a caption wait for the paragraph beside them.
+            let loose = kept.indices.filter { matches[$0] == nil }.map { kept[$0] }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
+            let grouped = Self.galleryAnchors(loose, entries: entries.map(\.line))
+            for (k, image) in loose.enumerated() {
+                let wide = image.width > 0.6 * page.width
+                let position = grouped[k] ?? entries.firstIndex { e in
+                    e.line.y >= image.y - 2 && (wide || (e.line.x + e.line.width > image.x && e.line.x < image.x + image.width))
+                }
+                if let position { ahead[id(entries[position]), default: []].append(image.asset) } else { trailing[i, default: []].append(image.asset) }
+            }
+            perPage.append(entries)
         }
         // Heading levels: the larger the size, the higher; sizes within half a point are one level.
         let headingSizes = Set(perPage.joined().compactMap { e -> Int? in if case .heading(let size, _) = e.kind { Self.levelCode(size) } else { nil } }).sorted(by: >)
         var levels: [Int: Int] = [:]
         for (rank, size) in headingSizes.enumerated() { levels[size] = min(rank + 1, 4) }
 
-        // Figures wait for the paragraph that follows the line they sit beside.
-        var anchors: [Int: [String]] = [:]       // page * 100000 + entry position -> assets
-        var trailing: [Int: [String]] = [:]      // page -> assets with no line below
-        for (p, page) in pages.enumerated() {
-            let kept = page.images.filter { Self.keeps($0, page) }.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
-            let grouped = Self.galleryAnchors(kept, entries: perPage[p].map(\.line))
-            for (k, image) in kept.enumerated() {
-                let wide = image.width > 0.6 * page.width
-                let position = grouped[k] ?? perPage[p].firstIndex { e in
-                    e.line.y >= image.y - 2 && (wide || (e.line.x + e.line.width > image.x && e.line.x < image.x + image.width))
-                }
-                if let position { anchors[p * 100_000 + position, default: []].append(image.asset) } else { trailing[p, default: []].append(image.asset) }
-            }
-        }
-        var tables = Set<String>()
-        for page in pages { for image in page.images where image.table { tables.insert(image.asset) } }
-
         var builder = StructureBuilder()
         var starts: [Int?] = Array(repeating: nil, count: pages.count)
-        var lastFigure: Int?
-        var captionBefore = false
-        var aboveCaptionOf: Int?
-        var deferredTables: [String] = []   // tables met inside a sentence: they wait for their caption, which moved behind it
-        let flat = perPage.flatMap { $0 }
+        // Pictures to add once the caption above them is read, and those that wait to be told where their caption starts.
+        var after: [String] = [], captioned: [Int] = []
+        let flat = settingFloats(perPage.flatMap { $0 })
+        func close() {
+            let count = builder.captionCount
+            builder.flush()
+            guard builder.captionCount > count, let start = builder.captionStart else { return }
+            for f in captioned { builder.setCaption(of: f, to: start) }
+            captioned = []
+            for asset in after { builder.setCaption(of: builder.addFigure(asset: asset, alt: nil), to: start) }
+            after = []
+        }
         var noteBodies: [String: String] = [:]
         for n in notes where noteBodies[n.key] == nil { noteBodies[n.key] = n.text }
         for (key, text) in noteBodies { builder.setNote(body: text, for: key) }
 
-        var pageEntryIndex = 0
         var currentPage = 0
         var before: PDFRelation = .paragraph
         var captionOpen = false
         for (i, e) in flat.enumerated() {
-            if e.page != currentPage {
-                // A page with only pictures hands them to the next paragraph.
-                for p in currentPage..<e.page { for asset in trailing[p] ?? [] { lastFigure = builder.addFigure(asset: asset, alt: nil) } }
-                currentPage = e.page
-                pageEntryIndex = 0
+            // A page with only pictures hands them to the next paragraph.
+            while currentPage < e.page {
+                for asset in trailing[currentPage] ?? [] { _ = builder.addFigure(asset: asset, alt: nil) }
+                currentPage += 1
             }
-            let inCaption = before == .paragraph ? e.plain.has(Self.caption) && e.captionOf == nil && !e.isHeading : captionOpen
+            let inCaption = before == .paragraph ? e.isCaption && e.captionOf == nil && !e.isHeading : captionOpen
             let relationToNext: PDFRelation? = i + 1 < flat.count ? relation(e, flat[i + 1], inCaption: inCaption) : nil
             captionOpen = inCaption && relationToNext != .paragraph && relationToNext != nil
-            for asset in anchors[e.page * 100_000 + pageEntryIndex] ?? [] {
-                if tables.contains(asset), builder.isOpen, !captionBefore { deferredTables.append(asset); continue }
-                lastFigure = builder.addFigure(asset: asset, alt: nil)
-                // A table's caption stands above it: the paragraph just before.
-                if tables.contains(asset), captionBefore { aboveCaptionOf = lastFigure; lastFigure = nil }
-            }
 
             let startsParagraph = before == .paragraph
+            if startsParagraph { close() }
+            for asset in ahead[id(e)] ?? [] {
+                let f = builder.addFigure(asset: asset, alt: nil)
+                if e.isCaption { captioned.append(f) }
+            }
+            after += under[id(e)] ?? []
             if startsParagraph {
-                builder.flush()
-                if !deferredTables.isEmpty, !e.plain.has(Self.caption) {
-                    for asset in deferredTables {
-                        let f = builder.addFigure(asset: asset, alt: nil)
-                        if captionBefore { aboveCaptionOf = f } else { lastFigure = f }
-                    }
-                    deferredTables = []
-                }
-                // The paragraph just closed was the caption of the table that waits for this one.
-                if let f = aboveCaptionOf, let start = builder.captionStart { builder.setCaption(of: f, to: start) }
-                aboveCaptionOf = nil
                 var context = StructureBuilder.Context()
                 switch e.kind {
                 case .heading(let size, _):
@@ -876,11 +925,9 @@ private struct PDFComposer {
                     builder.freshItem = true
                     builder.itemNumber = nil
                 case .body:
-                    if e.plain.has(Self.caption) || e.captionOf != nil { context.kind = .caption }
+                    if e.isCaption || e.captionOf != nil { context.kind = .caption }
                 }
                 builder.context = context
-                captionBefore = context.kind == .caption
-                if context.kind == .caption { if let f = lastFigure, e.captionOf == nil { builder.setCaption(of: f, to: builder.nextStart) } } else { lastFigure = nil }
             }
             if starts[e.page] == nil {
                 let glue = !startsParagraph && { if case .glue = before { true } else { false } }()
@@ -892,13 +939,8 @@ private struct PDFComposer {
             emit(e, dropHyphen: drop, into: &builder)
             before = relationToNext ?? .paragraph
             if case .heading = e.kind, relationToNext == .paragraph { builder.flush() }
-            pageEntryIndex += 1
         }
-        builder.flush()
-        for asset in deferredTables {
-            let f = builder.addFigure(asset: asset, alt: nil)
-            if captionBefore, let start = builder.captionStart { builder.setCaption(of: f, to: start) }
-        }
+        close()
         for p in currentPage..<pages.count { for asset in trailing[p] ?? [] { _ = builder.addFigure(asset: asset, alt: nil) } }
         let (text, structure) = builder.finish()
         var resolved = starts
@@ -942,6 +984,10 @@ final class RegexCache: @unchecked Sendable {
     private var items: [String: NSRegularExpression] = [:]
     private let lock = NSLock()
 
+    func has(_ pattern: String, in text: String, ci: Bool = false) -> Bool {
+        get(pattern, ci: ci).firstMatch(in: text, range: NSRange(location: 0, length: text.utf16.count)) != nil
+    }
+
     func get(_ pattern: String, ci: Bool) -> NSRegularExpression {
         lock.lock()
         defer { lock.unlock() }
@@ -955,7 +1001,7 @@ final class RegexCache: @unchecked Sendable {
 
 private extension String {
     func has(_ pattern: String, ci: Bool = false) -> Bool {
-        RegexCache.shared.get(pattern, ci: ci).firstMatch(in: self, range: NSRange(location: 0, length: utf16.count)) != nil
+        RegexCache.shared.has(pattern, in: self, ci: ci)
     }
 
     func sub(_ pattern: String, _ template: String) -> String {

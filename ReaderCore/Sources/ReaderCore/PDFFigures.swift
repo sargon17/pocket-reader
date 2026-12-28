@@ -27,6 +27,7 @@ public struct PDFPath: Equatable, Sendable {
 }
 
 /// A part of a page that is drawn, not written: the box of a chart or diagram, or of a table.
+/// `isTable` also marks a figure framed under its caption: either way the caption stands above the picture.
 public struct PDFRegion: Equatable, Sendable {
     public var x: Double
     public var y: Double
@@ -41,15 +42,21 @@ public struct PDFRegion: Equatable, Sendable {
 /// Finds charts, diagrams and tables on a page from the boxes of its painted paths and the boxes of its text lines.
 /// Plain data in, plain data out; the page scan itself is in the app.
 ///
-/// A table is a stack of level rules (top, below the header, bottom) that share a column, with the text between them.
+/// A caption with a rule under it and a closing rule of the same span is the frame books set their figures and tables in:
+/// all of it is the picture, whatever it holds. Otherwise a table is a stack of level rules (top, below the header, bottom) that share a column, with the text between them.
 /// A chart is a cluster of nearby paths that is more than rules: curves, many small marks, or bars. A cluster with a
 /// "Figure N" line right above or below it needs less. The text lines inside a region, and the small labels around it
 /// (tick numbers, axis names, legend words), belong to the picture; a caption never does.
 public enum PDFFigures {
     public static func regions(in page: PDFPageLayout) -> [PDFRegion] {
         let body = bodySize(page.lines)
-        let tables = tableRegions(in: page, body: body)
-        return tables + plotRegions(in: page, body: body, avoiding: tables)
+        let framed = framedRegions(in: page) + sidewaysRegions(in: page)
+        var rest = page
+        rest.paths = page.paths.filter { p in
+            !framed.contains { p.x + p.width / 2 >= $0.x && p.x + p.width / 2 <= $0.maxX && p.y + p.height / 2 >= $0.y && p.y + p.height / 2 <= $0.maxY }
+        }
+        let tables = tableRegions(in: rest, body: body)
+        return framed + tables + plotRegions(in: rest, body: body, avoiding: framed + tables)
     }
 
     /// The text size most letters have on the page.
@@ -62,18 +69,21 @@ public enum PDFFigures {
 
     // MARK: captions
 
-    static func isFigureCaption(_ text: String) -> Bool { starts(text, with: ["Figure ", "Fig. ", "Fig "], then: { $0.isNumber }) }
+    /// The label a caption begins with: "Figure 2.4", "FIG. 3", "TABLE IV". After the number comes the end of the line, "|", ":", a
+    /// period or a title in capitals; a sentence that only refers to a figure ("Figure 2 shows…", "Figure 2, which…") goes on otherwise.
+    private static let label = #"^\s*(FIGURE|Figure|FIG\.|Fig\.|Fig|TABLE|Table)\s*(\d+|[IVX]+|[A-Z](?=[.\-–]\d))([.\-–]\d+)*"#
+    private static let captionPattern = label + #"(\s*[|:]|\.?\s*$|\.\s|\s+(?=[\p{Lu}(“"]))"#
 
-    static func isTableCaption(_ text: String) -> Bool { starts(text, with: ["Table "], then: { $0.isNumber || "IVX".contains($0) }) }
+    static func isCaption(_ text: String) -> Bool { RegexCache.shared.has(captionPattern, in: text) }
 
-    static func isCaption(_ text: String) -> Bool { isFigureCaption(text) || isTableCaption(text) }
+    static func isTableCaption(_ text: String) -> Bool { isCaption(text) && text.drop { $0.isWhitespace }.hasPrefix("T") }
 
-    private static func starts(_ text: String, with heads: [String], then ok: (Character) -> Bool) -> Bool {
-        for head in heads where text.hasPrefix(head) {
-            if let next = text.dropFirst(head.count).first, ok(next) { return true }
-        }
-        return false
-    }
+    static func isFigureCaption(_ text: String) -> Bool { isCaption(text) && !isTableCaption(text) }
+
+    /// A label and nothing after it, as the end of a sentence that wraps looks ("…is shown in / Table 9.1.").
+    static func isBareLabel(_ text: String) -> Bool { RegexCache.shared.has(label + #"\.?\s*$"#, in: text) }
+
+    private static func isSource(_ text: String) -> Bool { RegexCache.shared.has(#"^(Sources?|NB)\s*:"#, in: text) }
 
     private static func overlap(_ a0: Double, _ a1: Double, _ b0: Double, _ b1: Double) -> Double { max(0, min(a1, b1) - max(a0, b0)) }
 
@@ -84,6 +94,65 @@ public enum PDFFigures {
         let words = line.text.split(separator: " ")
         return line.text.count >= 50 && words.filter { $0.contains(where: \.isLetter) }.count >= 8 && words.filter { $0.contains(where: \.isNumber) }.count <= 1 && line.size >= 0.85 * body
             && !Set(words.map { $0.lowercased() }).isDisjoint(with: ["the", "of", "and", "to", "is", "we", "in", "that", "for", "a", "was", "are", "with"])
+    }
+
+    // MARK: framed
+
+    /// A caption, a level rule right under it, the content, and the last rule of the same span before anything that is not content:
+    /// another caption, wide lines of text set larger than the caption, or full lines of prose as large. A table left open at the foot of a page has
+    /// shaded rows instead of the closing rule. The "Source:" lines under the frame belong to the picture too.
+    static func framedRegions(in page: PDFPageLayout) -> [PDFRegion] {
+        let lines = page.lines.filter { !$0.vertical }
+        let captions = lines.filter { isCaption($0.text) }
+        guard !captions.isEmpty else { return [] }
+        let rules = page.paths.filter { $0.level && $0.width >= 0.3 * page.width }.sorted { $0.y < $1.y }
+        var out: [PDFRegion] = []
+        for caption in captions {
+            guard let top = rules.first(where: { $0.y >= caption.bottom - 2 && $0.y - caption.bottom <= 3 * caption.size && $0.x - 6 <= caption.x && caption.x < $0.maxX }) else { continue }
+            func within(_ line: PDFLine) -> Bool { let x = center(line).x; return x >= top.x - 4 && x <= top.maxX + 4 }
+            let below = lines.filter { within($0) && center($0).y > top.y }
+            let ends = below.filter { line in
+                // Labels may be larger than the caption; running text is wide.
+                isCaption(line.text) || isSource(line.text)
+                    || (line.size >= caption.size - 0.5 && line.text.split(separator: " ").count >= 3 && ".!?".contains(line.text.last ?? " "))
+                    || (line.size > caption.size + 0.5 && line.width >= 0.6 * top.width)
+                    || (line.size > caption.size - 0.5 && line.width >= 0.9 * top.width && prose(line, body: caption.size))
+            }
+            let stop = ends.map { center($0).y }.min() ?? page.height
+            var bottom = rules.last { $0.y > top.y && $0.y < stop && abs($0.x - top.x) <= 3 && abs($0.maxX - top.maxX) <= 3 }?.maxY
+            let bands = page.paths.filter { $0.filled && !$0.isRule && $0.y > top.y && $0.maxY <= stop && abs($0.x - top.x) <= 3 && abs($0.maxX - top.maxX) <= 3 }
+            if bands.count >= 2 {
+                bottom = max(bottom ?? 0, bands.map(\.maxY).max()!)
+            } else if let end = bottom, below.contains(where: { $0.y >= end - 1 && $0.y - end < 1.5 * $0.size && $0.size <= caption.size - 0.5 && !isSource($0.text) }) {
+                // Small text goes on under the last rule: it only closed the header.
+                bottom = nil
+            }
+            guard var bottom, bottom - top.y >= 2 * caption.size else { continue }
+            var source: PDFLine?
+            for line in below.sorted(by: { $0.y < $1.y }) where line.y >= bottom - 2 {
+                if let last = source {
+                    guard last.width >= 0.75 * top.width, line.y - last.bottom <= 0.8 * last.size, abs(line.size - last.size) <= 0.3 else { break }
+                } else {
+                    guard line.y - bottom <= 2.5 * line.size, isSource(line.text) else { break }
+                }
+                source = line
+            }
+            bottom = max(bottom, source?.bottom ?? bottom)
+            let region = PDFRegion(x: top.x - 2, y: top.y - 1, width: top.width + 4, height: bottom - top.y + 3, isTable: true)
+            guard region.width * region.height <= 0.9 * page.width * page.height else { continue }
+            out.append(region)
+        }
+        return out
+    }
+
+    /// The frames of a page turned sideways (read from the bottom up), found by turning its upright lines and paths back.
+    private static func sidewaysRegions(in page: PDFPageLayout) -> [PDFRegion] {
+        let lines = page.lines.filter(\.vertical)
+        guard lines.contains(where: { isCaption($0.text) }) else { return [] }
+        let turned = PDFPageLayout(width: page.height, height: page.width,
+                                   lines: lines.map { PDFLine(spans: $0.spans, x: page.height - $0.bottom, y: $0.x, width: $0.height, height: $0.width) },
+                                   paths: page.paths.map { PDFPath(x: page.height - $0.maxY, y: $0.x, width: $0.height, height: $0.width, curved: $0.curved, filled: $0.filled) })
+        return framedRegions(in: turned).map { PDFRegion(x: $0.y, y: page.height - $0.maxX, width: $0.height, height: $0.width, isTable: true) }
     }
 
     // MARK: tables
@@ -254,9 +323,9 @@ public enum PDFFigures {
                 }
             }
         }
-        let captions = page.lines.filter { isFigureCaption($0.text) }
+        let captions = page.lines.filter { isCaption($0.text) }
         var out: [PDFRegion] = []
-        for c in clusters where c.width >= 40 && c.height >= 30 {
+        for c in clusters where c.width >= 40 && c.height >= (captions.isEmpty ? 30 : 25) {
             var x0 = c.x0, y0 = c.y0, x1 = c.x1, y1 = c.y1
             // The labels around it: lines inside, and short small ones close by.
             for _ in 0..<3 {
@@ -295,7 +364,8 @@ public enum PDFFigures {
                 }.count
                 guard region.width >= 90, region.height >= 60, labels >= 3 || region.width * region.height >= 15000 else { continue }
             }
-            guard region.width >= 50, region.height >= 35, region.width * region.height <= 0.7 * page.width * page.height else { continue }
+            // A caption vouches for a low row of boxes.
+            guard region.width >= 50, region.height >= (confirmed ? 25 : 35), region.width * region.height <= 0.7 * page.width * page.height else { continue }
             // Running prose inside is not a picture's label: this is something else.
             let prosy = page.lines.filter { line in
                 let m = center(line)
@@ -307,7 +377,8 @@ public enum PDFFigures {
             }) else { continue }
             // A little air, so no tick number is cut at the edge.
             let (left, top, right, bottom) = (min(4, region.x), min(3, region.y), min(4, page.width - region.maxX), min(2, page.height - region.maxY))
-            region = PDFRegion(x: region.x - left, y: region.y - top, width: region.width + left + max(right, 0), height: region.height + top + max(bottom, 0), isTable: false)
+            let underCaption = captions.contains { $0.bottom <= region.y + 2 && region.y - $0.bottom <= 4 * body && overlap($0.x, $0.x + $0.width, region.x, region.maxX) > 0 }
+            region = PDFRegion(x: region.x - left, y: region.y - top, width: region.width + left + max(right, 0), height: region.height + top + max(bottom, 0), isTable: underCaption)
             out.append(region)
         }
         return out
