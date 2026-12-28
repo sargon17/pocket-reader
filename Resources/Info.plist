@@ -36,6 +36,8 @@
 			<key>CFBundleURLSchemes</key><array><string>pocketreader</string></array>
 		</dict>
 	</array>
+	<!-- The sync server, HTTPS only. Without it the app shows nothing about sync. -->
+	<key>SyncServer</key><string>https://pocket-reader-sync.mykhaylo-tymofyeyev.workers.dev</string>
 	<key>NSAppleEventsUsageDescription</key><string>Pocket Reader copies the selected text so it can read it aloud.</string>
 </dict>
 </plist>

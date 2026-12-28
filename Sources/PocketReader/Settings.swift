@@ -31,8 +31,17 @@ enum Settings {
     static var voiceBaseURL: URL {
         d.string(forKey: "voiceBaseURL").flatMap(URL.init(string:)) ?? URL(string: defaultVoiceBaseURL)!
     }
+    /// "-debugSupport /path", only in a debug build (SyncDebug.swift). Such a test copy also asks for no permission.
+    static var testFolder: String? {
+        #if DEBUG
+        d.string(forKey: "debugSupport")
+        #else
+        nil
+        #endif
+    }
     static var supportDirectory: URL {
-        FileManager.default.homeDirectoryForCurrentUser
+        if let testFolder { return URL(fileURLWithPath: testFolder, isDirectory: true) }
+        return FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/PocketReader", isDirectory: true)
     }
     static var voicesDirectory: URL { supportDirectory.appendingPathComponent("voices", isDirectory: true) }

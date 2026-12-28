@@ -108,6 +108,10 @@ final class Reader {
     private let settings = ReadingSettings.shared
     private var clock: Task<Void, Never>?
     private var lastSave = Date.distantPast
+    /// The place this reader last saved or took from the library. A reader that has not moved writes nothing, so it
+    /// cannot put an old place over one that came from another device.
+    private var kept: Int?
+    private var here: Int { atEnd ? book.length : word.offset }
     /// Read since the last save, and when the last word came.
     private var read = (units: 0, seconds: 0.0)
     private var lastWord: Date?
@@ -126,6 +130,7 @@ final class Reader {
     }
 
     func open() async {
+        library.openReader = self
         guard book.paragraphs.isEmpty else { return }
         do {
             let (book, details) = try await library.book(item)
@@ -136,7 +141,9 @@ final class Reader {
             artwork = await Cover.load(library.cover(item.id), side: 600).map(Self.artwork)
             // A book not started opens where its body begins; the front matter stays above it.
             let place = library.position(of: item.id)
+            lastSave = Date() // opening a book does not move its place
             move(to: place > 0 ? place : structure?.start ?? 0)
+            kept = here
             library.opened(item.id)
             listenToSystem()
         } catch {
@@ -177,6 +184,27 @@ final class Reader {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         remoteControls(on: false)
+        if library.openReader === self { library.openReader = nil }
+        library.onChange?() // sync may have waited for the book to close
+    }
+
+    /// Another device's place, while this book is open. False when the reading here wins: the voice or the pacing is
+    /// running, or the reader moved and has not saved it yet. False also while the text loads: a newer parser may be
+    /// moving the old place just then, and the round after `opened` brings this one again.
+    func follow(to offset: Int) -> Bool {
+        guard !isPlaying, let kept else { return false }
+        if here != kept {
+            save()
+            return false
+        }
+        speaker.stop() // or Play would go on from the old place
+        clock?.cancel()
+        lastSave = Date()
+        move(to: offset)
+        self.kept = here
+        followsWord = true
+        updateNowPlaying()
+        return true
     }
 
     // MARK: Moving
@@ -248,8 +276,11 @@ final class Reader {
     private func save() {
         // Standing at the start of a book that was never read is not a place: the library keeps showing it as new.
         if library.position(of: item.id) == 0, !atEnd, word.offset == (structure?.start ?? 0), read.units == 0 { return }
+        // Without `kept` the reader has not gone to its place yet.
+        guard !book.paragraphs.isEmpty, kept != nil, here != kept || read.units > 0 else { return }
         lastSave = Date()
-        library.setPosition(atEnd ? book.length : word.offset, of: item.id, units: read.units, seconds: read.seconds)
+        kept = here
+        library.setPosition(here, of: item.id, units: read.units, seconds: read.seconds)
         read = (0, 0)
     }
 

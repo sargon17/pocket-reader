@@ -44,8 +44,21 @@ final class Library {
 
     private(set) var items: [LibraryItem] = []
     /// Reading by day, kept after a text is deleted.
-    private(set) var readingLog = ReadingLog()
-    private let folder: URL
+    private(set) var readingLog = ReadingLog() { didSet { addOthers() } }
+    /// `readingLog` with what the other devices read (sync): what the stats show. Never saved.
+    private(set) var shownLog = ReadingLog()
+    /// What the other devices read, by day and by book. Sync sets it.
+    var others = ReadingLog() { didSet { addOthers() } }
+    var otherReading: [UUID: Spent] = [:]
+    /// Titles of the books that are only on other devices, by their id in `others`.
+    var otherTitles: [String: String] = [:]
+    /// library.json or days.json is there and could not be read: sync must not run.
+    private(set) var unreadable = false
+    /// Called after library.json was saved.
+    @ObservationIgnored var onChange: (() -> Void)?
+    /// The reader on screen, so that sync does not pull the book from under it.
+    @ObservationIgnored weak var openReader: Reader?
+    let folder: URL
     /// The files of the books in `folder`.
     let files: BookFiles
     private var retryingImages = Set<UUID>()
@@ -56,8 +69,11 @@ final class Library {
         self.folder = folder
         files = BookFiles(folder: folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: list) {
-            do { items = try JSONDecoder().decode([LibraryItem].self, from: data) } catch { Log.info("library.json not readable: \(error)") }
+        if FileManager.default.fileExists(atPath: list.path) {
+            do { items = try JSONDecoder().decode([LibraryItem].self, from: Data(contentsOf: list)) } catch {
+                unreadable = true
+                Log.info("library.json not readable: \(error)")
+            }
         }
         if FileManager.default.fileExists(atPath: days.path) {
             do {
@@ -65,9 +81,11 @@ final class Library {
             } catch {
                 // Keep the damaged file to look at, and start again; the old totals are not counted a second time.
                 Log.info("days not read: \(error)")
+                unreadable = true
                 let damaged = folder.appendingPathComponent("days.damaged.json")
                 try? FileManager.default.removeItem(at: damaged)
                 try? FileManager.default.moveItem(at: days, to: damaged)
+                saveLog() // or the next launch takes this for the first run with days, and counts the totals again
             }
         } else {
             // The first run with days: what the texts already hold counts in the totals, but on no day.
@@ -75,6 +93,13 @@ final class Library {
             readingLog = ReadingLog(before: old)
             saveLog()
         }
+        addOthers() // `didSet` does not run in an initializer
+    }
+
+    private func addOthers() {
+        var sum = readingLog
+        sum.add(others)
+        shownLog = sum
     }
 
     private func file(_ id: UUID, _ type: String = "txt") -> URL { folder.appendingPathComponent("\(id).\(type)") }
@@ -266,8 +291,14 @@ final class Library {
             files.discard(prepared.staging)
             throw CocoaError(.fileNoSuchFile)
         }
+        // Sync may have moved the place while the new reading was made.
+        if item.position != prepared.from, let new = files.text(in: prepared.staging, of: item.id),
+           let before = try? String(contentsOf: files.file(item.id), encoding: .utf8) {
+            item.position = Upgrade.position(item.position, from: before, to: new)
+        } else {
+            item.position = prepared.position
+        }
         item.length = prepared.length
-        item.position = prepared.position
         item.opened = Date()
         try files.replace(prepared.staging) { try persist([item] + items.filter { $0.id != item.id }) }
         Cover.forget()
@@ -281,6 +312,42 @@ final class Library {
         } catch { Log.info("library deletion not saved: \(error)") }
     }
 
+    // MARK: Sync
+
+    /// Adds a book that came from another device: moves its files in and saves the list. All or nothing.
+    func insert(_ item: LibraryItem, moving moves: [(from: URL, to: URL)]) throws {
+        do {
+            for move in moves { try FileManager.default.moveItem(at: move.from, to: move.to) }
+            try persist(sorted(item, into: items))
+        } catch {
+            removeFiles(item.id)
+            throw error
+        }
+    }
+
+    /// The place another device had. The book moves up the list to when it was open there.
+    func follow(_ id: UUID, to position: Int, opened: Date) {
+        guard var item = item(id) else { return }
+        // A book never read here takes the other device's time, also an earlier one.
+        if opened > item.opened || item.position == 0 { item.opened = opened }
+        item.position = position
+        do { try persist(sorted(item, into: items.filter { $0.id != id })) } catch { Log.info("place not saved: \(error)") }
+    }
+
+    func rename(_ id: UUID, title: String, author: String?) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].title = title
+        items[i].author = author
+        save()
+    }
+
+    /// The list is newest first.
+    private func sorted(_ item: LibraryItem, into list: [LibraryItem]) -> [LibraryItem] {
+        var list = list
+        list.insert(item, at: list.firstIndex { $0.opened < item.opened } ?? list.endIndex)
+        return list
+    }
+
     private func removeFiles(_ id: UUID) {
         files.removeAll(id)
         Cover.forget()
@@ -289,6 +356,7 @@ final class Library {
     private func persist(_ next: [LibraryItem]) throws {
         try JSONEncoder().encode(next).write(to: list, options: .atomic)
         items = next
+        onChange?()
     }
 
     private func saveLog() {

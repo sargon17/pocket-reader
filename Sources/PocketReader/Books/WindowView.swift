@@ -272,6 +272,18 @@ final class WindowView: CanvasView, WindowPresenter {
         }
     }
 
+    func showSync(_ sync: Sync) {
+        later { [weak self] in
+            guard let window = self?.window, window.attachedSheet == nil else { return }
+            var sheet: NSWindow?
+            sheet = SyncSheet.window(sync) { [weak window] in
+                if let sheet { window?.endSheet(sheet) }
+                sheet = nil
+            }
+            if let sheet { window.beginSheet(sheet) }
+        }
+    }
+
     func openFile() {
         later { [weak self] in self?.showOpenPanel() }
     }
@@ -311,6 +323,7 @@ final class WindowView: CanvasView, WindowPresenter {
     private func showDeleteAlert(_ item: LibraryItem) {
         let alert = NSAlert()
         alert.messageText = "Delete “\(item.title)” and your place in it?"
+        if books.sync?.signedIn == true { alert.informativeText = "It is deleted from all your devices." }
         alert.addButton(withTitle: "Delete").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         let done = { [weak self] (response: NSApplication.ModalResponse) in
@@ -394,6 +407,7 @@ final class WindowView: CanvasView, WindowPresenter {
                 let label = [item.title, item.author, item.detail].compactMap { $0 }.joined(separator: ", ")
                 element("row-" + item.id, label, value: state.selection == item.id ? "Selected" : nil) { _ in .select(UUID(uuidString: item.id)) }
             }
+            if let sync = state.sync { element("sync", "Sync", value: sync.label) { _ in .sync } }
             if let home = state.home { page(home) }
             /// The library's page: its sections, and the texts, links or numbers of the one that shows.
             func page(_ home: HomeState) {

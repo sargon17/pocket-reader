@@ -41,6 +41,7 @@ struct SidebarCommand: Commands {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         MainActor.assumeIsolated { AppState.shared.start() }
+        syncWhenInFront()
         // Scripting hooks (used by scripts/pr.sh and for tests): the same action as the shortcut,
         // and "read this text" without a selection.
         let dnc = DistributedNotificationCenter.default()
@@ -78,6 +79,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         dnc.addObserver(forName: .init("dev.pocketreader.set-speed"), object: nil, queue: .main) { note in
             guard let v = (note.object as? String).flatMap(Float.init) else { return }
             MainActor.assumeIsolated { AppState.shared.speaker.speed = min(max(v, Settings.minSpeed), Settings.maxSpeed) }
+        }
+    }
+
+    /// At launch, when the app comes to the front, and when the Mac wakes: a place read elsewhere is then here
+    /// before anyone goes on from the old one.
+    private func syncWhenInFront() {
+        @Sendable func sync() { MainActor.assumeIsolated { if Books.hasSynced { Books.shared.sync?.foreground() } } }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in sync() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in sync() }
+        sync()
+        #if DEBUG
+        if UserDefaults.standard.string(forKey: "debugSyncName") != nil { Task { @MainActor in await Books.shared.sync?.debugSignIn() } }
+        #endif
+    }
+
+    /// The last place goes out before the app does.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            guard Books.hasSynced, let sync = Books.shared.sync, sync.signedIn else { return .terminateNow }
+            Books.shared.close()
+            Task { @MainActor in
+                await sync.finish(within: 3)
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
         }
     }
 
