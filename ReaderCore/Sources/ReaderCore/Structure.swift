@@ -2,11 +2,11 @@ import Foundation
 
 /// Versions of the parsers that produce a `Structure`. A book stores the version that made it (`Details.version`);
 /// when a newer version exists and the book's source file is kept, the book is read again on open.
-/// Raise a number when its parser changes what it produces. PDF is 5: headings, notes, figures and clean text from fonts and places; captions under pictures; words a file ran together; captions only where one is, sentences kept whole across a figure.
+/// Raise a number when its parser changes what it produces. PDF is 6: headings, notes, figures and clean text from fonts and places; captions under pictures; words a file ran together; captions only where one is, sentences kept whole across a figure; framed and sideways figures and tables as one picture with its caption.
 public enum ParserVersion {
     public static let epub = 1
     public static let markdown = 1
-    public static let pdf = 5
+    public static let pdf = 6
 }
 
 /// What the page view needs beyond the spoken string: headings, lists, quotes, emphasis, figures and notes.

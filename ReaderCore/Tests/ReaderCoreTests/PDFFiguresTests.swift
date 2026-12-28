@@ -147,3 +147,122 @@ private func build(_ lines: [PDFLine], paths: [PDFPath], images: [PDFImage] = []
     let read = try JSONDecoder().decode(Structure.self, from: JSONEncoder().encode(structure))
     #expect(read == structure)
 }
+
+// MARK: captions and frames
+
+@Test func aCaptionIsALabelAndATitleNotASentenceAboutOne() {
+    for text in ["Figure 1: Loss.", "FIGURE 2.4 | A Pattern", "TABLE 5.3 |(Continued)", "Table IV", "Fig. 3. Setup", "Figure 1-1. Roles", "Figure 2.1 The View", "Table A.1: Extra", "Figure 1 |Overview"] {
+        #expect(PDFFigures.isCaption(text), "\(text)")
+    }
+    for text in ["Figure 1.2 presents a model.", "Figure 5.2). The model", "Figure 2-10, each queue", "Tables 2 and 3", "Figure 2-9 and Figure 2-10, with"] {
+        #expect(!PDFFigures.isCaption(text), "\(text)")
+    }
+}
+
+/// Caption, rule, wordy rows, closing rule, source line.
+private func framed(closed: Bool = true, bands: Bool = false) -> (lines: [PDFLine], paths: [PDFPath]) {
+    var lines = prose(40)
+    lines.append(PDFLine("TABLE 4.1 | Ways to plan", size: 9, x: 50, y: 90, width: 120))
+    for i in 0..<8 { lines.append(PDFLine("some of the wordy cells that tell what to do and why it is so", size: 8, x: 60, y: 110 + Double(i) * 12, width: 270)) }
+    var paths = [rule(50, 103, 300), rule(50, 125, 300)]
+    if closed { paths.append(rule(50, 210, 300)); lines.append(PDFLine("Source: Made up for this test.", size: 7, x: 50, y: 214, width: 130)) }
+    if bands { paths += [PDFPath(x: 50, y: 125, width: 300, height: 30, filled: true), PDFPath(x: 50, y: 180, width: 300, height: 30, filled: true)] }
+    return (lines + prose(250), paths)
+}
+
+@Test func aFramedTableWithProseInItIsOnePictureWithItsSource() {
+    let f = framed()
+    let (text, structure, page) = build(f.lines, paths: f.paths)
+    let regions = PDFFigures.regions(in: page)
+    #expect(regions.count == 1)
+    #expect(regions.first.map { $0.y <= 103 && $0.y + $0.height >= 222 && $0.y + $0.height < 250 } == true)
+    #expect(!text.contains("wordy cells") && !text.contains("Source:"))
+    #expect(structure.figures.count == 1)
+    #expect(structure.figures.first?.caption == (text as NSString).range(of: "TABLE 4.1").location)
+    #expect(text.contains(sentence))
+    #expect(Book.clean(text) == text)
+}
+
+@Test func aFrameWithNoClosingRuleEndsAtItsShadedRows() {
+    let open = framed(closed: false)
+    #expect(PDFFigures.framedRegions(in: PDFPageLayout(width: 400, height: 600, lines: open.lines, paths: open.paths)).isEmpty)
+    let banded = framed(closed: false, bands: true)
+    let regions = PDFFigures.framedRegions(in: PDFPageLayout(width: 400, height: 600, lines: banded.lines, paths: banded.paths))
+    #expect(regions.count == 1)
+    #expect(regions.first.map { abs($0.y + $0.height - 212) < 3 } == true)
+}
+
+@Test func bodyTextEndsAFrame() {
+    // A rule of the same span far below, past body text, is not the closing rule.
+    let f = framed()
+    let paths = f.paths + [rule(50, 400, 300)]
+    let regions = PDFFigures.regions(in: PDFPageLayout(width: 400, height: 600, lines: f.lines + prose(380, lines: 1), paths: paths))
+    #expect(regions.allSatisfy { $0.y + $0.height < 240 })
+}
+
+@Test func aSidewaysFrameIsFoundAndItsCaptionSpoken() {
+    func up(_ text: String, _ size: Double, x: Double) -> PDFLine { PDFLine(spans: [PDFSpan(text, size: size)], x: x, y: 150, width: size, height: 250) }
+    var lines = [up("TABLE 4.1 | Ways to plan", 9, x: 60)]
+    for i in 0..<5 { lines.append(up("cells of the sideways table", 8, x: 85 + Double(i) * 14)) }
+    let paths = [PDFPath(x: 76, y: 80, width: 0, height: 420), PDFPath(x: 340, y: 80, width: 0, height: 420)]
+    let (text, structure, page) = build(lines, paths: paths)
+    #expect(PDFFigures.regions(in: page).count == 1, "\(PDFFigures.regions(in: page)) \(text) \(structure.figures)")
+    #expect(text == "TABLE 4.1 | Ways to plan")
+    #expect(structure.figures.map(\.caption) == [0])
+}
+
+@Test func aSentenceAFigureInterruptsIsReadWholeAcrossThePage() {
+    let start = [PDFLine(sentence, x: 50, y: 530, width: 300), PDFLine("and then the negotiator who is seen to be", x: 50, y: 542, width: 300)]
+    let f = framed()
+    var second = PDFPageLayout(width: 400, height: 600, lines: Array(f.lines.dropFirst(3).dropLast(3)) + [PDFLine("dealing with a different client.", x: 50, y: 250, width: 160)], paths: f.paths)
+    second.images = PDFFigures.regions(in: second).map { PDFImage(asset: "p2-v1.jpg", x: $0.x, y: $0.y, width: $0.width, height: $0.height, table: true) }
+    let (text, structure, _) = PDFText.build([PDFPageLayout(width: 400, height: 600, lines: prose(60) + start), second])
+    #expect(text.contains("seen to be dealing with a different client.\nTABLE 4.1"))
+    #expect(structure.figures.first?.caption == (text as NSString).range(of: "TABLE 4.1").location)
+}
+
+@Test func aLabelThatEndsAWrappedSentenceIsNotACaption() {
+    let lines = [PDFLine(sentence, x: 50, y: 60, width: 300), PDFLine("and all of the reasons for it are listed in full in", x: 50, y: 72, width: 300),
+                 PDFLine("Table 9.1.", x: 50, y: 84, width: 50)]
+    let (text, structure, _) = PDFText.build([PDFPageLayout(width: 400, height: 600, lines: lines)])
+    #expect(text.hasSuffix("listed in full in Table 9.1."))
+    #expect(!structure.blocks.contains { $0.kind == .caption })
+}
+
+@Test func aCentredSecondLineStaysWithItsCaption() {
+    let lines = prose(60) + [PDFLine("Figure 1-1. The parts of the whole made up thing, with all", x: 50, y: 200, width: 300),
+                             PDFLine("of their names", x: 165, y: 212, width: 70)] + prose(240)
+    let (text, _, _) = PDFText.build([PDFPageLayout(width: 400, height: 600, lines: lines)])
+    #expect(text.contains("with all of their names"))
+}
+
+@Test func aCaptionVouchesForALowRowOfBoxes() {
+    var paths: [PDFPath] = []
+    for i in 0..<4 { paths.append(PDFPath(x: 60 + Double(i) * 70, y: 215, width: 60, height: 26)) }
+    let lines = prose(60) + [PDFLine("TABLE 3.1 | The steps", size: 9, x: 60, y: 200, width: 100), PDFLine("one two three four", size: 8, x: 70, y: 222, width: 250)] + prose(300)
+    let (text, structure, _) = build(lines, paths: paths)
+    #expect(structure.figures.count == 1)
+    #expect(!text.contains("one two"))
+}
+
+@Test func aShortParagraphBetweenMatchingRulesStaysSpoken() {
+    let f = framed()
+    let paragraph = PDFLine("The result was clear.", size: 10, x: 50, y: 232, width: 90)
+    let (text, _, _) = build(f.lines.filter { !$0.text.hasPrefix("Source:") } + [paragraph], paths: f.paths + [rule(50, 245, 300)])
+    #expect(text.contains(paragraph.text))
+}
+
+@Test func aShortSourceDoesNotTakeTheNextParagraphWithIt() {
+    let f = framed()
+    let paragraph = PDFLine("Read this too.", size: 7, x: 50, y: 224, width: 80)
+    let (text, _, _) = build(f.lines + [paragraph], paths: f.paths)
+    #expect(text.contains(paragraph.text))
+}
+
+@Test func aHeadingDoesNotTakeTheFollowingCaptionWithIt() {
+    let lines = prose(40) + [PDFLine("Results", size: 16, x: 50, y: 110, width: 80),
+                             PDFLine("Figure 1: Growth", size: 16, x: 50, y: 130, width: 145)] + prose(320)
+    let image = PDFImage(asset: "graph", x: 50, y: 152, width: 300, height: 140)
+    let (text, structure, _) = build(lines, paths: [], images: [image])
+    #expect(structure.figures.first?.caption == (text as NSString).range(of: "Figure 1").location)
+}
