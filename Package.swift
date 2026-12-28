@@ -26,12 +26,13 @@ let package = Package(
                    .linkedLibrary("pocket_reader_ui")]
                 : []
         ),
+        .target(name: "PDFSelectionFonts"),
         .executableTarget(
             name: "PocketReader",
-            dependencies: [.product(name: "ReaderCore", package: "ReaderCore"), "PocketReaderUI"],
+            dependencies: [.product(name: "ReaderCore", package: "ReaderCore"), "PocketReaderUI", "PDFSelectionFonts"],
             path: "Sources/PocketReader",
             linkerSettings: [.linkedFramework("Carbon")]
         ),
-        .testTarget(name: "PocketReaderTests", dependencies: ["PocketReader"], path: "Tests/PocketReaderTests"),
+        .testTarget(name: "PocketReaderTests", dependencies: ["PocketReader", "PDFSelectionFonts"], path: "Tests/PocketReaderTests"),
     ]
 )

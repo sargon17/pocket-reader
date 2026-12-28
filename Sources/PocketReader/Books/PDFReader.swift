@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import PDFKit
+import PDFSelectionFonts
 import ReaderCore
 import AppKit
 
@@ -98,7 +99,7 @@ enum PDFReader {
             return !(first.isNumber || "*∗†‡§¶".contains(first)) && !narrow
         }
         let samples = found.filter { isUsual($0) && $0.text.count >= 20 }.prefix(3).compactMap { line -> Double? in
-            line.selection.attributedString.flatMap { fonts(of: $0, in: NSRange(location: 0, length: $0.length), fallback: 0).first?.size }
+            PRAttributedString(line.selection).flatMap { fonts(of: $0, in: NSRange(location: 0, length: $0.length), fallback: 0).first?.size }
         }.sorted()
         let body: Double? = samples.isEmpty ? nil : samples[samples.count / 2]
         let whole = (page.string ?? "") as NSString
@@ -106,7 +107,7 @@ enum PDFReader {
             var spans: [PDFSpan] = []
             if let body, isUsual(line) {
                 spans = markers(in: line.text, at: line.start, whole: whole, size: body, page: page)
-            } else if let attributed = line.selection.attributedString {
+            } else if let attributed = PRAttributedString(line.selection) {
                 spans = fonts(of: attributed, in: NSRange(location: 0, length: attributed.length), fallback: line.box.height / 1.1)
             }
             if spans.isEmpty { spans = [PDFSpan(line.text, size: line.box.height / 1.1)] }
@@ -132,7 +133,7 @@ enum PDFReader {
                 // The character at that place of the page is the digit, and it is set small.
                 let at = start + match.range.location
                 guard whole.substring(with: NSRange(location: at, length: match.range.length)) == ns.substring(with: match.range) else { continue }
-                guard let raised = page.selection(for: NSRange(location: at, length: match.range.length))?.attributedString,
+                guard let raised = PRAttributedString(page.selection(for: NSRange(location: at, length: match.range.length))),
                       let digitSize = fonts(of: raised, in: NSRange(location: 0, length: raised.length), fallback: 0).first?.size, digitSize > 0, digitSize < 0.8 * size else { continue }
                 if match.range.location > from { spans.append(PDFSpan(ns.substring(with: NSRange(location: from, length: match.range.location - from)), size: size)) }
                 spans.append(PDFSpan(ns.substring(with: match.range), size: digitSize))
