@@ -159,7 +159,7 @@ final class WindowView: CanvasView, WindowPresenter {
         if pageStyle?.font != next.font { setFonts(next.font) }
         pageStyle = next
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            pr_ui_set_colors(ui, Self.color(.labelColor), Self.color(.spoken), Self.color(.textBackgroundColor))
+            pr_ui_set_colors(ui, Self.color(.labelColor), Self.color(.spoken), Self.color(.paper))
         }
         let look = next.theme.appearance ?? effectiveAppearance
         let dark = look.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
@@ -397,8 +397,6 @@ final class WindowView: CanvasView, WindowPresenter {
                 e.press = command.map { command in { [weak controller] in controller?.perform(command) } }
                 list.append(e)
             }
-            /// A native menu opens under its control, as a click on it does.
-            func below(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.minX, y: frame.maxY + 2) }
             element("sidebar-toggle", state.sidebarShown ? "Hide Sidebar" : "Show Sidebar") { _ in .toggleSidebar }
             element("paste", "Paste") { _ in .paste }
             element("open", "Open File…") { _ in .openFile }
@@ -458,13 +456,35 @@ final class WindowView: CanvasView, WindowPresenter {
                 if reader.missingImages {
                     element("retry-images", "Article images unavailable. Retry download") { _ in .retryImages }
                 }
-                element("options", "Options") { .menu(PR_MENU_OPTIONS, below($0), nil) }
                 element("voice", "Voice", value: reader.voiceOn ? "On" : "Off") { _ in .toggleVoice }
                 element("back", "Back One Sentence") { _ in .back }
                 element("play", reader.playing ? "Pause" : "Play") { _ in .togglePlay }
                 element("forward", "Forward One Sentence") { _ in .forward }
-                element("show", "Show", value: Look(rawValue: reader.look)?.label) { .menu(PR_MENU_SHOW, below($0), nil) }
-                element("speed", "Speed", value: reader.speed) { .menu(PR_MENU_SPEED, below($0), nil) }
+                element("speed", "Speed", value: reader.speed) { _ in .panel(.speed) }
+                element("panel", "Reading Options") { _ in .panel(.menu) }
+                if let shown = reader.panel { panel(shown) }
+            }
+            /// The reading panel: its menu, or the way back and the options of a section.
+            func panel(_ panel: ReadingPanel) {
+                if panel.section != .menu { element("panel-back", "Back", value: panel.title) { _ in .panel(.menu) } }
+                for (i, entry) in panel.entries.enumerated() {
+                    element("panel-entry-\(i)", entry.label, value: entry.value) { _ in ReadingPanel.Section(rawValue: i + 1).map { .panel($0) } }
+                }
+                for (i, tab) in panel.tabs.enumerated() {
+                    element("panel-tab-\(i)", "\(tab) Voices", value: panel.tab == i ? "Selected" : nil) { _ in .panelTab(i) }
+                }
+                for (g, group) in panel.groups.enumerated() {
+                    for (i, option) in group.options.enumerated() {
+                        let label = [group.title, option.label].filter { !$0.isEmpty }.joined(separator: " ")
+                        let value = [option.chosen ? "Selected" : nil, option.mark.map { $0 == .busy ? "Downloading" : "Not downloaded" }].compactMap { $0 }
+                        element("panel-option-\(g)-\(i)", label, value: value.isEmpty ? nil : value.joined(separator: ", ")) { _ in option.command }
+                    }
+                }
+                if !panel.status.isEmpty { element("panel-status", panel.status, role: panel.action ? .button : .staticText) { _ in panel.statusCommand } }
+                for (i, theme) in PageTheme.allCases.enumerated() {
+                    element("panel-theme-\(i)", "\(theme.label) Page", value: panel.theme == i ? "Selected" : nil) { _ in .theme(theme) }
+                }
+                element("panel-credits", "Credits") { _ in .credits }
             }
             elements = elements.filter { _, e in list.contains { $0 === e } }
             if list.map(ObjectIdentifier.init) != children.map(ObjectIdentifier.init) {
@@ -485,6 +505,12 @@ final class WindowView: CanvasView, WindowPresenter {
 }
 
 extension NSColor {
+    /// The paper of the window and of the Auto page, as on the iPhone.
+    static let paper = NSColor(name: "paper") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.067, green: 0.067, blue: 0.067, alpha: 1) : NSColor(srgbRed: 0.91, green: 0.91, blue: 0.898, alpha: 1)
+    }
+
     /// The word being read. Dark enough on white (5.2:1) and light enough on black (10:1). As on the iPhone.
     static let spoken = NSColor(name: "spoken") { appearance in
         appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua

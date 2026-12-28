@@ -1,8 +1,8 @@
 // Drives the library through its C header, on a CAMetalLayer of its own, with no window:
 //   drive LIB FIXTURES snap OUT.png SCENE WxH light|dark
-//   drive LIB FIXTURES check [controls|page|scenes|focus|reentry|parts]
+//   drive LIB FIXTURES check [controls|panel|page|scenes|focus|reentry|parts]
 //   drive LIB FIXTURES bench
-// BOOK=parts.txt shows another text of FIXTURES, with its structure (parts-structure.json) if there is one; AT=0 its word. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
+// WAIT=4 snaps after 4 s, when the bar is gone while it plays. BOOK=parts.txt shows another text of FIXTURES, with its structure (parts-structure.json) if there is one; AT=0 its word. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
@@ -91,7 +91,7 @@ static void state(PRUi *ui, const char *scene) {
 static void style(PRUi *ui, bool dark, float size) {
     PRColor text = dark ? (PRColor){ 1, 1, 1, .85f } : (PRColor){ 0, 0, 0, .85f };
     PRColor accent = dark ? (PRColor){ 1, .6196f, .0392f, 1 } : (PRColor){ .7608f, .251f, .051f, 1 };
-    PRColor bg = dark ? (PRColor){ .1176f, .1176f, .1176f, 1 } : (PRColor){ 1, 1, 1, 1 };
+    PRColor bg = dark ? (PRColor){ .0667f, .0667f, .0667f, 1 } : (PRColor){ .9098f, .9098f, .898f, 1 };
     p_pr_ui_set_colors(ui, text, accent, bg);
     // PAPER=1: a page with colours of its own, in a light window or a dark one.
     if (getenv("PAPER")) {
@@ -201,14 +201,8 @@ static void check_controls(void) {
     expect_click(ui, "contents", PR_EVENT_CONTENTS, 0, NULL);
     expect_click(ui, "page-label", PR_EVENT_CONTENTS, 0, NULL);
     expect_click(ui, "home", PR_EVENT_HOME, 0, NULL);
-    const char *menus[] = { "speed", "show", "options" };
-    uint32_t kinds[] = { PR_MENU_SPEED, PR_MENU_SHOW, PR_MENU_OPTIONS };
-    for (int i = 0; i < 3; i++) {
-        PRRect r = { 0 };
-        rect(ui, menus[i], &r);
-        expect_click(ui, menus[i], PR_EVENT_MENU, kinds[i], NULL);
-        expect(event_n && events[0].b == point(r.x, r.y + r.height + 2), [NSString stringWithFormat:@"%s menu below its control", menus[i]]);
-    }
+    expect_click(ui, "speed", PR_EVENT_PANEL, 3, NULL);
+    expect_click(ui, "panel", PR_EVENT_PANEL, 0, NULL);
     const char *right[] = { "row-C", "back", "forward" };
     uint32_t rkinds[] = { PR_MENU_ROW, PR_MENU_BACK, PR_MENU_FORWARD };
     for (int i = 0; i < 3; i++) {
@@ -247,15 +241,16 @@ static void check_controls(void) {
     expect(event_n == 0, [@"the release of an ended scrub: " stringByAppendingString:said()]);
     // The layout rules of the bar at three widths.
     float sizes[3][2] = { { 720, 480 }, { 900, 600 }, { 1400, 800 } };
-    bool page[] = { false, false, true }, left[] = { false, true, true };
     for (int i = 0; i < 3; i++) {
         p_pr_ui_resize(ui, sizes[i][0], sizes[i][1], 2);
         run(ui, .05);
-        expect(rect(ui, "page-label", &r) == page[i] && rect(ui, "time-left", &r) == left[i], [NSString stringWithFormat:@"the bar's labels at %.0f", sizes[i][0]]);
-        const char *keys[] = { "page-label", "voice", "back", "play", "forward", "show", "speed", "time-left" };
-        float edge = sizes[i][0] < 860 ? 220 : 260;
-        for (int k = 0; k < 8; k++) if (rect(ui, keys[k], &r)) {
-            expect(r.x >= edge - .5f && r.x + r.width <= sizes[i][0] + .5f, [NSString stringWithFormat:@"%s stays in place at %.0f (%.1f after %.1f)", keys[k], sizes[i][0], r.x, edge]);
+        // Two rows, each from left to right.
+        const char *keys[] = { "page-label", "speed", "time-left", "voice", "back", "play", "forward", "panel" };
+        float side = sizes[i][0] < 860 ? 220 : 260, edge = side;
+        for (int k = 0; k < 8; k++) {
+            if (k == 3) edge = side;
+            bool drawn = rect(ui, keys[k], &r);
+            expect(drawn && r.x >= edge - .5f && r.x + r.width <= sizes[i][0] + .5f, [NSString stringWithFormat:@"%s stays in place at %.0f (%.1f after %.1f)", keys[k], sizes[i][0], r.x, edge]);
             edge = r.x + r.width;
         }
     }
@@ -329,6 +324,44 @@ static void check_page(void) {
     run(ui, .05);
     PRRect r;
     expect(rect(ui, "row-A", &r), @"a bad state changes nothing");
+    p_pr_ui_destroy(ui);
+}
+
+/// The reading panel: its menu, a section, and what closes it.
+static void check_panel(void) {
+    PRUi *ui = open_window("panel", 1100, 700, false, false).ui;
+    PRRect r = { 0 };
+    run(ui, .5);
+    drain(ui);
+    expect(!rect(ui, "play", &r), @"the panel takes the bar's place");
+    for (int i = 0; i < 4; i++) expect_click(ui, [NSString stringWithFormat:@"panel-entry-%d", i].UTF8String, PR_EVENT_PANEL, i + 1, NULL);
+    expect_click(ui, "panel-theme-2", PR_EVENT_PANEL_THEME, 2, NULL);
+    expect_click(ui, "panel-credits", PR_EVENT_CREDITS, 0, NULL);
+    // The panel itself is no way out, and the page above it is; its words take no click.
+    rect(ui, "panel-sheet", &r);
+    click_at(ui, r.x + 8, r.y + r.height / 2, 0);
+    expect(event_n == 0, [@"a click beside the entries: " stringByAppendingString:said()]);
+    click_at(ui, 680, 200, 0);
+    expect_event(@"a click above the panel", PR_EVENT_DISMISS, 0, NULL);
+    state(ui, "panel-voice");
+    run(ui, .5);
+    expect_click(ui, "panel-back", PR_EVENT_PANEL, 0, NULL);
+    expect_click(ui, "panel-tab-0", PR_EVENT_PANEL_TAB, 0, NULL);
+    expect_click(ui, "panel-option-0-2", PR_EVENT_PANEL_OPTION, 0, NULL);
+    expect(event_n && events[0].b == 2, @"which voice");
+    expect_click(ui, "panel-status", PR_EVENT_PANEL_STATUS, 0, NULL);
+    state(ui, "panel-text");
+    run(ui, .5);
+    expect_click(ui, "panel-option-2-1", PR_EVENT_PANEL_OPTION, 2, NULL);
+    expect(event_n && events[0].b == 1, @"which line spacing");
+    // In the smallest window every option is on screen, or a scroll away; the foot always is.
+    p_pr_ui_resize(ui, 720, 480, 2);
+    run(ui, .5);
+    PRRect foot = { 0 };
+    expect(rect(ui, "panel-sheet", &r) && r.y >= 52 && rect(ui, "panel-credits", &foot) && foot.y + foot.height <= 480, [NSString stringWithFormat:@"the panel fits a low window: %.1f %.1f", r.y, foot.y]);
+    state(ui, "reading");
+    run(ui, .1);
+    expect(!rect(ui, "panel-sheet", &r) && rect(ui, "play", &r), @"closed, the bar is back");
     p_pr_ui_destroy(ui);
 }
 
@@ -646,7 +679,7 @@ int main(int argc, char **argv) {
             float w = 900, h = 600;
             sscanf(argv[6], "%fx%f", &w, &h);
             Win win = open_window(argv[5], w, h, !strcmp(argv[7], "dark"), true);
-            run(win.ui, 1.0);
+            run(win.ui, getenv("WAIT") ? atof(getenv("WAIT")) : 1.0);
             bool ok = save(win.layer, @(argv[4]));
             if (getenv("NO_METALLIB")) printf("prebuilt shaders refused: %d\n", refused);
             p_pr_ui_destroy(win.ui);
@@ -657,6 +690,7 @@ int main(int argc, char **argv) {
             if (!*part || !strcmp(part, "controls")) check_controls();
             if (!*part || !strcmp(part, "page")) check_page();
             if (!*part || !strcmp(part, "scenes")) check_scenes();
+            if (!*part || !strcmp(part, "panel")) check_panel();
             if (!*part || !strcmp(part, "focus")) check_focus();
             if (!*part || !strcmp(part, "reentry")) check_reentry();
             if (!*part || !strcmp(part, "parts")) check_parts();

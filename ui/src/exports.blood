@@ -47,15 +47,12 @@ fn Handle.tick(mut h: Handle) needs { ui.WindowHost } {
     h.app.now = (ui.WindowHost.now_ns() - h.born_ns).to_f64() / 1000000000.0
 }
 
-/// Routes one input through the view, and turns a menu asked for into its event, below its control.
+/// Routes one input through the view.
 fn Handle.input(mut h: Handle, ev: ui.Input) {
     h.scene.input_with(mut h.app, ev, |a, mut v| view(a, mut v), |mut a, move msg, move cmds| {
         a.on(move msg)
         cmds
     })
-    if h.app.menu.take() is .Some((menu, id)) {
-        if h.scene.rect_of(id) is .Some(r) { h.app.emit(EVENT_MENU, menu, pack_point(r.x, r.y + r.h + 2.0)) }
-    }
 }
 
 /// Hands the queued events to Swift, in order, with the handle put back, so the handler may call in
@@ -122,6 +119,14 @@ pub fn pr_ui_create(layer: u64, width: f32, height: f32, scale: f32, dark: bool,
     let bold = install(host, mut shell, FACE_SERIF_BOLD, serif, 2)
     let mono_bold = install(host, mut shell, FACE_MONO_BOLD, mono, 3)
     let _ = install(host, mut shell, FACE_WORD, mono, 1)
+    // The system's own condensed face can't be had by name; this one is the nearest that macOS brings.
+    let _ = install(host, mut shell, FACE_CONDENSED, "HelveticaNeue-CondensedBold", 3)
+    // The names of the typefaces in the reading panel, each in its own (`option_face`).
+    let _ = install(host, mut shell, FACE_OPTION, "/System/Library/Fonts/NewYork.ttf", 0)
+    let _ = install(host, mut shell, FACE_OPTION + 1, "Iowan Old Style", 0)
+    let _ = install(host, mut shell, FACE_OPTION + 2, "Charter", 0)
+    let _ = install(host, mut shell, FACE_OPTION + 3, "Georgia", 0)
+    let _ = install(host, mut shell, FACE_OPTION + 4, "Palatino", 0)
     let scene = ui.Scene.open<Msg>(2048, width, height)
     scene.reserve_paint_text(512)
     let app = App.new(width, height, scale, dark)
@@ -308,7 +313,8 @@ fn frame(ui_: u64, wake_after: u64) -> u32 needs { ui.WindowHost, PrHost } {
         h.load_covers()
         h.app.dirty = true
     }
-    if h.app.model.importing { h.app.dirty = true }
+    let turning = h.app.spins() || h.app.panel_moving()
+    if turning { h.app.dirty = true }
     h.input(.Tick { now_ns: ui.WindowHost.now_ns() })
     if h.app.dirty { h.scene.invalidate() }
     h.app.dirty = false
@@ -325,7 +331,7 @@ fn frame(ui_: u64, wake_after: u64) -> u32 needs { ui.WindowHost, PrHost } {
     }
     if h.click.take() is .Some(at) { h.app.emit(EVENT_WORD_CLICKED, at, 0) }
     let animating = step.animating || sliding || h.app.page.glide is .Some(_) || (h.app.page.stretch != 0.0 && !h.app.page.pulled) || h.app.page.place is .Some(_)
-        || h.app.model.importing || h.app.dirty || h.scene.wants_frame()
+        || turning || h.app.dirty || h.scene.wants_frame()
     PrHost.put_f64(wake_after, if step.due >= 0.0 { std.num.max<f64>(step.due - now, 0.0) } else { -1.0 })
     (if drew { FRAME_DREW } else { 0 }) | (if animating { FRAME_ANIMATING } else { 0 })
 }
@@ -386,7 +392,7 @@ pub fn pr_ui_pointer_leave(ui_: u64) needs { ui.WindowHost, PrHost } {
 
 /// The menu a right click at (`x`, `y`) opens, and its item's id: `pkg/ui` routes the primary button only.
 fn Handle.menu_at(h: Handle, x: f32, y: f32) -> Option<(i64, Option<str>)> {
-    if (h.app.model.reader is .Some(r) && r.contents.open) || h.app.model.credits is .Some(_) { return .None }
+    if (h.app.model.reader is .Some(r) && r.contents.open) || h.app.panel_open() || h.app.model.credits is .Some(_) { return .None }
     if h.app.chrome.hit && h.inside("back", x, y) { return .Some((MENU_BACK, .None)) }
     if h.app.chrome.hit && h.inside("forward", x, y) { return .Some((MENU_FORWARD, .None)) }
     let side = x < h.app.sidebar()

@@ -75,6 +75,8 @@ struct WindowState: Encodable, Equatable {
         var missingImages: Bool
         var fetchingImages: Bool
         var contents: Contents
+        /// The reading panel, while it is open.
+        var panel: ReadingPanel?
     }
 
     var items: [Item]
@@ -123,6 +125,9 @@ enum SyncMark: String, Encodable, Equatable {
 struct WindowViewState: Equatable {
     var contentsOpen = false
     var creditsOpen = false
+    /// The section of the reading panel that shows; nil: it is closed. Its voices: Blue's tab, or Pocket's.
+    var panel: ReadingPanel.Section?
+    var blueTab = false
     /// 0...1 while the scrubber is dragged: the labels show the target.
     var scrubbing: Double?
     var dropTarget = false

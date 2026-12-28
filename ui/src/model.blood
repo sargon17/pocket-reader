@@ -145,6 +145,39 @@ pub struct Reader {
     pub missing_images: bool = false
     pub fetching_images: bool = false
     pub contents: Contents = Contents {}
+    /// The reading panel, while it is open.
+    pub panel: Option<Panel>
+}
+
+/// The reading panel: its menu, or the options of one of its entries.
+@derive(std.Json)
+pub struct Panel {
+    /// 0 the menu, else the entry whose options show.
+    pub section: u32 = 0
+    pub title: str = ""
+    pub entries: Vec<Number> = []
+    pub tabs: Vec<str> = []
+    pub tab: u64 = 0
+    pub line: str = ""
+    pub groups: Vec<Group> = []
+    /// How far the download of the chosen voice is; with `action`, a click gets it.
+    pub status: str = ""
+    pub action: bool = false
+    pub themes: Vec<str> = []
+    pub theme: u64 = 0
+}
+
+@derive(std.Json)
+pub struct Group { pub title: str = "", pub options: Vec<Choice> = [] }
+
+@derive(std.Json)
+pub struct Choice {
+    pub label: str = ""
+    pub chosen: bool = false
+    /// "download": it downloads when chosen; "busy": it is on its way.
+    pub mark: str = ""
+    /// The typeface the word is written in, or none.
+    pub font: str = ""
 }
 
 @derive(std.Json)

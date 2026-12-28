@@ -46,12 +46,19 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertEqual(event(PR_EVENT_STATS_PERIOD, 1), .statsPeriod(.month))
         XCTAssertEqual(event(PR_EVENT_STATS_STEP, -1), .statsStep(-1))
         XCTAssertEqual(event(PR_EVENT_STATS_BAR, 4), .statsBar(4))
+        XCTAssertEqual((0..<5).map { event(PR_EVENT_PANEL, $0) }, [.panel(.menu), .panel(.show), .panel(.voice), .panel(.speed), .panel(.text)])
+        XCTAssertNil(event(PR_EVENT_PANEL, 5))
+        XCTAssertEqual(event(PR_EVENT_PANEL_OPTION, 2, 1), .panelOption(2, 1))
+        XCTAssertEqual(event(PR_EVENT_PANEL_TAB, 1), .panelTab(1))
+        XCTAssertEqual(event(PR_EVENT_PANEL_THEME, 2), .theme(.paper))
+        XCTAssertEqual(event(PR_EVENT_PANEL_STATUS), .panelStatus)
+        XCTAssertEqual(event(PR_EVENT_CREDITS), .credits)
         XCTAssertNil(event(99))
     }
 
     func testTheMenuEventUnpacksItsPoint() {
         let packed = (Int64(612) << 32) | (Int64(431) & 0xffff_ffff)
-        XCTAssertEqual(WindowCommand.event(PR_EVENT_MENU, Int64(PR_MENU_SPEED), packed, nil), .menu(PR_MENU_SPEED, CGPoint(x: 612, y: 431), nil))
+        XCTAssertEqual(WindowCommand.event(PR_EVENT_MENU, Int64(PR_MENU_BACK), packed, nil), .menu(PR_MENU_BACK, CGPoint(x: 612, y: 431), nil))
         let negative = (Int64(-4) << 32) | (Int64(-7) & 0xffff_ffff)
         XCTAssertEqual(WindowCommand.event(PR_EVENT_MENU, Int64(PR_MENU_ROW), negative, "id"), .menu(PR_MENU_ROW, CGPoint(x: -4, y: -7), "id"))
     }
@@ -69,7 +76,7 @@ final class WindowCommandTests: XCTestCase {
         XCTAssertEqual(key(51, "\u{7F}"), .confirmDelete(selected))
         XCTAssertEqual(key(117, "\u{F728}", .function), .confirmDelete(selected))
         XCTAssertNil(key(51, "\u{7F}", selection: nil), "nothing selected: nothing to delete")
-        XCTAssertEqual(key(53, "\u{1B}", overlay: true), .dismiss)
+        XCTAssertEqual(key(53, "\u{1B}", overlay: true), .escape)
         XCTAssertNil(key(53, "\u{1B}"), "Esc goes to Blood when nothing is open")
         XCTAssertEqual(key(33, "[", .command), .previousChapter)
         XCTAssertEqual(key(30, "]", .command), .nextChapter)

@@ -48,8 +48,9 @@ The window has the features of the iPhone app:
   pictures, so it opens without a connection. An article that fails stays in the list with **Retry**.
 - **The page keeps the text's form:** headings, lists, quotes, code, bold and italic, and pictures, also from a PDF.
   A click on a note's number shows the note; a click on a picture shows it large.
-- **The look of the page** is in the reader's **Options** menu: page colour (Auto, Light, Paper, Dark), typeface, text
-  size, line spacing and margins.
+- **The reading panel** (the **Aa** button) comes up over the foot of the page, as on the iPhone: **Show**, **Voice**,
+  **Speed** and **Text** (typeface, size, line spacing and margins), and the page colour (Auto, Light, Paper, Dark). The
+  page above it changes at once. Esc goes back, then closes it; a click on the page closes it too.
 
 - **Sync, if you want it.** The button at the right of the library's header signs in with Apple, on Apple's web page, and
   then this Mac and your iPhone have the same books, places and reading stats. Signed out, the app makes no sync request
@@ -68,8 +69,8 @@ More about the reader:
   pages read today and the pages an hour. A page is a real PDF page, or 1,500 characters elsewhere.
 - **Keys:** Space plays and pauses, ← and → go a sentence back and forward, ⌘[ and ⌘] a chapter, ⌘+ and ⌘− change
   the text size. The media keys and Now Playing work too.
-- The speed and the voice are the ones of the menu bar. **Mac Voice** in the reader's options reads with the
-  system voice; the app also falls back to it when Pocket TTS fails. **Credits** lists the makers of the voices.
+- The speed and the voice are the ones of the menu bar. **Mac Voice**, under **Voice › Pocket** in the
+  reading panel, reads with the system voice; the app also falls back to it when Pocket TTS fails. **Credits** there lists the makers of the voices.
 
 A link opens from other apps and scripts too: `open "pocketreader://article?url=https%3A%2F%2Fexample.com%2Fpost"`.
 

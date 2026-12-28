@@ -375,57 +375,6 @@ final class WindowControllerTests: XCTestCase {
 
     // MARK: Menus
 
-    func testTheSpeedMenuHasTheRatesWithTheVoiceAndThePacesWithout() {
-        settings.voiceOn = true
-        settings.rate = 1.5
-        let rates = controller.menu(PR_MENU_SPEED, id: nil) ?? []
-        XCTAssertEqual(rates.map(\.title), ReadingSettings.rates.map(WindowState.times))
-        XCTAssertEqual(rates.filter(\.checked).map(\.command), [.setRate(1.5)])
-        settings.voiceOn = false
-        settings.pace = 250
-        let paces = controller.menu(PR_MENU_SPEED, id: nil) ?? []
-        XCTAssertEqual(paces.first?.title, "150 words a minute")
-        XCTAssertEqual(paces.count, ReadingSettings.paces.count)
-        XCTAssertEqual(paces.filter(\.checked).map(\.title), ["250 words a minute"])
-    }
-
-    func testTheShowMenu() {
-        settings.look = .page
-        let items = controller.menu(PR_MENU_SHOW, id: nil) ?? []
-        XCTAssertEqual(items.map(\.title), ["Page", "One Word", "Cover"])
-        XCTAssertEqual(items.map(\.checked), [true, false, false])
-        XCTAssertEqual(items.map(\.key), ["1", "2", "3"])
-        XCTAssertEqual(items.map(\.command), [.look(.page), .look(.word), .look(.cover)])
-    }
-
-    func testTheOptionsMenu() throws {
-        settings.systemVoice = true
-        settings.textSize = 21
-        let items = try XCTUnwrap(controller.menu(PR_MENU_OPTIONS, id: nil))
-        XCTAssertEqual(items.map(\.title), ["Voice", "-", "Page Colour", "Font", "Text Size", "Line Spacing", "Margins", "-", "Credits…"])
-        let voices = try XCTUnwrap(items[0].submenu)
-        let app = AppState.shared
-        XCTAssertEqual(voices.count, app.voices.voices.count + 4)
-        let blue = try XCTUnwrap(voices[voices.count - 3].submenu)
-        XCTAssertEqual(voices[voices.count - 3].title, app.blue.menuTitle)
-        XCTAssertEqual(blue.map(\.command), Blue.voices.map { .pickVoice($0) })
-        XCTAssertEqual(blue.first?.title, "Michael")
-        XCTAssertEqual(voices.first?.title, app.voices.voices.first.map { "\($0.name) · \(app.voices.availability(of: $0).label)" })
-        XCTAssertEqual(voices.last, MenuEntry(title: "Mac Voice", checked: true, command: .pickVoice(WindowCommand.macVoice)))
-        XCTAssertEqual(voices.filter(\.checked).count, 1)
-        let sizes = try XCTUnwrap(items[4].submenu)
-        XCTAssertEqual(sizes.map(\.title), ReadingSettings.sizes.map { "\(Int($0)) pt" })
-        XCTAssertEqual(sizes.filter(\.checked).map(\.title), ["21 pt"])
-        XCTAssertEqual(items[8].command, .credits)
-        // Each choice of the page is in its submenu, and picking it checks it.
-        for (command, row, title) in [(WindowCommand.theme(.paper), 2, "Paper"), (.font(.charter), 3, "Charter"), (.spacing(.loose), 5, "Loose"), (.margins(.wide), 6, "Wide")] {
-            controller.perform(command)
-            let menu = try XCTUnwrap(controller.menu(PR_MENU_OPTIONS, id: nil)?[row].submenu)
-            XCTAssertEqual(menu.filter(\.checked).map(\.title), [title])
-            XCTAssertEqual(menu.filter(\.checked).map(\.command), [command])
-        }
-    }
-
     func testTheRowAndChapterMenus() async throws {
         XCTAssertNil(controller.menu(PR_MENU_ROW, id: UUID().uuidString), "an unknown row has no menu")
         let reader = try await open()
@@ -444,22 +393,135 @@ final class WindowControllerTests: XCTestCase {
         XCTAssertEqual(recorder.menus.count, 1, "no menu without items")
     }
 
-    func testTheNativeMenuCarriesTitlesChecksAndCommands() throws {
+    func testTheNativeMenuCarriesTitlesAndCommands() throws {
         var picked: [WindowCommand] = []
-        let entries = [MenuEntry(title: "Page", checked: true, symbol: "text.alignleft", key: "1", command: .look(.page)), .separator,
-                       MenuEntry(title: "Text Size", submenu: [MenuEntry(title: "19 pt", command: .setTextSize(19))])]
-        let menu = MenuEntry.menu(entries) { picked.append($0) }
-        XCTAssertEqual(menu.items.map(\.title), ["Page", "", "Text Size"])
-        XCTAssertEqual(menu.items[0].state, .on)
-        XCTAssertEqual(menu.items[0].keyEquivalent, "1")
-        XCTAssertNotNil(menu.items[0].image)
-        XCTAssertTrue(menu.items[1].isSeparatorItem)
-        let size = try XCTUnwrap(menu.items[2].submenu?.items.first)
-        XCTAssertEqual(size.title, "19 pt")
-        XCTAssertEqual(size.state, .off)
+        let menu = MenuEntry.menu([MenuEntry(title: "Delete…", command: .paste), MenuEntry(title: "Next", command: .nextChapter)]) { picked.append($0) }
+        XCTAssertEqual(menu.items.map(\.title), ["Delete…", "Next"])
         // What AppKit does when the item is picked (performActionForItem needs a running NSApplication).
-        for item in [menu.items[0], size] { _ = (item.target as AnyObject?)?.perform(item.action, with: item) }
-        XCTAssertEqual(picked, [.look(.page), .setTextSize(19)])
+        for item in menu.items { _ = (item.target as AnyObject?)?.perform(item.action, with: item) }
+        XCTAssertEqual(picked, [.paste, .nextChapter])
+    }
+
+    // MARK: The reading panel
+
+    private var panel: ReadingPanel? { controller.state().reader?.panel }
+    private func chosen(_ group: Int = 0) -> [String]? { panel?.groups[group].options.filter(\.chosen).map(\.label) }
+
+    func testThePanelOpensGoesBackAndCloses() async throws {
+        controller.perform(.panel(.menu))
+        XCTAssertNil(controller.local.panel, "no text, no panel")
+        _ = try await open()
+        controller.perform(.toggleContents)
+        controller.perform(.panel(.menu))
+        XCTAssertEqual(panel?.section, .menu)
+        XCTAssertFalse(controller.local.contentsOpen, "one of them at a time")
+        XCTAssertTrue(controller.overlayOpen)
+        controller.perform(.panel(.speed))
+        controller.perform(.credits)
+        controller.perform(.escape)
+        XCTAssertNil(controller.state().credits, "Esc closes the credits first")
+        XCTAssertEqual(panel?.section, .speed)
+        controller.perform(.escape)
+        XCTAssertEqual(panel?.section, .menu, "then goes back")
+        controller.perform(.escape)
+        XCTAssertNil(panel, "then closes the panel")
+        controller.perform(.panel(.voice))
+        controller.perform(.dismiss)
+        XCTAssertNil(panel, "a click on the page closes it from a section too")
+        controller.perform(.panel(.menu))
+        controller.perform(.toggleContents)
+        XCTAssertNil(panel)
+        controller.perform(.panel(.menu))
+        controller.perform(.select(nil))
+        _ = try await open()
+        XCTAssertNil(panel, "opening a text starts without it")
+    }
+
+    func testThePanelsMenuSaysWhatIsChosen() async throws {
+        _ = try await open()
+        (settings.look, settings.systemVoice, settings.voiceOn, settings.rate) = (.page, true, true, 1.5)
+        (settings.font, settings.textSize) = (.charter, 21)
+        controller.perform(.panel(.menu))
+        XCTAssertEqual(panel?.entries.map(\.label), ["Show", "Voice", "Speed", "Text"])
+        XCTAssertEqual(panel?.entries.map(\.value), ["Page", "Mac Voice", WindowState.times(1.5), "Charter, 21"])
+        (settings.voiceOn, settings.pace, settings.look) = (false, 250, .word)
+        XCTAssertEqual(panel?.entries.map(\.label), ["Show", "Voice", "Pace"], "one word has no typeface to choose")
+        XCTAssertEqual(panel?.entries.map(\.value), ["One Word", "Off", "250 wpm"])
+    }
+
+    func testTheOptionsOfThePanelDoWhatTheySay() async throws {
+        _ = try await open()
+        (settings.look, settings.voiceOn, settings.systemVoice, settings.rate, settings.pace) = (.page, true, true, 1, 250)
+        controller.perform(.panel(.speed))
+        XCTAssertEqual(panel?.groups[0].options.map(\.label), ReadingSettings.rates.map(WindowState.times))
+        controller.perform(.panelOption(0, 2))
+        XCTAssertEqual(settings.rate, 1.5)
+        XCTAssertEqual(chosen(), [WindowState.times(1.5)])
+
+        controller.perform(.panel(.voice))
+        XCTAssertEqual(panel?.tab, 1, "the Mac voice is among Pocket's")
+        let pocket = try XCTUnwrap(panel?.groups[0].options)
+        XCTAssertEqual(pocket.map(\.label), ["Off"] + AppState.shared.voices.voices.map(\.name) + ["Mac Voice"])
+        XCTAssertEqual(chosen(), ["Mac Voice"])
+        controller.perform(.panelOption(0, 0))
+        XCTAssertFalse(settings.voiceOn)
+        XCTAssertEqual(chosen(), ["Off"])
+        controller.perform(.panelOption(0, pocket.count - 1))
+        XCTAssertTrue(settings.voiceOn, "picking a voice turns it on")
+        controller.perform(.panelTab(0))
+        XCTAssertEqual(panel?.groups[0].options.map(\.command), [.voiceOff] + Blue.voices.map { .pickVoice($0) })
+        XCTAssertEqual(chosen(), [])
+
+        settings.voiceOn = false
+        controller.perform(.panel(.speed))
+        XCTAssertEqual(panel?.title, "Words a minute")
+        controller.perform(.panelOption(0, 0))
+        XCTAssertEqual(settings.pace, 150)
+
+        controller.perform(.panel(.text))
+        XCTAssertEqual(panel?.groups.map(\.title), ["Font", "Size", "Line spacing", "Margins"])
+        for (group, option, label) in [(0, 2, "Charter"), (1, 3, "21"), (2, 2, "Loose"), (3, 2, "Wide")] {
+            controller.perform(.panelOption(group, option))
+            XCTAssertEqual(chosen(group), [label])
+        }
+        XCTAssertEqual([settings.font.rawValue, "\(Int(settings.textSize))", settings.spacing.rawValue, settings.margins.rawValue], ["charter", "21", "loose", "wide"])
+        controller.perform(.panelOption(9, 9))
+        controller.perform(.theme(.paper))
+        XCTAssertEqual(panel?.theme, 2)
+
+        controller.perform(.panel(.show))
+        controller.perform(.panelOption(0, 1))
+        XCTAssertEqual(settings.look, .word)
+        controller.perform(.panel(.text))
+        XCTAssertEqual(panel?.section, .menu, "the text's options are for the page")
+    }
+
+    func testThePanelOffersTheDownloadOfTheChosenVoice() throws {
+        var blue = ReadingPanel(section: .voice)
+        blue.blueStatus(.absent, chosen: nil)
+        XCTAssertEqual(blue.status, "The first Blue voice downloads \(Blue.size).")
+        XCTAssertFalse(blue.action)
+        blue.blueStatus(.downloading(0.43), chosen: "blue.michael")
+        XCTAssertEqual(blue.status, "Downloading 43% of \(Blue.size)")
+        blue.blueStatus(.failed("no"), chosen: "blue.michael")
+        XCTAssertTrue(blue.action)
+        XCTAssertEqual(blue.statusCommand, .pickVoice("blue.michael"))
+        let voice = try XCTUnwrap(AppState.shared.voices.voices.first)
+        var pocket = ReadingPanel(section: .voice)
+        pocket.pocketStatus(.downloaded, voice)
+        XCTAssertEqual(pocket.status, "")
+        pocket.pocketStatus(.remote(bytes: voice.bytes), voice)
+        XCTAssertEqual(pocket.statusCommand, .pickVoice(voice.id))
+    }
+
+    /// The commands stay in Swift; the rest is what ui/CONTRACT.md says.
+    func testThePanelsJSON() throws {
+        let made = ReadingPanel(section: .text, title: "Text", groups: [.init(title: "Font", options: [.init(label: "Charter", chosen: true, font: "charter", command: .font(.charter))])])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(made)) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["section", "title", "entries", "tabs", "tab", "line", "groups", "status", "action", "themes", "theme"])
+        XCTAssertEqual(json["section"] as? Int, 4)
+        let option = try XCTUnwrap(((json["groups"] as? [[String: Any]])?.first?["options"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(option.keys), ["label", "chosen", "font"])
     }
 
     func testDroppingTextAndFiles() async throws {

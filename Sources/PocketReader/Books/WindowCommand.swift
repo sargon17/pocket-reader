@@ -21,7 +21,9 @@ enum WindowCommand: Equatable {
     case menu(UInt32, CGPoint, String?)
     case toggleContents
     case chapter(Int)
+    /// A click beside what is open closes it. Esc also goes back from a section of the reading panel to its menu.
     case dismiss
+    case escape
     case dismissNotice
     case previousChapter
     case nextChapter
@@ -35,6 +37,13 @@ enum WindowCommand: Equatable {
     case setTextSize(Double)
     /// A voice id, or `WindowCommand.macVoice`.
     case pickVoice(String)
+    case voiceOff
+    /// The reading panel: open it, or go to one of its sections; an option of the section by its group and place;
+    /// a tab of the voices; the download it offers.
+    case panel(ReadingPanel.Section)
+    case panelOption(Int, Int)
+    case panelTab(Int)
+    case panelStatus
     case credits
     /// Show or hide the sidebar (the toolbar button, ⌃⌘S, View > Show Sidebar).
     case toggleSidebar
@@ -104,6 +113,12 @@ enum WindowCommand: Equatable {
         case PR_EVENT_STATS_STEP: return .statsStep(a < 0 ? -1 : 1)
         case PR_EVENT_STATS_BAR: return .statsBar(Int(a))
         case PR_EVENT_SYNC: return .sync
+        case PR_EVENT_PANEL: return pick(ReadingPanel.Section.allCases, a).map { .panel($0) }
+        case PR_EVENT_PANEL_OPTION: return .panelOption(Int(a), Int(b))
+        case PR_EVENT_PANEL_TAB: return .panelTab(Int(a))
+        case PR_EVENT_PANEL_THEME: return pick(PageTheme.allCases, a).map { .theme($0) }
+        case PR_EVENT_PANEL_STATUS: return .panelStatus
+        case PR_EVENT_CREDITS: return .credits
         default: return nil
         }
     }
@@ -116,7 +131,7 @@ enum WindowCommand: Equatable {
     private static func pick<T>(_ all: [T], _ index: Int64) -> T? { index >= 0 && index < all.count ? all[Int(index)] : nil }
 
     /// The window's keys, as ReaderView.shortcuts and LibraryView had them. Nil: the key goes to Blood.
-    /// `overlayOpen`: the contents panel or the credits show, so Esc closes them. `selection`: what Delete deletes.
+    /// `overlayOpen`: the reading panel, the contents or the credits show, so Esc closes them. `selection`: what Delete deletes.
     static func key(code: UInt16, characters: String?, modifiers: NSEvent.ModifierFlags, overlayOpen: Bool, selection: UUID? = nil) -> WindowCommand? {
         let flags = modifiers.intersection([.command, .option, .control, .shift])
         if flags == [.command, .control] { return characters?.lowercased() == "s" ? .toggleSidebar : nil }
@@ -138,7 +153,7 @@ enum WindowCommand: Equatable {
         }
         guard flags.isEmpty else { return nil }
         switch code {
-        case 53: return overlayOpen ? .dismiss : nil // Esc
+        case 53: return overlayOpen ? .escape : nil // Esc
         case 49: return .togglePlay // Space
         case 123: return .back // ←
         case 124: return .forward // →
@@ -148,40 +163,16 @@ enum WindowCommand: Equatable {
     }
 }
 
-/// One item of a native menu, as plain data: what it says, whether it has the check mark, what it does.
+/// One item of a native menu, as plain data: what it says and what it does.
 struct MenuEntry: Equatable {
     var title: String
-    var checked = false
-    var symbol: String?
-    /// ⌘ and this key, shown in the menu.
-    var key: String?
-    var command: WindowCommand?
-    var submenu: [MenuEntry]?
-
-    static let separator = MenuEntry(title: "-")
-    var isSeparator: Bool { title == "-" && command == nil && submenu == nil }
+    var command: WindowCommand
 
     /// The AppKit menu; picking an item hands its command to `perform`.
     @MainActor static func menu(_ entries: [MenuEntry], perform: @escaping (WindowCommand) -> Void) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        for entry in entries {
-            if entry.isSeparator { menu.addItem(.separator()); continue }
-            let item: NSMenuItem
-            if let command = entry.command {
-                item = MenuAction(entry.title) { perform(command) }
-            } else {
-                item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
-            }
-            item.state = entry.checked ? .on : .off
-            if let symbol = entry.symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
-            if let key = entry.key {
-                item.keyEquivalent = key
-                item.keyEquivalentModifierMask = .command
-            }
-            if let submenu = entry.submenu { item.submenu = Self.menu(submenu, perform: perform) }
-            menu.addItem(item)
-        }
+        for entry in entries { menu.addItem(MenuAction(entry.title) { perform(entry.command) }) }
         return menu
     }
 }

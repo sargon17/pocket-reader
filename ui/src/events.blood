@@ -34,13 +34,19 @@ pub const EVENT_STATS_PERIOD: u32 = 30
 pub const EVENT_STATS_STEP: u32 = 31
 pub const EVENT_STATS_BAR: u32 = 32
 pub const EVENT_SYNC: u32 = 33
+pub const EVENT_PANEL: u32 = 34
+pub const EVENT_PANEL_OPTION: u32 = 35
+pub const EVENT_PANEL_TAB: u32 = 36
+pub const EVENT_PANEL_THEME: u32 = 37
+pub const EVENT_PANEL_STATUS: u32 = 38
+pub const EVENT_CREDITS: u32 = 39
 
-pub const MENU_SPEED: i64 = 1
-pub const MENU_SHOW: i64 = 2
-pub const MENU_OPTIONS: i64 = 3
 pub const MENU_ROW: i64 = 4
 pub const MENU_BACK: i64 = 5
 pub const MENU_FORWARD: i64 = 6
+
+/// The panel's entry with the speeds.
+pub const PANEL_SPEED: i64 = 3
 
 pub const FRAME_DREW: u32 = 1
 pub const FRAME_ANIMATING: u32 = 2
@@ -61,8 +67,8 @@ pub enum Msg {
     ToggleSidebar
     Select(str)
     PlayItem(str)
-    /// A native menu below the control with this id.
-    Menu { menu: i64, id: ui.Id }
+    /// An option of the reading panel.
+    Option { group: u64, option: u64 }
     Chapter(u64)
     Scrub { phase: u8, at: f64 }
 }

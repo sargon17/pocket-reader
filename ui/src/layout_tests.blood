@@ -1,24 +1,22 @@
 namespace pr.layout_tests
 
-test "the bar drops the page label, then the time left, and never the speed" {
-    let last = pr.bar_items(5000.0, "Page 58 of 489", "5 h 10 min left", "1.5×")
-    assert last.page_label && last.time_left
-    let order: Vec<pr.BarItems> = []
-    let w: f32 = 4999.0
-    while w > 300.0 {
-        let now = pr.bar_items(w, "Page 58 of 489", "5 h 10 min left", "1.5×")
-        if now != last { order.push(now); last = now }
-        w -= 4.0
-    }
-    assert order.len() == 2
-    assert order[0] == pr.BarItems { page_label: false, time_left: true }
-    assert order[1] == pr.BarItems { page_label: false, time_left: false }
+test "words go on a new line when they do not fit, and a wide one stands alone" {
+    let widths: Vec<f32> = [100.0, 100.0, 100.0, 500.0, 40.0]
+    let at = pr.flow(widths, 250.0, 20.0, 36.0)
+    assert at[0].x == 0.0 && at[1].x == 120.0 && at[1].y == 0.0
+    assert at[2].x == 0.0 && at[2].y == 36.0
+    assert at[3].x == 0.0 && at[3].y == 72.0
+    assert at[4].y == 108.0
 }
 
-test "at the minimum window the bar fits" {
-    let w = 720.0 - pr.sidebar_width(720.0)
-    assert !pr.bar_items(w, "Page 5,058 of 12,489", "12 h 10 min left", "1.25×").page_label
-    assert pr.text_width("1.25×") <= w / 2.0 - pr.transport_width() / 2.0 - pr.BAR_PAD
+test "the bar's column fits the smallest window and stops growing in a large one" {
+    assert pr.column_width(720.0 - pr.sidebar_width(720.0)) == 452.0
+    assert pr.column_width(1600.0) == 560.0
+}
+
+test "the panel's move starts, eases out and ends" {
+    assert pr.panel_ease(-1.0) < 0.001 && pr.panel_ease(pr.PANEL_MOVE) == 1.0
+    assert pr.panel_ease(pr.PANEL_MOVE / 3.0) > 0.7
 }
 
 test "the sidebar narrows below 860" {
