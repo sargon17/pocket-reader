@@ -2,6 +2,8 @@
 /// chosen one holds. Books lie cover up as on a table; articles are flat posters.
 namespace pr
 
+/// The library's title, and the words under it: condensed, as on the iPhone.
+const TITLE: f32 = 64.0
 const HEADING: f32 = 30.0
 
 /// The small label of the library: monospaced capitals.
@@ -25,8 +27,11 @@ fn word_button_ix(mut v: ui.View<Msg>, p: Pal, i: u64, text: str, chosen: bool, 
 fn home(mut v: ui.View<Msg>, a: App, p: Pal, h: Home) {
     let shelf = a.shelf()
     v.col("home", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: a.header(), right: 0.0, bottom: 0.0 } }) { mut v =>
-        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: (a.page.pane_w - shelf.width) / 2.0, top: 22.0, right: 0.0, bottom: 48.0 } }) { mut v =>
+        v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: (a.page.pane_w - shelf.width) / 2.0, top: 6.0, right: 0.0, bottom: 48.0 } }) { mut v =>
             v.col("column", ui.Box { w: .Fixed(shelf.width), gap: 20.0 }) { mut v =>
+                v.col("title", ui.Box { w: .Fill, h: .Fixed(line_h(TITLE) - 14.0) }) { mut v =>
+                    line(mut v, "text", if h.section == .Stats { "Stats" } else { "Library" }, .Fill, Ink { face: FACE_CONDENSED, size: TITLE, color: p.ink })
+                }
                 v.row("sections", ui.Box { gap: 22.0 }) { mut v =>
                     section_word(mut v, p, "section-books", "Books", 0, h.section == .Books)
                     section_word(mut v, p, "section-articles", "Articles", 1, h.section == .Articles)
@@ -48,7 +53,7 @@ fn home(mut v: ui.View<Msg>, a: App, p: Pal, h: Home) {
 
 fn section_word(mut v: ui.View<Msg>, p: Pal, key: str, text: str, n: i64, chosen: bool) {
     v.row(key, ui.Box { w: .Hug }) { mut v =>
-        line(mut v, "text", text, .Hug, Ink { face: ui.FACE_BOLD, size: HEADING, color: if chosen { p.ink } else { p.tertiary } })
+        line(mut v, "text", text, .Hug, Ink { face: FACE_CONDENSED, size: HEADING, color: if chosen { p.ink } else { p.tertiary } })
     }
     v.on_click(.Number { kind: EVENT_SECTION, a: n })
 }

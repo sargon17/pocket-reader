@@ -102,11 +102,20 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 #define PR_EVENT_STATS_BAR 32u
 /// The sync button of the library's header.
 #define PR_EVENT_SYNC 33u
+/// The reading panel: a = 0 open it on its menu (or go back to the menu), 1 show, 2 voice, 3 speed or
+/// pace, 4 text: open that section. A click on the page above it sends PR_EVENT_DISMISS.
+#define PR_EVENT_PANEL 34u
+/// An option: a = its group, b = its index in the group (`reader.panel.groups`).
+#define PR_EVENT_PANEL_OPTION 35u
+/// A tab of the voices, a colour of the page: a = its index.
+#define PR_EVENT_PANEL_TAB 36u
+#define PR_EVENT_PANEL_THEME 37u
+/// The panel's status line while it is an action: get the chosen voice, or try again.
+#define PR_EVENT_PANEL_STATUS 38u
+/// "Credits" in the panel.
+#define PR_EVENT_CREDITS 39u
 
 /// PR_EVENT_MENU kinds.
-#define PR_MENU_SPEED 1u
-#define PR_MENU_SHOW 2u
-#define PR_MENU_OPTIONS 3u
 /// Right click on a library row (Delete…).
 #define PR_MENU_ROW 4u
 /// Right click on back / forward (previous / next chapter).
@@ -171,7 +180,8 @@ void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_
 /// (and for a handled key equivalent) before acting on the key.
 void pr_ui_show_chrome(PRUi *ui);
 /// Where the control with this key was drawn in the last frame, for VoiceOver: "sidebar-toggle", "paste", "open",
-/// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed", "retry-images", "sync",
+/// "row-<id>", "contents", "voice", "back", "play", "forward", "speed", "panel", "retry-images", "sync",
+/// "panel-back", "panel-entry-<n>", "panel-tab-<n>", "panel-option-<group>-<n>", "panel-status", "panel-theme-<n>", "panel-credits",
 /// "section-books", "section-articles", "section-stats", "continue-play", "tile-<id>", "filter-<n>",
 /// "retry-<id>", "remove-<id>", "period-<n>", "stats-earlier", "stats-later". False when it was not drawn.
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out);

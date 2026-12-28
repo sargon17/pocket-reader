@@ -1,0 +1,190 @@
+/// The reading panel, as on the iPhone: every reading choice over the foot of the page. It opens on a short
+/// menu of big words; each one opens its own options, so there is never much on screen at once. The page fades
+/// out just above it and stays sharp above that, so each change shows at once.
+namespace pr
+
+const PAD_X: f32 = 28.0
+const ENTRY: f32 = 48.0
+const OPTION: f32 = 36.0
+const OPTION_SIZE: f32 = 20.0
+const OPTION_GAP: f32 = 20.0
+const BACK_ROW: f32 = 40.0
+const SEGMENTS: f32 = 30.0
+const GROUP_TITLE: f32 = 17.0
+const GROUP_GAP: f32 = 10.0
+const FOOT: f32 = 74.0
+/// How far above the panel the page starts to go.
+const VEIL: f32 = 130.0
+/// How much of the page always shows, to see what a choice does.
+const PAGE_LEFT: f32 = 110.0
+
+/// A typeface written in itself.
+fn option_face(font: str) -> u8 {
+    if font == "newYork" { FACE_OPTION } else if font == "iowan" { FACE_OPTION + 1 } else if font == "charter" { FACE_OPTION + 2 }
+    else if font == "georgia" { FACE_OPTION + 3 } else if font == "palatino" { FACE_OPTION + 4 }
+    else if font == "sans" { ui.FACE_REGULAR } else { ui.FACE_SEMIBOLD }
+}
+
+fn option_font(o: Choice) -> ui.Font { ui.Font { face: option_face(o.font), size_pt: OPTION_SIZE, explicit_face: true } }
+
+fn option_width(mut v: ui.View<Msg>, o: Choice) -> f32 {
+    std.f32.ceil(v.measure_text(o.label, option_font(o))) + 1.0 + (if o.mark.is_empty() { 0.0 } else { 19.0 })
+}
+
+fn group_spots(mut v: ui.View<Msg>, g: Group, w: f32) -> Vec<Spot> {
+    let widths: Vec<f32> = []
+    for i in 0..g.options.len() { widths.push(option_width(mut v, g.options[i])) }
+    flow(widths, w, OPTION_GAP, OPTION)
+}
+
+fn spots_height(spots: Vec<Spot>) -> f32 { if spots.len() == 0 { 0.0 } else { spots[spots.len() - 1].y + OPTION } }
+
+/// How tall the menu or the options are, before any scrolling.
+fn panel_body_height(mut v: ui.View<Msg>, s: Panel, w: f32) -> f32 {
+    if s.section == 0 { return ENTRY * s.entries.len().to_f32() }
+    let h: f32 = 0.0
+    if s.tabs.len() > 0 { h += SEGMENTS + 10.0 }
+    if !s.line.is_empty() { h += GROUP_TITLE + 4.0 }
+    for i in 0..s.groups.len() {
+        if !s.groups[i].title.is_empty() { h += GROUP_TITLE }
+        h += spots_height(group_spots(mut v, s.groups[i], w)) + GROUP_GAP
+    }
+    if !s.status.is_empty() { h += 30.0 }
+    h
+}
+
+/// One line of text that gets stronger while the pointer is over the control it is in.
+fn live_line(mut v: ui.View<Msg>, key: str, text: str, w: ui.Sizing, h: f32, font: ui.Font, color: ui.Color, hover: ui.Color) {
+    let st = v.style(ui.Style { color: .Some(color), hover_color: .Some(hover), inherit_hover: true, font })
+    v.text_box(key, text, w, .Fixed(h), st)
+}
+
+pub fn panel(mut v: ui.View<Msg>, a: App, p: Pal, s: Panel) {
+    let w = column_width(a.page.pane_w)
+    let head: f32 = if s.section == 0 { 0.0 } else { BACK_ROW }
+    let body = panel_body_height(mut v, s, w)
+    // In a low window the options scroll, so that some of the page still shows; the way back and the page colours stay.
+    let room = fmax(a.vh - a.header() - PAGE_LEFT - head - FOOT, 80.0)
+    let shown = fmin(body, room)
+    let height = v.spring("panel-height", head + shown + FOOT, ui.motion.Token { enter: ui.motion.Spring { duration: 0.3, bounce: 0.0 }, exit: ui.motion.Spring { duration: 0.3, bounce: 0.0 } })
+    let k = a.panel_share()
+    let (dx, swap) = a.panel_swap()
+    let over = v.style(ui.Style { overlay: true })
+    let place = v.style(ui.Style { opacity: k })
+    let veil = v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.page.with_alpha(0.0), to: p.page, vertical: true }) })
+    let sheet = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(p.page), clip_children: true, opacity: k })
+    v.stack("panel", ui.Box { style: over, w: .Fill, h: .Fill }) { mut v =>
+        scrim(mut v, ui.Color.clear())
+        v.col("place", ui.Box { style: place, w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: a.sidebar(), top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+            v.rect("veil", ui.Box { style: veil, w: .Fill, h: .Fixed(fmin(VEIL, a.vh - a.header() - height)) })
+            // The whole panel comes up as one, never row by row: it opens many times a day.
+            v.col("sheet", ui.Box { style: sheet, w: .Fill, h: .Fixed(height), align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 16.0 * (1.0 - k), right: 0.0, bottom: 0.0 } }) { mut v =>
+                let moving = v.style(ui.Style { opacity: swap })
+                v.col("column", ui.Box { style: moving, w: .Fixed(w + 2.0 * PAD_X), h: .Fixed(head + shown), pad: ui.Insets { left: PAD_X + dx, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    if s.section != 0 { back_row(mut v, p, s.title) }
+                    if body > shown {
+                        v.scroll("scroll", ui.Box { w: .Fixed(w), h: .Fixed(shown) }) { mut v => panel_body(mut v, a, p, s, w, body) }
+                    } else {
+                        v.col("scroll", ui.Box { w: .Fixed(w), h: .Fixed(shown) }) { mut v => panel_body(mut v, a, p, s, w, body) }
+                    }
+                }
+                v.row("foot", ui.Box { w: .Fixed(w), h: .Fixed(FOOT), align: .Center, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 4.0 } }) { mut v =>
+                    segments(mut v, p, "themes", s.themes, s.theme, EVENT_PANEL_THEME)
+                    v.spacer("space", .Fill, .Fixed(1.0))
+                    let quiet = v.style(ui.Style { pressed_opacity: .Some(0.7) })
+                    v.row("credits", ui.Box { style: quiet, w: .Hug, h: .Fixed(SEGMENTS), align: .Center }) { mut v =>
+                        live_line(mut v, "text", "Credits", .Hug, line_h(13.0), ui.Font { face: ui.FACE_MEDIUM, size_pt: 13.0, explicit_face: true }, p.secondary, p.ink)
+                    }
+                    v.on_click(.Plain(EVENT_CREDITS))
+                }
+            }
+            v.on_click(.Nothing)
+        }
+    }
+}
+
+fn back_row(mut v: ui.View<Msg>, p: Pal, title: str) {
+    let st = v.style(ui.Style { pressed_opacity: .Some(0.7) })
+    v.row("back", ui.Box { style: st, w: .Hug, h: .Fixed(BACK_ROW), gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { mut v =>
+        v.system_symbol("glyph", "chevron.backward", 12.0, 13.0, 2, .Color { color: p.secondary })
+        live_line(mut v, "title", title, .Hug, line_h(15.0), ui.Font { face: ui.FACE_SEMIBOLD, size_pt: 15.0, explicit_face: true }, p.secondary, p.ink)
+    }
+    v.on_click(.Number { kind: EVENT_PANEL, a: 0 })
+}
+
+fn panel_body(mut v: ui.View<Msg>, a: App, p: Pal, s: Panel, w: f32, h: f32) {
+    v.col("body", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        if s.section == 0 {
+            for i in 0..s.entries.len() { entry(mut v, p, s.entries[i], i) }
+            return
+        }
+        if s.tabs.len() > 0 {
+            v.row("tab-row", ui.Box { w: .Fill, h: .Fixed(SEGMENTS + 10.0) }) { mut v => segments(mut v, p, "tabs", s.tabs, s.tab, EVENT_PANEL_TAB) }
+        }
+        let small = Ink { face: ui.FACE_REGULAR, size: 12.0, color: p.secondary }
+        if !s.line.is_empty() { v.col("line-row", ui.Box { w: .Fill, h: .Fixed(GROUP_TITLE + 4.0) }) { mut v => line(mut v, "line", s.line, .Fill, small) } }
+        for i in 0..s.groups.len() { group(mut v, a, p, s.groups[i], i, w) }
+        if !s.status.is_empty() {
+            let st = v.style(ui.Style { pressed_opacity: .Some(0.7) })
+            v.row("status", ui.Box { style: st, w: .Hug, h: .Fixed(30.0), gap: 6.0, align: .Center }) { mut v =>
+                if s.action { v.system_symbol("glyph", "arrow.down.circle", 15.0, 13.0, 1, .Color { color: p.label }) }
+                line(mut v, "text", s.status, .Hug, Ink { face: if s.action { ui.FACE_MEDIUM } else { ui.FACE_TABULAR_MONO }, size: 12.0, color: if s.action { p.label } else { p.secondary } })
+            }
+            if s.action { v.on_click(.Plain(EVENT_PANEL_STATUS)) }
+        }
+    }
+}
+
+/// "Voice ........ Michael": a click opens its options.
+fn entry(mut v: ui.View<Msg>, p: Pal, n: Number, i: u64) {
+    let st = v.style(ui.Style { pressed_opacity: .Some(0.7) })
+    v.row_ix(i, ui.Box { style: st, w: .Fill, h: .Fixed(ENTRY), gap: 12.0, align: .Center }) { mut v =>
+        line(mut v, "title", n.label, .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 27.0, color: p.ink })
+        live_line(mut v, "value", n.value, .Hug, line_h(16.0), ui.Font { face: ui.FACE_REGULAR, size_pt: 16.0, explicit_face: true }, p.secondary, p.ink)
+    }
+    v.on_click(.Number { kind: EVENT_PANEL, a: i.to_i64() + 1 })
+}
+
+/// Big words that wrap onto more lines when they do not fit. The chosen one has the colour of the word being read.
+fn group(mut v: ui.View<Msg>, a: App, p: Pal, g: Group, n: u64, w: f32) {
+    let spots = group_spots(mut v, g, w)
+    let title: f32 = if g.title.is_empty() { 0.0 } else { GROUP_TITLE }
+    let rest = faded(p.surface, p.ink, if a.page.shade.high_contrast { 0.75 } else { 0.5 })
+    v.col_at("group", n, ui.Box { w: .Fill, h: .Fixed(title + spots_height(spots) + GROUP_GAP) }) { mut v =>
+        if title > 0.0 { v.col("title-row", ui.Box { w: .Fill, h: .Fixed(title) }) { mut v => line(mut v, "title", g.title, .Fill, Ink { face: ui.FACE_REGULAR, size: 12.0, color: p.secondary }) } }
+        v.stack("options", ui.Box { w: .Fill, h: .Fixed(spots_height(spots)) }) { mut v =>
+            for i in 0..spots.len() {
+                let at = spots[i]
+                let o = g.options[i]
+                v.col_ix(i, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    let st = v.style(ui.Style { pressed_opacity: .Some(0.7) })
+                    let ink = if o.chosen { p.accent } else { rest }
+                    // Palatino stands high in its line.
+                    v.row("option", ui.Box { style: st, w: .Fixed(at.w), h: .Fixed(OPTION), gap: 5.0, align: .Center, pad: ui.Insets { left: 0.0, top: if o.font == "palatino" { 4.0 } else { 0.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        live_line(mut v, "label", o.label, .Hug, line_h(OPTION_SIZE), option_font(o), ink, if o.chosen { p.accent } else { p.ink })
+                        if o.mark == "busy" { spinner(mut v, a, 13.0, ink) } else if !o.mark.is_empty() { v.system_symbol("mark", "arrow.down.circle", 13.0, 12.0, 2, .Color { color: ink }) }
+                    }
+                    v.on_click(.Option { group: n, option: i })
+                }
+            }
+        }
+    }
+}
+
+/// A few short words in one capsule, one of them chosen.
+fn segments(mut v: ui.View<Msg>, p: Pal, key: str, names: Vec<str>, chosen: u64, kind: u32) {
+    let back = v.style(ui.Style { radius: SEGMENTS / 2.0, bg: .Some(p.fill(if p.dark { 0.13 } else { 0.08 })) })
+    v.row(key, ui.Box { style: back, w: .Hug, h: .Fixed(SEGMENTS), pad: ui.Insets.all(2.0) }) { mut v =>
+        for i in 0..names.len() {
+            let on = i == chosen
+            let st = v.style(ui.Style {
+                radius: SEGMENTS / 2.0 - 2.0, bg: if on { .Some(if p.dark { p.fill(0.36) } else { grey(255, 1.0) }) } else { .None }
+                shadow_blur: if on && !p.dark { 4.0 } else { 0.0 }, shadow_dy: if on && !p.dark { 1.0 } else { 0.0 }, shadow_alpha: if on && !p.dark { 0.12 } else { 0.0 }
+            })
+            v.row_ix(i, ui.Box { style: st, w: .Hug, h: .Fill, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
+                live_line(mut v, "text", names[i], .Hug, line_h(12.5), ui.Font { face: ui.FACE_MEDIUM, size_pt: 12.5, explicit_face: true }, if on { p.ink } else { p.label }, p.ink)
+            }
+            v.on_click(.Number { kind, a: i.to_i64() })
+        }
+    }
+}

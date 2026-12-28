@@ -65,8 +65,10 @@ pub struct App {
     pub swallow: bool = false
     pub arts: Arts = Arts {}
     pub out: Vec<Out> = []
-    /// A menu asked for in this input: its place is looked up in the drawn frame.
-    pub menu: Option<(i64, ui.Id)>
+    /// When the reading panel opened, and when it last went to its options (1) or back (-1).
+    pub panel_opened: f64 = -10.0
+    pub panel_turned: f64 = -10.0
+    pub panel_way: f32 = 1.0
     /// The contents panel just opened on this chapter: scroll its list there.
     pub show_chapter: Option<u64>
     /// The view must be built again.
@@ -77,7 +79,7 @@ pub fn App.new(w: f32, h: f32, scale: f32, dark: bool) -> App {
     let tone = Tone { text: ui.Color.srgb(0, 0, 0, 0.85), accent: ui.Color.srgb(194, 64, 13, 1.0), background: ui.Color.srgb(255, 255, 255, 1.0), dark }
     let a = App {
         page: Page.new(), model: Model.empty(), scale, tone, paper: tone
-        scrub: .None, menu: .None, show_chapter: .None
+        scrub: .None, show_chapter: .None
     }
     a.set_viewport(w, h)
     a
@@ -106,6 +108,35 @@ pub fn App.emit_text(mut a: App, kind: u32, x: i64, y: i64, text: str) { a.out.p
 
 fn model_follows(m: Model) -> bool { if m.reader is .Some(r) { r.follows } else { true } }
 fn model_open(m: Model) -> bool { if m.reader is .Some(r) { r.contents.open } else { false } }
+/// The section of the reading panel, or -1 while it is closed.
+fn model_panel(m: Model) -> i64 {
+    if m.reader is .Some(r) && r.panel is .Some(s) { s.section.to_i64() } else { -1 }
+}
+
+pub fn App.panel_open(a: App) -> bool { model_panel(a.model) >= 0 }
+
+/// How far the panel has come up.
+pub fn App.panel_share(a: App) -> f32 { if a.page.reduce_motion { 1.0 } else { panel_ease(a.now - a.panel_opened) } }
+
+/// The options come in from the right and the menu from the left: how far off it is, and its opacity.
+pub fn App.panel_swap(a: App) -> (f32, f32) {
+    let k = panel_ease(a.now - a.panel_turned)
+    (if a.page.reduce_motion { 0.0 } else { a.panel_way * PANEL_SLIDE * (1.0 - k) }, k)
+}
+
+pub fn App.panel_moving(a: App) -> bool {
+    a.panel_open() && (a.now - a.panel_opened < PANEL_MOVE || a.now - a.panel_turned < PANEL_MOVE)
+}
+
+/// Something turns on screen: a text on its way in, a voice that gets ready or downloads.
+pub fn App.spins(a: App) -> bool {
+    if a.model.importing { return true }
+    let .Some(r) = a.model.reader else { return false }
+    if r.loading { return true }
+    let .Some(s) = r.panel else { return false }
+    for i in 0..s.groups.len() { for k in 0..s.groups[i].options.len() { if s.groups[i].options[k].mark == "busy" { return true } } }
+    false
+}
 
 /// Takes Swift's new state. `reader.follows` is the one source of truth: when Swift changes it, the
 /// page follows suit; a state built before Swift saw a hand scroll changes nothing.
@@ -113,6 +144,13 @@ pub fn App.apply(mut a: App, move m: Model) {
     let was = model_follows(a.model)
     let follows = model_follows(m)
     let opened = !model_open(a.model) && model_open(m)
+    let panel_was = model_panel(a.model)
+    let panel_is = model_panel(m)
+    if panel_is >= 0 && panel_was < 0 { a.panel_opened = a.now }
+    if panel_is >= 0 && panel_was >= 0 && panel_is != panel_was {
+        a.panel_turned = a.now
+        a.panel_way = if panel_is > 0 { 1.0 } else { -1.0 }
+    }
     a.model = move m
     a.dirty = true
     if opened && a.model.reader is .Some(r) {
@@ -138,7 +176,7 @@ pub fn App.apply(mut a: App, move m: Model) {
 /// it, and the point is in its pane above the control bar (to the bottom while it is hidden).
 pub fn App.page_hit(a: App, x: f32, y: f32) -> bool {
     let .Some(r) = a.model.reader else { return false }
-    if !r.loaded || r.look != .Page || r.contents.open || a.model.credits is .Some(_) { return false }
+    if !r.loaded || r.look != .Page || r.contents.open || a.panel_open() || a.model.credits is .Some(_) { return false }
     let bar: f32 = if a.chrome.hit { BAR_H } else { 0.0 }
     x >= a.vw - a.page.pane_w && y >= a.header() && y < a.vh - bar
 }
@@ -158,7 +196,7 @@ pub fn App.hand_scroll(mut a: App, x: f32, y: f32, dx: f32, dy: f32) {
 /// What keeps the header and the control bar on screen.
 pub fn App.held(a: App) -> bool {
     let .Some(r) = a.model.reader else { return true }
-    !r.playing || !r.loaded || r.contents.open || a.model.credits is .Some(_) || a.model.chrome_held || a.model.importing
+    !r.playing || !r.loaded || r.contents.open || a.panel_open() || a.model.credits is .Some(_) || a.model.chrome_held || a.model.importing
         || r.notice is .Some(_) || (r.look == .Page && !r.follows) || a.scrub is .Some(_) || a.chrome.in_zone
 }
 
@@ -197,7 +235,7 @@ pub fn App.on(mut a: App, move msg: Msg) {
         }
         .Select(id) => a.emit_text(EVENT_SELECT, 0, 0, id)
         .PlayItem(id) => a.emit_text(EVENT_PLAY_ITEM, 0, 0, id)
-        .Menu { menu, id } => { a.menu = .Some((menu, id)) }
+        .Option { group, option } => a.emit(EVENT_PANEL_OPTION, group.to_i64(), option.to_i64())
         .Chapter(i) => a.emit(EVENT_CHAPTER, i.to_i64(), 0)
         .Scrub { phase, at } => {
             if phase == SCRUB_DOWN { a.scrub_ended = false }

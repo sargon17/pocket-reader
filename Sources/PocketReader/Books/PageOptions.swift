@@ -15,7 +15,14 @@ enum PageTheme: String, CaseIterable, Identifiable {
         }
     }
     var text: NSColor { self == .paper ? NSColor(srgbRed: 0.22, green: 0.17, blue: 0.11, alpha: 1) : .labelColor }
-    var background: NSColor { self == .paper ? NSColor(srgbRed: 0.96, green: 0.93, blue: 0.86, alpha: 1) : .textBackgroundColor }
+    var background: NSColor {
+        switch self {
+        case .auto: .paper
+        case .light: .white
+        case .paper: NSColor(srgbRed: 0.96, green: 0.93, blue: 0.86, alpha: 1)
+        case .dark: .black
+        }
+    }
 }
 
 /// Typefaces for long reading that every Mac has.

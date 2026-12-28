@@ -1,5 +1,5 @@
 /// Focus while listening: the reader's header and control bar fade out while it plays and nobody
-/// touches the window, and only a thin progress line stays. Time is plain
+/// touches the window, and only the page number stays. Time is plain
 /// seconds on one clock the caller picks, so the tests need no waiting.
 namespace pr
 
@@ -7,7 +7,7 @@ pub const IDLE: f64 = 2.0
 pub const SHOW: f64 = 0.15
 pub const HIDE: f64 = 0.3
 pub const TOP_ZONE: f32 = 52.0
-pub const BOTTOM_ZONE: f32 = 96.0
+pub const BOTTOM_ZONE: f32 = 144.0
 /// Below this opacity the chrome takes no clicks: they go to the page.
 pub const HIT: f32 = 0.5
 
@@ -134,4 +134,14 @@ pub fn Slide.go(mut s: Slide, shown: bool, now: f64, slide: bool) {
     s.from = if slide { s.at(now) } else { to }
     s.to = to
     s.start = now
+}
+
+/// How long the reading panel takes to come up, and to go from its menu to the options and back.
+pub const PANEL_MOVE: f64 = 0.28
+pub const PANEL_SLIDE: f32 = 28.0
+
+/// How far along a move of the panel is, 0 to 1, `since` its start.
+pub fn panel_ease(since: f64) -> f32 {
+    if since >= PANEL_MOVE { return 1.0 }
+    cubic_bezier(0.23, 1.0, 0.32, 1.0, if since < 0.0 { 0.0 } else { since / PANEL_MOVE }).to_f32()
 }

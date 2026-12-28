@@ -1,14 +1,10 @@
 /// Sizes and the responsive rules of the window (ui/CONTRACT.md).
 namespace pr
 
-pub const BAR_H: f32 = 80.0
+pub const BAR_H: f32 = 138.0
 pub const MIN_HEADER: f32 = 44.0
 pub const BUTTON: f32 = 28.0
-pub const PLAY: f32 = 36.0
-pub const TRANSPORT_GAP: f32 = 20.0
-pub const BAR_PAD: f32 = 20.0
-/// One character of the bar's 13 pt monospaced-digit text, rounded up so an estimate is never short.
-pub const CHAR_W: f32 = 7.6
+pub const PLAY: f32 = 50.0
 
 pub fn fmin(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
 pub fn fmax(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
@@ -17,8 +13,29 @@ pub fn fclamp(x: f32, lo: f32, hi: f32) -> f32 { fmax(lo, fmin(x, hi)) }
 /// The sidebar is 260 pt wide, and 220 pt below 860 pt of window width.
 pub fn sidebar_width(window_w: f32) -> f32 { if window_w < 860.0 { 220.0 } else { 260.0 } }
 
-/// The transport: voice, back, play, forward, show.
-pub fn transport_width() -> f32 { BUTTON * 4.0 + PLAY + TRANSPORT_GAP * 4.0 }
+/// The control bar and the reading panel stand in one column in the middle of the pane, so one takes the
+/// other's place.
+pub fn column_width(pane_w: f32) -> f32 { fmin(pane_w - 48.0, 560.0) }
+
+/// Where one word of a wrapping list stands.
+@derive(Copy)
+pub struct Spot { pub x: f32, pub y: f32, pub w: f32 }
+
+/// Words of these widths from left to right, with a new line `h` lower when one does not fit in `room`.
+pub fn flow(widths: Vec<f32>, room: f32, gap: f32, h: f32) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    for i in 0..widths.len() {
+        if x > 0.0 && x + widths[i] > room {
+            x = 0.0
+            y += h
+        }
+        out.push(Spot { x, y, w: widths[i] })
+        x += widths[i] + gap
+    }
+    out
+}
 
 pub fn char_count(s: str) -> u64 {
     let n: u64 = 0
@@ -28,21 +45,6 @@ pub fn char_count(s: str) -> u64 {
         n += 1
     }
     n
-}
-
-pub fn text_width(s: str) -> f32 { char_count(s).to_f32() * CHAR_W }
-
-/// Which of the bar's droppable labels fit. From narrow to wide, the page label goes first, then
-/// the time left; the transport and the speed always show.
-@derive(Copy, Eq, Show)
-pub struct BarItems { pub page_label: bool, pub time_left: bool }
-
-pub fn bar_items(pane_w: f32, page_label: str, time_left: str, speed: str) -> BarItems {
-    let side = pane_w / 2.0 - transport_width() / 2.0 - BAR_PAD - 16.0
-    let right = text_width(speed) + 12.0 + text_width(time_left)
-    let time = !time_left.is_empty() && right <= side
-    let page = time && !page_label.is_empty() && text_width(page_label) <= side && right + 48.0 <= side
-    BarItems { page_label: page, time_left: time }
 }
 
 /// A menu's anchor packed as the header says: `(x << 32) | (y & 0xffffffff)`, whole points.

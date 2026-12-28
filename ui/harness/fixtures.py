@@ -28,9 +28,21 @@ STATS = {
     "bars": [bar("M", 12), bar("T", 0), bar("W", 61), bar("T", 33), bar("F", 42, True), bar("S", 0), bar("S", 0)],
     "totals": N(time="2 h 28 min", pages="71", days_read="4 of 5"), "texts": N(**{"Pride_and_Prejudice": "1 h 50 min", "Bread": "38 min"}), "textsEmpty": "Nothing read in this week.",
     "all": N(time="31 h", pages="902", books_finished="3", pages_an_hour="29")}
+THEMES = {"themes": ["Auto", "Light", "Paper", "Dark"], "theme": 0}
+opts = lambda chosen, *labels, **k: [{"label": l, "chosen": i == chosen, **{n: v[i] for n, v in k.items()}} for i, l in enumerate(labels)]
+PANEL = R(panel=THEMES | {"section": 0, "entries": [{"label": l, "value": v} for l, v in (("Show", "Page"), ("Voice", "Michael"), ("Speed", "1.5×"), ("Text", "New York, 19"))]})
+VOICE = R(panel=THEMES | {"section": 2, "title": "Voice", "tabs": ["Blue", "Pocket"], "tab": 1, "line": "AI voices that work offline.", "status": "Get Michael · 88 MB", "action": True,
+    "groups": [{"options": opts(3, "Off", "Heart", "Bella", "Michael", "Emma", "George", "Nicole", "Alice", "Lewis", "Samantha",
+                                mark=["", "", "", "download", "busy", "download", "", "", "", ""])}]})
+TEXT = R(panel=THEMES | {"section": 4, "title": "Text", "groups": [
+    {"title": "Font", "options": opts(0, "New York", "Iowan", "Charter", "Georgia", "Palatino", "SF Pro", font=["newYork", "iowan", "charter", "georgia", "palatino", "sans"])},
+    {"title": "Size", "options": opts(2, *"15 17 19 21 24 28 32".split())},
+    {"title": "Line spacing", "options": opts(1, "Tight", "Normal", "Loose")}, {"title": "Margins", "options": opts(1, "Narrow", "Normal", "Wide")}]})
 PATCHES = {
+    "panel": PANEL, "panel-voice": VOICE, "panel-text": TEXT,
+    "panel-speed": R(panel=THEMES | {"section": 3, "title": "Speed", "groups": [{"options": opts(2, "0.75×", "1×", "1.5×", "1.75×", "2×", "2.5×", "3×")}]}),
     "reading": {}, "playing": R(playing=True), "nosidebar": {"sidebarShown": False}, "scrolled": R(follows=False),
-    "loading": R(loaded=False, loading=True), "notice": R(notice="This voice isn’t installed. Pick another one in Options."),
+    "loading": R(loaded=False, loading=True), "notice": R(notice="This voice isn’t installed. Pick another one in Voice."),
     "word": R(look="word", playing=True),
     "longword": R(look="word", word="incomprehensibilities", before="incom", letter="p", after="rehensibilities"),
     "cover-paused": R(look="cover"), "cover-playing": R(look="cover", playing=True),

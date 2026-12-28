@@ -53,7 +53,7 @@ final class WindowController {
 
     convenience init() { self.init(books: .shared, settings: .shared, app: .shared) }
 
-    var overlayOpen: Bool { local.contentsOpen || local.creditsOpen }
+    var overlayOpen: Bool { local.contentsOpen || local.creditsOpen || local.panel != nil }
 
     func setDropTarget(_ on: Bool) { local.dropTarget = on }
 
@@ -68,10 +68,18 @@ final class WindowController {
     func setWindowHeld(_ held: Bool) { local.windowHeld = held }
 
     func state() -> WindowState {
-        WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
+        var state = WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
                          settings: settings, view: local, credits: Credits.text,
                          queue: ArticleQueue(pending: books.pending, errors: books.articleErrors, isFetching: books.isFetching),
                          cover: coverPath, picture: picturePath, sync: books.sync.map(SyncMark.init))
+        state.reader?.panel = panel()
+        return state
+    }
+
+    /// The reading panel as it shows now.
+    private func panel() -> ReadingPanel? {
+        guard books.reader != nil, let section = local.panel else { return nil }
+        return .make(section, blue: local.blueTab, settings: settings, app: app)
     }
 
     private func picturePath(_ item: LibraryItem) -> String? {
@@ -112,6 +120,7 @@ final class WindowController {
         if books.generation != openedBook {
             openedBook = books.generation
             local.contentsOpen = false
+            local.panel = nil
             local.scrubbing = nil
             let play = playOnOpen
             playOnOpen = false
@@ -159,15 +168,29 @@ final class WindowController {
         case .backToWord: reader?.followsWord = true
         case .menu(let kind, let point, let id):
             if let entries = menu(kind, id: id), !entries.isEmpty { presenter?.showMenu(entries, at: point) }
-        case .toggleContents: if reader != nil { local.contentsOpen.toggle() }
+        case .toggleContents: 
+            guard reader != nil else { return }
+            local.contentsOpen.toggle()
+            local.panel = nil
         case .chapter(let index):
             if let reader, reader.chapters.indices.contains(index) {
                 perform(.jump(reader.chapters[index].start))
                 local.contentsOpen = false
             }
         case .dismiss:
-            local.contentsOpen = false
-            local.creditsOpen = false
+            // The credits lie over the reading panel, which stays.
+            if local.creditsOpen { local.creditsOpen = false } else { (local.contentsOpen, local.panel) = (false, nil) }
+        case .escape: if !local.creditsOpen, let section = local.panel, section != .menu { local.panel = .menu } else { perform(.dismiss) }
+        case .panel(let section):
+            guard reader != nil else { return }
+            if section == .voice { local.blueTab = !settings.systemVoice && Blue.isBlue(app.voice) }
+            (local.panel, local.contentsOpen) = (section, false)
+        case .panelOption(let group, let option):
+            if let groups = panel()?.groups, groups.indices.contains(group), groups[group].options.indices.contains(option) {
+                perform(groups[group].options[option].command)
+            }
+        case .panelTab(let tab): local.blueTab = tab == 0
+        case .panelStatus: if let command = panel()?.statusCommand { perform(command) }
         case .dismissNotice: reader?.message = nil
         case .previousChapter: if let chapter = reader?.previousChapter { perform(.jump(chapter.start)) }
         case .nextChapter: if let chapter = reader?.nextChapter { perform(.jump(chapter.start)) }
@@ -187,14 +210,18 @@ final class WindowController {
         case .pickVoice(let id):
             // A voice that is not on this Mac downloads; Michael reads until it is here.
             if id == WindowCommand.macVoice {
-                settings.systemVoice = true
+                (settings.systemVoice, settings.voiceOn) = (true, true)
                 reader?.restart()
             } else {
                 app.selectVoice(id) { [settings, books] in
-                    settings.systemVoice = false
+                    (settings.systemVoice, settings.voiceOn) = (false, true)
                     books.reader?.restart()
                 }
             }
+        case .voiceOff:
+            guard settings.voiceOn else { return }
+            settings.voiceOn = false
+            reader?.restart()
         case .credits: local.creditsOpen = true
         case .toggleSidebar: settings.sidebarShown.toggle()
         case .note(let i, let point):
@@ -243,36 +270,10 @@ final class WindowController {
 
     // MARK: Menus
 
-    /// The items of a native menu (`PR_MENU_*`), as ReaderView and LibraryView had them. Nil: no menu.
+    /// The items of a native menu (`PR_MENU_*`). Nil: no menu.
     func menu(_ kind: UInt32, id: String?) -> [MenuEntry]? {
         let reader = books.reader
         switch kind {
-        case PR_MENU_SPEED: // the voice has a speed, words without the voice have a pace
-            if settings.voiceOn {
-                return ReadingSettings.rates.map { MenuEntry(title: WindowState.times($0), checked: settings.rate == $0, command: .setRate($0)) }
-            }
-            return ReadingSettings.paces.map { MenuEntry(title: "\(Int($0)) words a minute", checked: settings.pace == $0, command: .setPace($0)) }
-        case PR_MENU_SHOW:
-            return Look.allCases.enumerated().map { i, look in
-                MenuEntry(title: look.label, checked: settings.look == look, symbol: look.symbol, key: "\(i + 1)", command: .look(look))
-            }
-        case PR_MENU_OPTIONS:
-            let current = settings.systemVoice ? WindowCommand.macVoice : app.voice
-            let voices = app.voices.voices.map {
-                MenuEntry(title: "\($0.name) · \(app.voices.availability(of: $0).label)", checked: current == $0.id, command: .pickVoice($0.id))
-            } + [.separator,
-                 MenuEntry(title: app.blue.menuTitle, checked: Blue.isBlue(current), submenu: Blue.voices.map {
-                     MenuEntry(title: Blue.shortName($0), checked: current == $0, command: .pickVoice($0))
-                 }),
-                 .separator, MenuEntry(title: "Mac Voice", checked: current == WindowCommand.macVoice, command: .pickVoice(WindowCommand.macVoice))]
-            let sizes = ReadingSettings.sizes.map { MenuEntry(title: "\(Int($0)) pt", checked: settings.textSize == $0, command: .setTextSize($0)) }
-            return [MenuEntry(title: "Voice", submenu: voices), .separator,
-                    MenuEntry(title: "Page Colour", submenu: PageTheme.allCases.map { MenuEntry(title: $0.label, checked: settings.theme == $0, command: .theme($0)) }),
-                    MenuEntry(title: "Font", submenu: PageFont.allCases.map { MenuEntry(title: $0.label, checked: settings.font == $0, command: .font($0)) }),
-                    MenuEntry(title: "Text Size", submenu: sizes),
-                    MenuEntry(title: "Line Spacing", submenu: PageSpacing.allCases.map { MenuEntry(title: $0.label, checked: settings.spacing == $0, command: .spacing($0)) }),
-                    MenuEntry(title: "Margins", submenu: PageMargins.allCases.map { MenuEntry(title: $0.label, checked: settings.margins == $0, command: .margins($0)) }), .separator,
-                    MenuEntry(title: "Credits…", command: .credits)]
         case PR_MENU_ROW:
             guard let item = id.flatMap(UUID.init(uuidString:)).flatMap(books.library.item) else { return nil }
             return [MenuEntry(title: "Delete…", command: .confirmDelete(item.id))]

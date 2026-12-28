@@ -1,5 +1,5 @@
 /// The whole window: the sidebar, the empty state, the reader (header, page, one word, cover,
-/// control bar, capsules) and what goes over them (contents, credits, importing, drop highlight).
+/// control bar, capsules) and what goes over them (reading panel, contents, credits, importing, drop highlight).
 /// Everything shown comes from `App`; every click is a `Msg`.
 ///
 /// `pkg/ui` blurs only under its overlay layer, so the header, the capsules, the bar and everything
@@ -11,6 +11,10 @@ pub const FACE_WORD: u8 = 18
 /// The page's typeface: regular, bold, italic, bold italic. And the monospaced bold.
 pub const FACE_PAGE: u8 = 24
 pub const FACE_MONO_BOLD: u8 = 21
+/// Bold and condensed, for the library's titles and numbers, as on the iPhone.
+pub const FACE_CONDENSED: u8 = 19
+/// The typefaces the reading panel offers, from here on.
+pub const FACE_OPTION: u8 = 32
 
 /// The colours of the window's chrome, made from the text colour Swift sends and the appearance.
 @derive(Copy)
@@ -25,7 +29,6 @@ struct Pal {
     hover: ui.Color
     control: ui.Color
     selected: ui.Color
-    bar: ui.Color
     panel: ui.Color
     scrim: ui.Color
     accent: ui.Color
@@ -50,14 +53,13 @@ fn Pal.on(a: App, tone: Tone, surface: ui.Color) -> Pal {
         surface
         ink: t.with_alpha(1.0)
         label: if high { t.with_alpha(1.0) } else { over(surface, t) }
-        secondary: faded(surface, t, if high { 0.9 } else { 0.62 })
-        tertiary: faded(surface, t, if high { 0.7 } else { 0.38 })
+        secondary: faded(surface, t, if high { 0.9 } else { 0.68 })
+        tertiary: faded(surface, t, if high { 0.7 } else { 0.48 })
         separator: over(surface, t.with_alpha(if high { 0.4 } else { 0.12 }))
         hover: over(surface, t.with_alpha(0.07))
         control: over(surface, if d { grey(255, 0.1) } else { grey(0, 0.055) })
         selected: over(surface, if d { grey(255, 0.1) } else { grey(0, 0.075) })
-        bar: tone.background.with_alpha(if d { 0.8 } else { 0.78 })
-        panel: if d { ui.Color.srgb(44, 44, 46, 1.0) } else { ui.Color.srgb(252, 252, 253, 1.0) }
+        panel: over(tone.background, grey(255, if d { 0.1 } else { 0.6 }))
         // 0.45 and 0.25 in sRGB, as the linear blend needs them.
         scrim: grey(0, if d { 0.73 } else { 0.48 })
     }
@@ -68,7 +70,8 @@ fn faded(surface: ui.Color, text: ui.Color, k: f32) -> ui.Color { over(surface, 
 /// The text's colour at strength `k`, for fills.
 fn Pal.fill(p: Pal, k: f32) -> ui.Color { over(p.surface, p.ink.with_alpha(k)) }
 
-fn sidebar_color(dark: bool) -> ui.Color { if dark { ui.Color.srgb(38, 38, 40, 1.0) } else { ui.Color.srgb(242, 242, 244, 1.0) } }
+/// The window's paper, one shade off.
+fn sidebar_color(tone: Tone) -> ui.Color { over(tone.background, if tone.dark { grey(255, 0.045) } else { grey(0, 0.035) }) }
 
 // MARK: Pieces
 
@@ -126,7 +129,7 @@ fn plain(mut v: ui.View<Msg>, bg: ui.Color) -> ui.StyleId { v.style(ui.Style { b
 
 /// A bare glyph button: no chrome until the pointer is over it.
 fn glyph_button(mut v: ui.View<Msg>, p: Pal, key: str, symbol: str, pt: f32, side: f32, color: ui.Color, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 7.0, hover_bg: if on { .Some(p.hover) } else { .None } })
+    let st = v.style(ui.Style { radius: 7.0, hover_bg: if on { .Some(p.hover) } else { .None }, pressed_opacity: .Some(0.7) })
     v.row(key, ui.Box { style: st, w: .Fixed(side), h: .Fixed(side), align: .Center, justify: .Center }) { mut v =>
         v.system_symbol("glyph", symbol, side, pt, 1, .Color { color })
         ()
@@ -195,7 +198,7 @@ fn sidebar_toggle(mut v: ui.View<Msg>, a: App, p: Pal, on: bool) {
 }
 
 fn sidebar(mut v: ui.View<Msg>, a: App, w: f32) {
-    let p = Pal.on(a, a.tone, sidebar_color(a.tone.dark))
+    let p = Pal.on(a, a.tone, sidebar_color(a.tone))
     let st = plain(mut v, p.surface)
     v.row("sidebar", ui.Box { style: st, w: .Fixed(w), h: .Fill }) { mut v =>
         v.col("column", ui.Box { w: .Fixed(w - 0.5), h: .Fill }) { mut v =>
@@ -258,7 +261,7 @@ pub fn view(a: App, mut v: ui.View<Msg>) {
     let tone = if a.model.reader is .Some(_) { a.paper } else { a.tone }
     let p = Pal.on(a, tone, tone.background)
     let q = Pal.on(a, a.tone, a.tone.background)
-    let root = plain(mut v, sidebar_color(a.tone.dark))
+    let root = plain(mut v, sidebar_color(a.tone))
     v.stack("window", ui.Box { style: root, w: .Fill, h: .Fill }) { mut v =>
         let shown = a.sidebar()
         let clip = v.style(ui.Style { clip_children: true })
@@ -272,6 +275,7 @@ pub fn view(a: App, mut v: ui.View<Msg>) {
             }
             v.stack("detail", ui.Box { style: paper, w: .Fill, h: .Fill }) { mut v => detail(mut v, a, p) }
         }
+        if a.model.reader is .Some(r) && r.panel is .Some(s) { panel(mut v, a, p, s) }
         if a.model.reader is .Some(r) && r.contents.open { contents(mut v, a, Pal.on(a, tone, p.panel), r) }
         if a.model.importing { importing(mut v, a, Pal.on(a, a.tone, q.panel)) }
         if a.model.credits is .Some(text) { credits(mut v, a, Pal.on(a, a.tone, q.panel), text) }
@@ -301,8 +305,10 @@ fn detail(mut v: ui.View<Msg>, a: App, p: Pal) {
         }
     }
     if a.chrome.opacity > 0.0 { header(mut v, a, p) }
+    // The reading panel takes the bar's place.
+    if a.panel_open() { return }
     capsules(mut v, a, r)
-    if r.loaded { progress_line(mut v, a, p, r.progress) }
+    if r.loaded { quiet_foot(mut v, a, p, r.page_label) }
     if a.chrome.opacity > 0.0 { control_bar(mut v, a, p, r) }
 }
 
@@ -352,8 +358,8 @@ fn page_view(mut v: ui.View<Msg>, a: App, p: Pal) {
                 if y + b.h <= 0.0 || y >= page.pane_h { continue }
                 figure(mut v, a, p, i, b, y)
             }
-            // The text fades out over its top 24 points, where it goes under the header.
-            v.rect("fade", ui.Box { style: fade, w: .Fill, h: .Fixed(24.0) })
+            // The text fades out where it goes under the header, without a line.
+            v.rect("fade", ui.Box { style: fade, w: .Fill, h: .Fixed(44.0) })
         }
     }
 }
@@ -393,27 +399,17 @@ fn bottom_box(mut v: ui.View<Msg>, inset: f32, align: ui.Align) -> ui.Box {
     ui.Box { style: st, w: .Fill, h: .Fill, justify: .End, align, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: inset } }
 }
 
-/// The bars blur what is under them. Not between a dark page and a light sidebar (or the other way round):
-/// the blur reads past the bar's edge and would pull the sidebar's colour into it.
-fn bar_style(mut v: ui.View<Msg>, a: App, p: Pal, opacity: f32) -> ui.StyleId {
-    let clear = p.dark == a.tone.dark
-    v.style(ui.Style {
-        overlay: true, blocks_input: false, bg: .Some(if clear { p.bar } else { p.bar.with_alpha(1.0) })
-        frost: if clear { 1.0 } else { 0.0 }, opacity
-    })
-}
-
-/// The header: the sidebar toggle, then the reader's title and buttons, or "Library" at home.
+/// The header, on the page's own colour: the sidebar toggle, then the reader's title and buttons.
 fn header(mut v: ui.View<Msg>, a: App, p: Pal) {
     let home = a.model.reader is .None
     let on = home || a.chrome.hit
-    let st = bar_style(mut v, a, p, if home { 1.0 } else { a.chrome.opacity })
-    v.col("header", ui.Box { style: st, w: .Fill, h: .Fixed(a.header()) }) { mut v =>
-        v.row("row", ui.Box { w: .Fill, h: .Fixed(a.header() - 0.5), align: .Center, gap: 2.0, pad: ui.Insets { left: header_start(a), top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+    let st = v.style(ui.Style { overlay: true, blocks_input: false, opacity: if home { 1.0 } else { a.chrome.opacity } })
+    let paper = plain(mut v, p.page)
+    v.col("header", ui.Box { style: st, w: .Fill, h: .Hug }) { mut v =>
+        v.row("row", ui.Box { style: paper, w: .Fill, h: .Fixed(a.header()), align: .Center, gap: 2.0, pad: ui.Insets { left: header_start(a), top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
             sidebar_toggle(mut v, a, p, on)
-            v.spacer("space", .Fixed(6.0), .Fixed(1.0))
             let .Some(r) = a.model.reader else {
-                line(mut v, "title", "Library", .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 13.0, color: p.label })
+                v.spacer("space", .Fill, .Fixed(1.0))
                 if a.model.sync is .Some(state) {
                     let alert = state == "alert"
                     let symbol = if alert { "exclamationmark.arrow.triangle.2.circlepath" } else { "arrow.triangle.2.circlepath" }
@@ -421,6 +417,7 @@ fn header(mut v: ui.View<Msg>, a: App, p: Pal) {
                 }
                 return
             }
+            v.spacer("space", .Fixed(6.0), .Fixed(1.0))
             v.col("titles", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                 line(mut v, "title", r.title, .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 13.0, color: p.label })
                 if !r.subtitle.is_empty() {
@@ -430,11 +427,10 @@ fn header(mut v: ui.View<Msg>, a: App, p: Pal) {
             if r.missing_images || r.fetching_images {
                 glyph_button(mut v, p, "retry-images", "arrow.clockwise", 13.0, BUTTON, if r.fetching_images { p.tertiary } else { p.secondary }, on && !r.fetching_images, .Plain(EVENT_RETRY_IMAGES))
             }
-            glyph_button(mut v, p, "contents", "list.bullet", 14.0, BUTTON, p.secondary, on, .Plain(EVENT_CONTENTS))
-            let id = v.scope_id().child("options")
-            glyph_button(mut v, p, "options", "ellipsis.circle", 14.0, BUTTON, p.secondary, on, .Menu { menu: MENU_OPTIONS, id })
+            glyph_button(mut v, p, "contents", "list.bullet", 14.0, BUTTON, p.label, on, .Plain(EVENT_CONTENTS))
         }
-        hairline(mut v, "line", p)
+        // The library scrolls softly under it; the page has its own fade, which stays while the header is away.
+        if home { v.rect("fade", ui.Box { style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.page, to: p.page.with_alpha(0.0), vertical: true }) }), w: .Fill, h: .Fixed(18.0) }) }
     }
 }
 
@@ -533,17 +529,20 @@ fn capsules(mut v: ui.View<Msg>, a: App, r: Reader) {
 
 // MARK: Control bar
 
-/// What stays while the chrome is hidden: a 2 pt line along the bottom of the pane, the part read a
-/// little stronger than the rest. No labels.
-fn progress_line(mut v: ui.View<Msg>, a: App, p: Pal, progress: f64) {
+/// What stays while the chrome is hidden: the page number, where the text fades out.
+fn quiet_foot(mut v: ui.View<Msg>, a: App, p: Pal, page: str) {
     let rest = 1.0 - a.chrome.opacity
     if rest <= 0.0 { return }
-    let shown = a.scrub ?? progress
     let st = v.style(ui.Style { opacity: rest })
+    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.page.with_alpha(0.0), to: p.page, vertical: true }) })
+    let paper = plain(mut v, p.page)
     let place = bottom_box(mut v, 0.0, .Start)
-    v.col("progress", place) { mut v =>
-        v.row("line", ui.Box { style: st, w: .Fill, h: .Fixed(2.0) }) { mut v =>
-            bar(mut v, "bar", a.page.pane_w, 2.0, 0.0, shown, p.fill(0.1), p.fill(0.4))
+    v.col("quiet", place) { mut v =>
+        v.col("foot", ui.Box { style: st, w: .Fill }) { mut v =>
+            v.rect("fade", ui.Box { style: fade, w: .Fill, h: .Fixed(70.0) })
+            v.col("label", ui.Box { style: paper, w: .Fill, h: .Fixed(34.0), justify: .Center }) { mut v =>
+                line(mut v, "text", page, .Fill, Ink { face: ui.FACE_TABULAR_MONO, size: 11.0, color: p.tertiary, align: .Center })
+            }
         }
     }
 }
@@ -552,10 +551,10 @@ fn scrubber(mut v: ui.View<Msg>, a: App, p: Pal, progress: f64, on: bool) {
     let id = v.scope_id().child("scrubber")
     let dragging = a.scrub is .Some(_)
     let active = dragging || (on && v.is_hovered(id))
-    let thick = v.spring("thick", if active { 6.0 } else { 3.0 }, ui.motion.SWIFT)
-    let w = a.page.pane_w - 2.0 * BAR_PAD
-    v.col("scrubber", ui.Box { w: .Fill, h: .Fixed(14.0), justify: .Center }) { mut v =>
-        bar(mut v, "track", w, thick, 3.0, a.scrub ?? progress, p.fill(0.12), p.fill(if dragging { 0.8 } else { 0.5 }))
+    let thick = v.spring("thick", if dragging { 9.0 } else if active { 7.0 } else { 4.0 }, ui.motion.SWIFT)
+    let w = column_width(a.page.pane_w)
+    v.col("scrubber", ui.Box { w: .Fill, h: .Fixed(18.0), justify: .Center }) { mut v =>
+        bar(mut v, "track", w, thick, thick / 2.0, a.scrub ?? progress, p.fill(0.12), p.fill(if dragging { 1.0 } else { 0.55 }))
     }
     if on {
         v.on_drag() { e =>
@@ -565,34 +564,47 @@ fn scrubber(mut v: ui.View<Msg>, a: App, p: Pal, progress: f64, on: bool) {
     }
 }
 
+/// As on the iPhone: the place in the text, what it says in numbers, and under them the transport. Left of
+/// Play is what you hear, right of it what you see. The text goes softly under it, without a line.
 fn control_bar(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
-    let items = bar_items(a.page.pane_w, r.page_label, r.time_left, r.speed)
     let on = a.chrome.hit
-    let sec = p.secondary
-    let st = bar_style(mut v, a, p, a.chrome.opacity)
+    let st = v.style(ui.Style { overlay: true, blocks_input: false, opacity: a.chrome.opacity })
+    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: p.page.with_alpha(0.0), to: p.page, vertical: true }) })
+    let paper = plain(mut v, p.page)
+    let small = Ink { face: ui.FACE_TABULAR_MONO, size: 12.0, color: p.secondary }
     let place = bottom_box(mut v, 0.0, .Start)
     v.col("bottom", place) { mut v =>
-        v.col("bar", ui.Box { style: st, w: .Fill, h: .Fixed(BAR_H) }) { mut v =>
-            hairline(mut v, "line", p)
-            v.col("inside", ui.Box { w: .Fill, h: .Fill, gap: 7.0, pad: ui.Insets { left: BAR_PAD, top: 8.5, right: BAR_PAD, bottom: 0.0 } }) { mut v =>
-                scrubber(mut v, a, p, r.progress, on)
-                v.stack("controls", ui.Box { w: .Fill, h: .Fixed(PLAY) }) { mut v =>
-                    v.row("left", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-                        if items.page_label { label_button(mut v, p, "page-label", r.page_label, 0.0, on, .Plain(EVENT_CONTENTS)) }
+        v.col("bar", ui.Box { style: st, w: .Fill, h: .Hug }) { mut v =>
+            v.rect("fade", ui.Box { style: fade, w: .Fill, h: .Fixed(36.0) })
+            v.col("paper", ui.Box { style: paper, w: .Fill, h: .Fixed(BAR_H), align: .Center }) { mut v =>
+                v.col("inside", ui.Box { w: .Fixed(column_width(a.page.pane_w)), h: .Fill, gap: 7.0, pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    scrubber(mut v, a, p, r.progress, on)
+                    v.stack("labels", ui.Box { w: .Fill, h: .Fixed(26.0) }) { mut v =>
+                        v.row("left", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                            v.row("page-label", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v => live_line(mut v, "label", r.page_label, .Hug, line_h(small.size), font_of(small), small.color, p.ink) }
+                            if on { v.on_click(.Plain(EVENT_CONTENTS)) }
+                        }
+                        v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v => line(mut v, "time-left", r.time_left, .Hug, small) }
+                        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                            let pill = v.style(ui.Style { radius: 12.0, bg: .Some(p.fill(0.09)), hover_bg: if on { .Some(p.fill(0.16)) } else { .None }, pressed_opacity: .Some(0.7) })
+                            v.row("speed", ui.Box { style: pill, w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                                line(mut v, "label", r.speed, .Hug, Ink { face: ui.FACE_SEMIBOLD, size: 12.0, color: p.ink })
+                            }
+                            if on { v.on_click(.Number { kind: EVENT_PANEL, a: PANEL_SPEED }) }
+                        }
                     }
-                    v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, gap: 6.0 }) { mut v =>
-                        let id = v.scope_id().child("speed")
-                        label_button(mut v, p, "speed", r.speed, 6.0, on, .Menu { menu: MENU_SPEED, id })
-                        if items.time_left { line(mut v, "time-left", r.time_left, .Hug, Ink { face: ui.FACE_TABULAR_MONO, size: 13.0, color: sec }) }
-                    }
-                    v.row("transport", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: TRANSPORT_GAP }) { mut v =>
-                        glyph_button(mut v, p, "voice", if r.voice_on { "speaker.wave.2.fill" } else { "speaker.slash.fill" }, 13.0, BUTTON, sec, on, .Plain(EVENT_VOICE))
-                        glyph_button(mut v, p, "back", "backward.end.fill", 13.0, BUTTON, sec, on, .Plain(EVENT_BACK))
-                        glyph_button(mut v, p, "play", if r.playing { "pause.fill" } else { "play.fill" }, 21.0, PLAY, p.label, on, .Plain(EVENT_TOGGLE_PLAY))
-                        glyph_button(mut v, p, "forward", "forward.end.fill", 13.0, BUTTON, sec, on, .Plain(EVENT_FORWARD))
-                        let look = match r.look { .Page => "text.alignleft", .Word => "character", .Cover => "book.closed" }
-                        let id = v.scope_id().child("show")
-                        glyph_button(mut v, p, "show", look, 14.0, BUTTON, sec, on, .Menu { menu: MENU_SHOW, id })
+                    v.stack("controls", ui.Box { w: .Fill, h: .Fixed(PLAY) }) { mut v =>
+                        v.row("left", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+                            glyph_button(mut v, p, "voice", if r.voice_on { "speaker.wave.2.fill" } else { "speaker.slash.fill" }, 16.0, BUTTON, p.label, on, .Plain(EVENT_VOICE))
+                        }
+                        v.row("right", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v =>
+                            glyph_button(mut v, p, "panel", "textformat", 16.0, BUTTON, p.label, on, .Number { kind: EVENT_PANEL, a: 0 })
+                        }
+                        v.row("transport", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 44.0 }) { mut v =>
+                            glyph_button(mut v, p, "back", "backward.end.fill", 16.0, BUTTON, p.label, on, .Plain(EVENT_BACK))
+                            play_button(mut v, a, p, r, on)
+                            glyph_button(mut v, p, "forward", "forward.end.fill", 16.0, BUTTON, p.label, on, .Plain(EVENT_FORWARD))
+                        }
                     }
                 }
             }
@@ -600,12 +612,22 @@ fn control_bar(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader) {
     }
 }
 
-fn label_button(mut v: ui.View<Msg>, p: Pal, key: str, label: str, left: f32, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 6.0, hover_bg: if on { .Some(p.hover) } else { .None } })
-    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(24.0), align: .Center, pad: ui.Insets { left, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
-        line(mut v, "label", label, .Hug, Ink { face: ui.FACE_TABULAR_MONO, size: 13.0, color: p.secondary })
+/// The one filled control, in the ink of the page.
+fn play_button(mut v: ui.View<Msg>, a: App, p: Pal, r: Reader, on: bool) {
+    let st = v.style(ui.Style { radius: PLAY / 2.0, bg: .Some(p.label), hover_bg: .Some(if on { p.ink } else { p.label }), pressed_opacity: .Some(0.7) })
+    v.row("play", ui.Box { style: st, w: .Fixed(PLAY), h: .Fixed(PLAY), align: .Center, justify: .Center }) { mut v =>
+        if r.loading { spinner(mut v, a, 20.0, p.page) } else { v.system_symbol("glyph", if r.playing { "pause.fill" } else { "play.fill" }, 24.0, 20.0, 1, .Color { color: p.page }) }
     }
-    if on { v.on_click(move msg) }
+    if on { v.on_click(.Plain(EVENT_TOGGLE_PLAY)) }
+}
+
+/// Three quarters of a ring that turns while `App.spins`.
+fn spinner(mut v: ui.View<Msg>, a: App, side: f32, color: ui.Color) {
+    let turn = (a.now * 1.2 - std.f64.floor(a.now * 1.2)).to_f32() * 6.2831855
+    let r = side * 0.36
+    v.canvas("spinner", ui.Size { w: side, h: side }) { mut c, _ =>
+        c.arc(ui.canvas.Pt.new(side / 2.0, side / 2.0), r, turn, turn + 4.712389, ui.canvas.StrokeStyle { width: fmax(side * 0.094, 1.4), ink: color })
+    }
 }
 
 // MARK: Overlays
@@ -707,12 +729,9 @@ fn importing(mut v: ui.View<Msg>, a: App, p: Pal) {
     let st = v.style(ui.Style {
         radius: 12.0, bg: .Some(p.panel), border_w: 0.5, border: .Some(p.separator), shadow_blur: 32.0, shadow_dy: 8.0, shadow_alpha: 0.25
     })
-    let turn = (a.now * 1.2 - std.f64.floor(a.now * 1.2)).to_f32() * 6.2831855
     v.col("importing", ui.Box { style: over, w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
         v.row("panel", ui.Box { style: st, w: .Hug, gap: 12.0, align: .Center, pad: ui.Insets.all(24.0) }) { mut v =>
-            v.canvas("spinner", ui.Size { w: 18.0, h: 18.0 }) { mut c, _ =>
-                c.arc(ui.canvas.Pt.new(9.0, 9.0), 6.4, turn, turn + 4.712389, ui.canvas.StrokeStyle { width: 1.7, ink: p.secondary })
-            }
+            spinner(mut v, a, 18.0, p.secondary)
             line(mut v, "text", "Opening…", .Hug, Ink { face: ui.FACE_REGULAR, size: 13.0, color: p.label })
         }
     }
@@ -727,8 +746,11 @@ pub fn control(a: App, key: str) -> Option<ui.Id> {
     let side = window.child("split").child("slot").child("sidebar").child("column")
     let head = detail.child("header")
     let bar = detail.child("bottom").child("bar")
-    let inside = bar.child("inside")
+    let inside = bar.child("paper").child("inside")
     let controls = inside.child("controls")
+    let labels = inside.child("labels")
+    let sheet = window.child("panel").child("place").child("sheet")
+    let options = sheet.child("column").child("scroll").child("body")
     let contents = window.child("contents").child("place").child("panel")
     let column = detail.child("home").child("scroll").child("column")
     if key == "window" { return .Some(window) }
@@ -739,10 +761,28 @@ pub fn control(a: App, key: str) -> Option<ui.Id> {
     if key == "sidebar-bar" { return .Some(side.child("bar")) }
     if key == "home" { return .Some(side.child("home")) }
     if key == "paste" || key == "open" { return .Some(side.child("bar").child(key)) }
-    if key == "sidebar-toggle" || key == "contents" || key == "options" || key == "retry-images" { return .Some(head.child("row").child(key)) }
-    if key == "voice" || key == "back" || key == "play" || key == "forward" || key == "show" { return .Some(controls.child("transport").child(key)) }
-    if key == "speed" || key == "time-left" { return .Some(controls.child("right").child(key)) }
-    if key == "page-label" { return .Some(controls.child("left").child(key)) }
+    if key == "sidebar-toggle" || key == "contents" || key == "retry-images" || key == "sync" { return .Some(head.child("row").child(key)) }
+    if key == "back" || key == "play" || key == "forward" { return .Some(controls.child("transport").child(key)) }
+    if key == "voice" { return .Some(controls.child("left").child(key)) }
+    if key == "panel" { return .Some(controls.child("right").child(key)) }
+    if key == "speed" { return .Some(labels.child("middle").child(key)) }
+    if key == "time-left" { return .Some(labels.child("right").child(key)) }
+    if key == "page-label" { return .Some(labels.child("left").child(key)) }
+    if key == "panel-sheet" { return .Some(sheet) }
+    if key == "panel-back" { return .Some(sheet.child("column").child("back")) }
+    if key == "panel-status" { return .Some(options.child("status")) }
+    if key == "panel-credits" { return .Some(sheet.child("foot").child("credits")) }
+    if key.starts_with("panel-entry-") { return .Some(options.index(std.num.parse_u64(key[12..]) ?? 0)) }
+    if key.starts_with("panel-tab-") { return .Some(options.child("tab-row").child("tabs").index(std.num.parse_u64(key[10..]) ?? 0)) }
+    if key.starts_with("panel-theme-") { return .Some(sheet.child("foot").child("themes").index(std.num.parse_u64(key[12..]) ?? 0)) }
+    // "panel-option-<group>-<option>"
+    if key.starts_with("panel-option-") {
+        let dash = key.find_from("-", 13) ?? key.len()
+        if dash >= key.len() { return .None }
+        let n = std.num.parse_u64(key[13..dash]) ?? 0
+        let i = std.num.parse_u64(key[dash + 1..]) ?? 0
+        return .Some(options.child("group").index(n).child("options").index(i).child("option"))
+    }
     if key == "scrubber" { return .Some(inside.child(key)) }
     if key == "continue-play" { return .Some(column.child("continue").child("lines").child("play")) }
     if key == "continue-book" { return .Some(column.child("continue").child("book")) }

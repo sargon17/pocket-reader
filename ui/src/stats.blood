@@ -5,13 +5,13 @@ fn stats(mut v: ui.View<Msg>, a: App, p: Pal, s: Stats, w: f32) {
     v.col("stats", ui.Box { w: .Fixed(w), gap: 26.0 }) { mut v =>
         v.col("hero", ui.Box { gap: 14.0 }) { mut v =>
             v.row("today", ui.Box { gap: 12.0, align: .End }) { mut v =>
-                line(mut v, "minutes", s.minutes, .Hug, Ink { face: ui.FACE_BOLD, size: 72.0, color: p.accent })
+                line(mut v, "minutes", s.minutes, .Hug, Ink { face: FACE_CONDENSED, size: 88.0, color: p.accent })
                 v.col("label", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 17.0 } }) { mut v => label(mut v, "text", s.minutes_label, .Fill, p.secondary) }
             }
             v.row("facts", ui.Box { gap: 12.0 }) { mut v =>
                 for i in 0..s.facts.len() {
                     v.col_ix(i, ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
-                        line(mut v, "value", s.facts[i].value, .Fill, Ink { face: ui.FACE_BOLD, size: 30.0, color: p.ink })
+                        line(mut v, "value", s.facts[i].value, .Fill, Ink { face: FACE_CONDENSED, size: 32.0, color: p.ink })
                         label(mut v, "label", s.facts[i].label, .Fill, p.secondary)
                     }
                 }
@@ -43,7 +43,7 @@ fn part_head(mut v: ui.View<Msg>, p: Pal, key: str, title: str, body: |mut ui.Vi
 fn figure_row(mut v: ui.View<Msg>, p: Pal, n: Number, i: u64) {
     v.row_ix(i, ui.Box { w: .Fill, gap: 12.0, align: .End }) { mut v =>
         v.col("label", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 4.0 } }) { mut v => label(mut v, "text", n.label, .Fill, p.secondary) }
-        line(mut v, "value", n.value, .Hug, Ink { face: ui.FACE_BOLD, size: 22.0, color: p.ink })
+        line(mut v, "value", n.value, .Hug, Ink { face: FACE_CONDENSED, size: 26.0, color: p.ink })
     }
 }
 
