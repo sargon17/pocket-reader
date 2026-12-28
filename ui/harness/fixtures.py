@@ -43,6 +43,7 @@ PATCHES = {
     "credits": {"credits": credits}, "drop": {"dropTarget": True}, "importing": {"importing": True},
     "home": {"selection": None, "reader": None, "home": HOME}, "home-nosidebar": {"selection": None, "reader": None, "home": HOME, "sidebarShown": False},
     "home-queue": {"selection": None, "reader": None, "home": HOME | {"queueLine": "1 article failed", "queueFailed": True}},
+    "home-sync": {"selection": None, "reader": None, "home": HOME, "sync": "on"}, "home-sync-alert": {"selection": None, "reader": None, "home": HOME, "sync": "alert"},
     "articles": {"selection": None, "reader": None, "items": ARTICLES, "home": HOME | {"section": "articles", "queue": QUEUE}},
     "articles-empty": {"selection": None, "reader": None, "home": HOME | {"section": "articles", "empty": "Share a web article, or paste its link."}},
     "stats": {"selection": None, "reader": None, "home": HOME | {"section": "stats", "stats": STATS}},

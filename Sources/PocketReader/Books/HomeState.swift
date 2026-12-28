@@ -48,7 +48,7 @@ struct ArticleQueue {
 extension HomeState {
     /// Nil while there is nothing to show: the window then says how to add a text.
     static func make(library: Library, queue: ArticleQueue, section: HomeSection, view: WindowViewState, today: Day = Day(Date())) -> HomeState? {
-        guard !library.items.isEmpty || !queue.pending.isEmpty || !library.readingLog.isEmpty else { return nil }
+        guard !library.items.isEmpty || !queue.pending.isEmpty || !library.shownLog.isEmpty else { return nil }
         let failed = queue.pending.filter { queue.errors[$0.id] != nil }.count, waiting = queue.pending.count - failed
         var state = HomeState(section: section.rawValue, counts: [], filters: ArticleFilter.allCases.map(\.rawValue),
                               filter: ArticleFilter.allCases.firstIndex(of: view.filter) ?? 0, queue: [])

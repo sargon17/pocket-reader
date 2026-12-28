@@ -46,7 +46,7 @@ final class AppState: ObservableObject {
         Log.info("app: launch, trusted=\(TextGrabber.isTrusted)")
         hotKey = HotKey(keyCode: kVK_Escape, modifiers: optionKey) { [weak self] in self?.hotKeyPressed() }
         if hotKey == nil { lastMessage = "Could not register \(Self.shortcutLabel)" }
-        if !TextGrabber.isTrusted { TextGrabber.requestTrust() }
+        if !TextGrabber.isTrusted, Settings.testFolder == nil { TextGrabber.requestTrust() }
         engine.start()
         if Blue.isBlue(voice) {
             // A download that was interrupted goes on.

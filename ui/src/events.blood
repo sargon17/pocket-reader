@@ -33,6 +33,7 @@ pub const EVENT_STATS_DAY: u32 = 29
 pub const EVENT_STATS_PERIOD: u32 = 30
 pub const EVENT_STATS_STEP: u32 = 31
 pub const EVENT_STATS_BAR: u32 = 32
+pub const EVENT_SYNC: u32 = 33
 
 pub const MENU_SPEED: i64 = 1
 pub const MENU_SHOW: i64 = 2

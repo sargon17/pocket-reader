@@ -51,6 +51,12 @@ The window has the features of the iPhone app:
 - **The look of the page** is in the reader's **Options** menu: page colour (Auto, Light, Paper, Dark), typeface, text
   size, line spacing and margins.
 
+- **Sync, if you want it.** The button at the right of the library's header signs in with Apple, on Apple's web page, and
+  then this Mac and your iPhone have the same books, places and reading stats. Signed out, the app makes no sync request
+  and writes no sync file. The books go to Pocket Reader's server, which can read them. The rules are in `docs/Sync.md`
+  of the iPhone app's repository; the client is in `Sources/PocketReader/Sync/`. Without `SyncServer` in
+  `Resources/Info.plist` there is no button.
+
 A book saved by an older version stays plain text until you open its file again.
 
 More about the reader:

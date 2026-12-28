@@ -11,6 +11,7 @@ The C interface is `c/include/pocket_reader_ui.h`; this file describes the JSON 
 | The sidebar toggle, the first control of the header (always there), the sidebar's slide | Whether the sidebar shows (`sidebarShown`, UserDefaults "sidebarShown"), ⌃⌘S, View > Show/Hide Sidebar |
 | Focus while listening: the timer, the fades, the progress line, the zones | `chromeHeld` (menu, panel, sheet, window not key) and `pr_ui_show_chrome` on every key |
 | Home view (no text selected): Books (the book you are in, lying on the page with Play, and the shelf), Articles (the queue, the filters, the posters), Stats (today, the heatmap, the history, the totals); the empty state when there are no texts | `NSOpenPanel`, the drop destination, the refusal and delete `NSAlert` sheets; every number and label of the statistics |
+| Library header: the sync button | The sync sheet (SwiftUI), on PR_EVENT_SYNC |
 | Reader header: title, subtitle, Contents and Options buttons | Native `NSMenu`s for PR_MENU_* (speed, show, options, row, chapter) at the given point |
 | Page (headings, lists, quotes, code, emphasis, note marks, pictures), One Word, Cover views | The note's popover (`NSPopover`) and the large picture (Quick Look), on PR_EVENT_NOTE and PR_EVENT_FIGURE; the picture files |
 | | Every keyboard shortcut (Space, ←, →, ⌘[, ⌘], M, ⌘+, ⌘−, ⌘1–3, ⌘T, ⌘V, ⌘O, Delete, Esc) |
@@ -116,6 +117,7 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
   "stage": "/abs/path/Resources/Stage",
   "credits": null,
   "sidebarShown": true,
+  "sync": "off",
   "chromeHeld": false
 }
 ```
@@ -139,6 +141,7 @@ the bottom of the reader pane (no labels) and the page text runs to the bottom e
 - `reader.loaded` false: the text is still opening; show nothing in the text area.
 - `sidebarShown`: whether the sidebar shows (missing: true). Swift flips it on
   `PR_EVENT_TOGGLE_SIDEBAR`, ⌃⌘S and View > Show/Hide Sidebar, and keeps it in UserDefaults.
+- `sync`: the sync button at the right of the library's header: "off", "on", or "alert" when it needs a look. null: no button.
 - `chromeHeld`: a native menu, the open panel or a sheet is up, or the window is not key: the reader's
   header and control bar stay (missing: false).
 - `credits`: the credits text (plain, paragraphs separated by blank lines) while the overlay is open.

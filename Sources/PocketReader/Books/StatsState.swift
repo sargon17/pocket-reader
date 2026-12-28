@@ -53,7 +53,7 @@ struct StatsState: Encodable, Equatable {
     }
 
     @MainActor static func make(library: Library, view: WindowViewState, today: Day) -> StatsState {
-        let log = library.readingLog, now = log.spent(on: today)
+        let log = library.shownLog, now = log.spent(on: today)
         func number(_ label: String, _ value: String) -> Number { Number(value: value, label: label) }
         var state = StatsState(minutes: "\(Int((now.seconds / 60).rounded()))", facts: [
             number("Pages today", StatsFormat.pages(now.pages)),
@@ -109,7 +109,9 @@ struct StatsState: Encodable, Equatable {
 
         let entries = log.books(from: range.first, through: range.through).map { (item: UUID(uuidString: $0.book).flatMap(library.item), spent: $0.spent) }
         state.texts = entries.compactMap { entry in entry.item.map { number($0.title, summary(entry.spent)) } }
-        let deleted = entries.filter { $0.item == nil }.reduce(Spent()) { $0 + $1.spent }
+        let missing = log.books(from: range.first, through: range.through).filter { UUID(uuidString: $0.book).flatMap(library.item) == nil }
+        state.texts += missing.compactMap { entry in library.otherTitles[entry.book].map { number($0, summary(entry.spent)) } }
+        let deleted = missing.filter { library.otherTitles[$0.book] == nil }.reduce(Spent()) { $0 + $1.spent }
         if deleted.isCounted { state.texts.append(number("Deleted texts", summary(deleted))) }
 
         let all = log.allTime

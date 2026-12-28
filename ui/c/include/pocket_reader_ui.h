@@ -100,6 +100,8 @@ typedef void (*PREvent)(void *ctx, uint32_t kind, int64_t a, int64_t b, const ch
 #define PR_EVENT_STATS_PERIOD 30u
 #define PR_EVENT_STATS_STEP 31u
 #define PR_EVENT_STATS_BAR 32u
+/// The sync button of the library's header.
+#define PR_EVENT_SYNC 33u
 
 /// PR_EVENT_MENU kinds.
 #define PR_MENU_SPEED 1u
@@ -169,7 +171,7 @@ void pr_ui_key(PRUi *ui, bool down, uint16_t keycode, const char *chars, uint32_
 /// (and for a handled key equivalent) before acting on the key.
 void pr_ui_show_chrome(PRUi *ui);
 /// Where the control with this key was drawn in the last frame, for VoiceOver: "sidebar-toggle", "paste", "open",
-/// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed", "retry-images",
+/// "row-<id>", "contents", "options", "voice", "back", "play", "forward", "show", "speed", "retry-images", "sync",
 /// "section-books", "section-articles", "section-stats", "continue-play", "tile-<id>", "filter-<n>",
 /// "retry-<id>", "remove-<id>", "period-<n>", "stats-earlier", "stats-later". False when it was not drawn.
 bool pr_ui_rect(PRUi *ui, const char *key, PRRect *out);

@@ -79,7 +79,7 @@ public enum Alignment {
         return (keys, offsets)
     }
 
-    private static func paragraphStart(_ text: String, near offset: Int) -> Int {
+    static func paragraphStart(_ text: String, near offset: Int) -> Int {
         let ns = text as NSString
         let at = min(max(offset, 0), ns.length)
         let line = ns.range(of: "\n", options: .backwards, range: NSRange(location: 0, length: at))

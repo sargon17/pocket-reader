@@ -5,6 +5,8 @@ import ReaderCore
 struct BookUpgrade: Sendable {
     var staging: BookFiles.Staging
     var length: Int
+    /// The place in the old text this was made for, and where it is in the new one.
+    var from: Int
     var position: Int
 }
 
@@ -33,7 +35,7 @@ extension Library {
     nonisolated static func stage(_ imported: ImportedText, replacing old: LibraryItem, files: BookFiles) throws -> BookUpgrade {
         let oldText = (try? String(contentsOf: files.file(old.id), encoding: .utf8)) ?? ""
         return BookUpgrade(staging: try files.stage(imported, for: old.id), length: imported.body.utf16.count,
-                           position: Upgrade.position(old.position, from: oldText, to: imported.body))
+                           from: old.position, position: Upgrade.position(old.position, from: oldText, to: imported.body))
     }
 
     /// The older copy of a new import, with the new reading ready to replace it.

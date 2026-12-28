@@ -12,6 +12,7 @@ protocol WindowPresenter: AnyObject {
     /// Picture `index` of the page has its file now.
     func pictureReady(_ index: Int, _ url: URL)
     func showMenu(_ entries: [MenuEntry], at point: CGPoint)
+    func showSync(_ sync: Sync)
     /// The window's own state changed: send the state again.
     func changed()
 }
@@ -70,7 +71,7 @@ final class WindowController {
         WindowState.make(library: books.library, selection: books.selection, reader: books.reader, importing: books.isImporting,
                          settings: settings, view: local, credits: Credits.text,
                          queue: ArticleQueue(pending: books.pending, errors: books.articleErrors, isFetching: books.isFetching),
-                         cover: coverPath, picture: picturePath)
+                         cover: coverPath, picture: picturePath, sync: books.sync.map(SyncMark.init))
     }
 
     private func picturePath(_ item: LibraryItem) -> String? {
@@ -227,6 +228,7 @@ final class WindowController {
         case .statsStep(let step):
             (local.statsOffset, local.statsBar) = (min(local.statsOffset + step, 0), nil)
         case .statsBar(let i): local.statsBar = local.statsBar == i ? nil : i
+        case .sync: if let sync = books.sync { presenter?.showSync(sync) }
         case .theme(let theme): settings.theme = theme
         case .font(let font): settings.font = font
         case .spacing(let spacing): settings.spacing = spacing

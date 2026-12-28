@@ -10,8 +10,19 @@ final class Books {
 
     let library: Library
     /// Tests give it a library in a temporary folder.
-    init(library: Library) { self.library = library }
-    convenience init() { self.init(library: .shared) }
+    init(library: Library, sync: Sync? = nil) {
+        self.library = library
+        self.sync = sync
+    }
+    /// Nil without a sync server. It looks at the library before anything is read.
+    @ObservationIgnored let sync: Sync?
+    convenience init() {
+        self.init(library: .shared, sync: Sync(library: .shared))
+    }
+    /// Whether sync was ever on: only then does the app load the library before its window opens.
+    static var hasSynced: Bool {
+        FileManager.default.fileExists(atPath: Settings.supportDirectory.appendingPathComponent("Library/sync.json").path)
+    }
     var selection: UUID? { didSet { if selection != oldValue { open(selection) } } }
     private(set) var reader: Reader?
     /// Goes up each time `reader` is replaced, so a view can tell a new book from the old one (an object's
@@ -155,6 +166,7 @@ final class Books {
 
     func delete(_ id: UUID) {
         if selection == id { selection = nil }
+        if let item = library.item(id) { sync?.deleting(item) }
         library.delete(id)
     }
 }
@@ -182,6 +194,7 @@ final class LibraryWindow: NSObject, NSWindowDelegate {
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         Books.shared.fetchArticles()
+        Books.shared.sync?.foreground()
     }
 
     /// Blood draws the whole window (WindowView): a transparent title bar over it, the title only for ⌘-Tab,

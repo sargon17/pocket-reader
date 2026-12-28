@@ -56,6 +56,8 @@ enum WindowCommand: Equatable {
     case statsPeriod(Period)
     case statsStep(Int)
     case statsBar(Int)
+    /// The sync button: its sheet.
+    case sync
     case theme(PageTheme)
     case font(PageFont)
     case spacing(PageSpacing)
@@ -101,6 +103,7 @@ enum WindowCommand: Equatable {
         case PR_EVENT_STATS_PERIOD: return pick(Period.allCases, a).map { .statsPeriod($0) }
         case PR_EVENT_STATS_STEP: return .statsStep(a < 0 ? -1 : 1)
         case PR_EVENT_STATS_BAR: return .statsBar(Int(a))
+        case PR_EVENT_SYNC: return .sync
         default: return nil
         }
     }

@@ -414,6 +414,11 @@ fn header(mut v: ui.View<Msg>, a: App, p: Pal) {
             v.spacer("space", .Fixed(6.0), .Fixed(1.0))
             let .Some(r) = a.model.reader else {
                 line(mut v, "title", "Library", .Fill, Ink { face: ui.FACE_SEMIBOLD, size: 13.0, color: p.label })
+                if a.model.sync is .Some(state) {
+                    let alert = state == "alert"
+                    let symbol = if alert { "exclamationmark.arrow.triangle.2.circlepath" } else { "arrow.triangle.2.circlepath" }
+                    glyph_button(mut v, p, "sync", symbol, 14.0, BUTTON, if alert { p.accent } else { p.secondary }, true, .Plain(EVENT_SYNC))
+                }
                 return
             }
             v.col("titles", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>

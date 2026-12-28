@@ -90,6 +90,8 @@ struct WindowState: Encodable, Equatable {
     var credits: String?
     /// Whether the sidebar shows (ReadingSettings.sidebarShown).
     var sidebarShown: Bool
+    /// The sync button of the library's header; nil without a sync server.
+    var sync: SyncMark?
     /// A native menu, the open panel or a sheet is up, or the window is not key: the reader's header and
     /// control bar stay (focus while listening, ui/CONTRACT.md).
     var chromeHeld: Bool
@@ -103,6 +105,18 @@ struct WindowState: Encodable, Equatable {
             return nil
         }
     }
+}
+
+/// What the sync button says.
+enum SyncMark: String, Encodable, Equatable {
+    case off, on, alert
+
+    @MainActor init(_ sync: Sync) {
+        let alert = sync.wasSignedOut || sync.signedIn && (sync.failure != nil || sync.full)
+        self = alert ? .alert : sync.signedIn ? .on : .off
+    }
+
+    var label: String { switch self { case .off: "Off"; case .on: "On"; case .alert: "Needs a look" } }
 }
 
 /// What only the window knows: open panels, the scrub thumb, a drag over the window.
@@ -133,7 +147,7 @@ extension WindowState {
     /// The state of the window, from the library, the open text and the settings.
     static func make(library: Library, selection: UUID?, reader: Reader?, importing: Bool, settings: ReadingSettings,
                      view: WindowViewState, credits: String, queue: ArticleQueue = ArticleQueue(),
-                     cover: ((LibraryItem) -> String?)? = nil, picture: (LibraryItem) -> String? = { _ in nil }) -> WindowState {
+                     cover: ((LibraryItem) -> String?)? = nil, picture: (LibraryItem) -> String? = { _ in nil }, sync: SyncMark? = nil) -> WindowState {
         let cover = cover ?? { coverFile(library.cover($0.id)) }
         // Articles are numbered from the oldest; the newest stands first.
         var number = library.articles.count + 1
@@ -160,6 +174,7 @@ extension WindowState {
             stage: stage,
             credits: view.creditsOpen ? credits : nil,
             sidebarShown: settings.sidebarShown,
+            sync: sync,
             chromeHeld: view.chromeHeld)
     }
 
@@ -223,14 +238,18 @@ extension WindowState {
     /// The chapters, and how much and how fast was read. (ContentsView.)
     private static func contents(_ reader: Reader, library: Library, open: Bool) -> Contents {
         let reading = library.item(reader.item.id)?.reading, length = reader.pages.length
+        // Both count this book on the other devices too.
+        let elsewhere = library.others.byDay[Day(Date()).key]?[reader.item.id.uuidString]?.units ?? 0
+        let other = library.otherReading[reader.item.id] ?? Spent()
+        let all = Reading(units: (reading?.units ?? 0) + other.units, seconds: (reading?.seconds ?? 0) + other.seconds)
         let page = reader.pages.number(at: reader.atEnd ? reader.book.length : reader.word.offset)
         let current = reader.chapter
         return Contents(
             open: open,
             numbers: [
                 Number(value: "\(page)", label: "of \(reader.pages.count) pages"),
-                Number(value: (Double(reading?.today ?? 0) / length).formatted(.number.precision(.fractionLength(0))), label: "read today"),
-                Number(value: reading?.pace.map { ($0 / length).formatted(.number.precision(.fractionLength(0))) } ?? "–", label: "pages an hour"),
+                Number(value: (Double((reading?.today ?? 0) + elsewhere) / length).formatted(.number.precision(.fractionLength(0))), label: "read today"),
+                Number(value: all.pace.map { ($0 / length).formatted(.number.precision(.fractionLength(0))) } ?? "–", label: "pages an hour"),
             ],
             chapters: reader.chapters.indices.map { i in
                 let chapter = reader.chapters[i]

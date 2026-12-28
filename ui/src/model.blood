@@ -17,6 +17,8 @@ pub struct Model {
     pub stage: str = ""
     pub credits: Option<str>
     pub sidebar_shown: bool = true
+    /// The sync button of the library's header: "off", "on" or "alert"; none without a sync server.
+    pub sync: Option<str>
     /// A native menu, the open panel or a sheet is up, or the window is not key.
     pub chrome_held: bool = false
 }
@@ -164,6 +166,6 @@ pub struct Chapter {
     pub current: bool = false
 }
 
-pub fn Model.empty() -> Model { Model { selection: .None, reader: .None, home: .None, credits: .None } }
+pub fn Model.empty() -> Model { Model { selection: .None, reader: .None, home: .None, credits: .None, sync: .None } }
 
 pub fn Model.parse(json: [u8]) -> Model fails { std.json.Bad } { std.json.decode_bytes<Model>(json)? }

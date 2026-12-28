@@ -11,6 +11,8 @@ final class WindowControllerTests: XCTestCase {
         var opened = 0, deleting: [PocketReader.LibraryItem] = [], menus: [([MenuEntry], CGPoint)] = [], changes = 0
         var notes: [(Note, CGPoint)] = [], pictures: [(URL, String?)] = [], ready: [(Int, URL)] = []
         func openFile() { opened += 1 }
+        var syncs = 0
+        func showSync(_ sync: PocketReader.Sync) { syncs += 1 }
         func confirmDelete(_ item: PocketReader.LibraryItem) { deleting.append(item) }
         func showMenu(_ entries: [MenuEntry], at point: CGPoint) { menus.append((entries, point)) }
         func showNote(_ note: Note, at point: CGPoint) { notes.append((note, point)) }
@@ -63,6 +65,20 @@ final class WindowControllerTests: XCTestCase {
         await reader.open()
         controller.react()
         return reader
+    }
+
+    /// Without a server there is no button; with one it opens the sheet.
+    func testTheSyncButtonOpensItsSheet() throws {
+        XCTAssertNil(controller.state().sync)
+        controller.perform(.sync)
+        XCTAssertEqual(recorder.syncs, 0)
+        let sync = try XCTUnwrap(PocketReader.Sync(library: books.library, server: XCTUnwrap(URL(string: "http://127.0.0.1:9")),
+                                                   keychain: SyncKeychain(service: "dev.pocketreader.tests.\(folder.lastPathComponent)")))
+        controller = WindowController(books: Books(library: books.library, sync: sync), settings: settings, app: .shared)
+        controller.presenter = recorder
+        XCTAssertEqual(controller.state().sync, .off)
+        controller.perform(.sync)
+        XCTAssertEqual(recorder.syncs, 1)
     }
 
     func testSelectOpensAReaderAndTheStateShowsIt() async throws {

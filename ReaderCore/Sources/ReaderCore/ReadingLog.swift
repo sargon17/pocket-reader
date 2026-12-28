@@ -103,6 +103,17 @@ public struct ReadingLog: Codable, Equatable, Sendable {
 
     public var isEmpty: Bool { days.isEmpty && !before.isCounted }
 
+    /// The day's key, then the book's id.
+    public var byDay: [String: [String: Spent]] { days }
+
+    /// Adds all that another log holds.
+    public mutating func add(_ other: ReadingLog) {
+        before += other.before
+        for (day, books) in other.days {
+            for (book, spent) in books where spent.isCounted { days[day, default: [:]][book, default: Spent()] += spent }
+        }
+    }
+
     /// Only reading that counts is kept, so every day in the log is a day read.
     public mutating func add(_ spent: Spent, book: String, on day: Day) {
         guard spent.isCounted else { return }

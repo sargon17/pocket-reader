@@ -11,6 +11,11 @@ struct BookFiles: Sendable {
 
     func file(_ id: UUID, _ type: String = "txt") -> URL { folder.appendingPathComponent("\(id).\(type)") }
 
+    /// When the text was last replaced; a new reading of the book is a new file.
+    func written(_ id: UUID) -> Date {
+        (try? FileManager.default.attributesOfItem(atPath: file(id).path)[.modificationDate] as? Date) ?? .distantPast
+    }
+
     /// The folder of a book's pictures. The names in `Figure.asset` are files in it.
     func assets(_ id: UUID) -> URL { file(id, "assets") }
 
@@ -135,6 +140,10 @@ struct BookFiles: Sendable {
     }
 
     private func cover(_ id: UUID) -> URL { file(id, "jpg") }
+
+    func text(in staging: Staging, of id: UUID) -> String? {
+        staging.moves.first { $0.target == file(id) }?.staged.flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
 
     func discard(_ staging: Staging) {
         for move in staging.moves { if let staged = move.staged { try? FileManager.default.removeItem(at: staged) } }
