@@ -343,3 +343,44 @@ private func sample() -> [PDFPageLayout] {
     #expect(PDFText.isArchiveStamp("arXiv:2302.13971v1 [cs.CL] 27 Feb 2023"))
     #expect(!PDFText.isArchiveStamp("LLaMA: Open and Efficient Foundation Language Models"))
 }
+
+@Test func shadedBoxWaitsForInterruptedSentence() {
+    let before = page(lines([full, "The price includes"], y: 440))
+    var inset = page([
+        PDFLine("Right column.", x: 220, y: 65),
+        PDFLine("BOX 2.3", size: 20, x: 290, y: 30),
+        PDFLine("Left column.", x: 30, y: 65),
+        PDFLine("The title", size: 13, x: 120, y: 30),
+        PDFLine("tax and delivery.", y: 180),
+        PDFLine("Next paragraph.", y: 210)
+    ])
+    inset.paths = [PDFPath(x: 0, y: 0, width: 400, height: 150, filled: true)]
+    inset.keepBoxBackgrounds()
+    let result = PDFText.build([before, inset])
+    #expect(result.text.contains("The price includes tax and delivery.\nBOX 2.3 The title\nLeft column.\nRight column.\nNext paragraph."))
+    expectContract(result.text, result.structure)
+}
+
+@Test func boxTitleCanEndWithLabelAndSpanTwoLines() {
+    var inset = page([
+        PDFLine("A long title", size: 13, y: 15),
+        PDFLine("in two parts BOX 4.1", size: 13, y: 30),
+        PDFLine("The total is", y: 60),
+        PDFLine("123", y: 72)
+    ])
+    inset.paths = [PDFPath(x: 0, y: 0, width: 400, height: 120, filled: true)]
+    let result = PDFText.build([inset, page(lines(Array(repeating: full, count: 4), y: 100))])
+    #expect(result.text.hasPrefix("BOX 4.1 A long title in two parts\nThe total is 123\n"))
+    #expect(result.starts == result.starts.sorted())
+}
+
+@Test func wholePageBoxKeepsPageOffsetsInOrder() {
+    let before = page(lines([full, "The whole paragraph continues"], y: 460))
+    var inset = page([PDFLine("BOX 3.1 An aside", size: 14, y: 30), PDFLine("An example.", y: 65)])
+    inset.paths = [PDFPath(x: 0, y: 0, width: 400, height: 600, filled: true)]
+    let after = page([PDFLine("on the next page.", x: 70, y: 80)] + lines(["Another thought.", full], y: 130))
+    let result = PDFText.build([before, inset, after])
+    #expect(result.text.contains("continues on the next page.\nBOX 3.1 An aside\nAn example.\nAnother thought."))
+    #expect(result.starts == result.starts.sorted())
+    expectContract(result.text, result.structure)
+}

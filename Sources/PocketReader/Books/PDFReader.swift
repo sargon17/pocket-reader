@@ -41,7 +41,7 @@ enum PDFReader {
         var layout = PDFPageLayout(width: crop.width, height: crop.height, lines: textLines(of: page, crop: crop))
         guard page.rotation == 0 else { return layout }
         // One pass through the page's content stream gives its raster pictures and its painted paths; charts, diagrams and tables
-        // become pictures like the raster ones. The paths are kept in the layout only while the regions are looked for.
+        // become pictures like the raster ones. The paths are kept in the layout for figure detection and shaded text boxes.
         let found = PDFPaths.scan(page, crop: crop)
         for (k, rect) in found.images.enumerated() {
             let box = rect.intersection(crop)
@@ -50,7 +50,7 @@ enum PDFReader {
         }
         layout.paths = found.paths
         PDFPaths.figures(on: layout, number: number, images: &layout.images)
-        layout.paths = []
+        layout.keepBoxBackgrounds()
         return layout
     }
 
