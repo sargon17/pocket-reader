@@ -2,7 +2,7 @@
 //   drive LIB FIXTURES snap OUT.png SCENE WxH light|dark
 //   drive LIB FIXTURES check [controls|panel|page|scenes|focus|reentry|parts]
 //   drive LIB FIXTURES bench
-// BOOK=parts.txt shows another text of FIXTURES, with its structure (parts-structure.json) if there is one; AT=0 its word. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
+// WAIT=4 snaps after 4 s, when the bar is gone while it plays. BOOK=parts.txt shows another text of FIXTURES, with its structure (parts-structure.json) if there is one; AT=0 its word. NO_METALLIB=1 refuses the prebuilt shaders, as macOS 14 does.
 #import <AppKit/AppKit.h>
 #import <ImageIO/ImageIO.h>
 #import <Metal/Metal.h>
@@ -679,7 +679,7 @@ int main(int argc, char **argv) {
             float w = 900, h = 600;
             sscanf(argv[6], "%fx%f", &w, &h);
             Win win = open_window(argv[5], w, h, !strcmp(argv[7], "dark"), true);
-            run(win.ui, 1.0);
+            run(win.ui, getenv("WAIT") ? atof(getenv("WAIT")) : 1.0);
             bool ok = save(win.layer, @(argv[4]));
             if (getenv("NO_METALLIB")) printf("prebuilt shaders refused: %d\n", refused);
             p_pr_ui_destroy(win.ui);
