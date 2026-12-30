@@ -10,26 +10,35 @@ import { silences, tokens, wordStarts } from "./words.js";
 const VENDOR = new URL("../vendor/", import.meta.url);
 const CACHE = "pocket-voice", REFUSED = ".refused-2"; // an empty note next to weights this graphics chip could not use. Change it with graphics.js
 const PROCESSOR = ["tokenizer", "voice", "flow", "text", "main", "decoder"], GRAPHICS = ["tokenizer", "graphics"];
+const PART = 20 * 1024 * 1024; // the size of all parts but the last: PART in tools/web_model.py
 const BACKGROUND = 100; // from this urgency on, nobody waits for a piece
 let engine, way, trouble = "", waiting = [], running = [], reloading = null, losses = 0;
 
-/** A part of the voice, from this browser's storage when it is there. */
-async function part(cache, name, onBytes) {
-  const url = new URL("models/" + name, VENDOR).href;
-  const kept = await cache?.match(url);
-  const response = kept ?? await fetch(url);
-  if (!response.ok) throw new Error("download");
-  const chunks = [];
-  for (let reader = response.body.getReader(), step; !(step = await reader.read()).done;) {
-    chunks.push(step.value);
-    onBytes(step.value.length);
+/** Fills `room` with a part of the voice, from this browser's storage when it is there. True when it had to be downloaded. */
+async function part(cache, name, room, onBytes) {
+  const url = modelUrl(name);
+  for (let tries = 0; ; tries++) {
+    const kept = tries ? undefined : await cache?.match(url).catch(() => undefined);
+    let at = 0;
+    try {
+      const response = kept ?? await fetch(url);
+      if (!response.ok) throw new Error("status " + response.status);
+      for (let reader = response.body.getReader(), step; !(step = await reader.read()).done;) {
+        room.set(step.value, at);
+        at += step.value.length;
+        onBytes(step.value.length);
+      }
+      if (at !== room.length) throw new Error(`${at} of ${room.length} bytes`);
+      return !kept;
+    } catch (error) { // Safari on a phone can fail to read what it stored
+      onBytes(-at);
+      trouble = `${name} from ${kept ? "storage" : "the site"}: ${error.message}`;
+      if (tries > 1) throw new Error("download");
+    }
   }
-  const blob = new Blob(chunks);
-  // Without storage (private windows, a full disk) the voice still works; it downloads again next time.
-  if (!kept) await cache?.put(url, new Response(blob)).catch(() => {});
-  return blob;
 }
 
+const modelUrl = name => new URL("models/" + name, VENDOR).href;
 const readManifest = async () => (await fetch(new URL("models/manifest.json", VENDOR))).json();
 const openCache = async () => self.caches?.open(CACHE).catch(() => undefined);
 
@@ -42,19 +51,24 @@ async function download(names) {
     progress += bytes;
     if (progress - told > total / 200 || progress === total) postMessage({ progress: told = progress, total });
   };
-  const data = {};
-  await Promise.all(files.map(async ([name, file]) => {
-    const parts = await Promise.all(file.parts.map(p => part(cache, p, onBytes)));
-    data[name] = new Uint8Array(await new Blob(parts).arrayBuffer());
-    if (data[name].length !== file.bytes) throw new Error("download");
+  const data = {}, fresh = [];
+  // Straight into its place: Blobs would hold the voice twice, and Safari on a phone failed to read them.
+  await Promise.all(files.flatMap(([name, file]) => {
+    data[name] = new Uint8Array(file.bytes);
+    return file.parts.map(async (p, i) => {
+      const room = data[name].subarray(i * PART, (i + 1) * PART);
+      if (await part(cache, p, room, onBytes)) fresh.push([p, room]);
+    });
   }));
+  // Without storage (private windows, a full disk) the voice still works; it downloads again next time.
+  for (const [name, room] of fresh) await cache?.put(modelUrl(name), new Response(room)).catch(() => {});
   const kept = new Set(files.flatMap(([, file]) => file.parts));
   for (const old of await cache?.keys() ?? []) if (!old.url.endsWith(REFUSED) && !kept.has(old.url.split("/").at(-1))) await cache.delete(old);
   data.encode = makeTokenizer(JSON.parse(new TextDecoder().decode(data.tokenizer)));
   return data;
 }
 
-const refusal = async () => new URL("models/" + (await readManifest()).graphics.parts[0] + REFUSED, VENDOR).href;
+const refusal = async () => modelUrl((await readManifest()).graphics.parts[0] + REFUSED);
 
 /** Whether this browser can make speech, without downloading the voice: "graphics", "processor" or null. */
 async function probe({ phone }) {
