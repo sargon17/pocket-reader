@@ -3,7 +3,7 @@
 // our own computer. Where the site keeps nothing from browsers, our computer goes first and this browser is the last resort.
 import { chunks } from "./words.js";
 
-const RATE = 24000, AHEAD = 4, BACKGROUND = 100, AT_ONCE = 10; // pieces ready or on their way after the one that plays // AT_ONCE: some are made while others upload
+const RATE = 24000, AHEAD = 4, BACKGROUND = 100, AT_ONCE = 10; // AHEAD: pieces ready or on their way after the one that plays. AT_ONCE: some are made while others upload
 const HEAD_START = 3; // seconds to listen to before the sound starts, or starts again after it ran dry
 const PAUSE = { heading: 0.45, paragraph: 0.3 };
 
