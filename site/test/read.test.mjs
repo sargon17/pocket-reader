@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { Engine, prepare, readVoice } from "../public/read/js/engine.js";
+import { findGraphics } from "../public/read/js/graphics.js";
 import { makeTokenizer } from "../public/read/js/tokenizer.js";
 import { chunks, focusIndex, sentences, silences, tokens, wordStarts } from "../public/read/js/words.js";
 import { askedLink, cleanLink, readerPath, xPost, xStatus } from "../public/read/js/links.js";
@@ -166,6 +167,8 @@ test("speech is stored under its text, asked for once, and refused to strangers"
     assert.equal((await worker.fetch(new Request("https://reader.example/read/api/speaker", { headers: { Authorization: key, Upgrade: "websocket" } }), env, {})).status, 403);
   }
 });
+
+test("no WebGPU, no graphics chip: the processor speaks", async () => assert.equal(await findGraphics(), null));
 
 const vendor = new URL("../public/read/vendor/", import.meta.url);
 test("the converted model speaks", { skip: !existsSync(vendor) }, async () => {

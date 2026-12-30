@@ -93,7 +93,7 @@ export class Player extends EventTarget {
     this.worker = new Worker(new URL("voice-worker.js", import.meta.url), { type: "module" });
     this.worker.onerror = () => this.fail("voice");
     this.worker.onmessage = ({ data }) => {
-      if (data.progress) { this.share = data.progress / data.total; this.change(); }
+      if (data.progress) { this.share = data.progress / data.total; this.size = data.total; this.change(); }
       if (data.failed) this.fail(data.failed);
       if (data.ready) { this.state = "ready"; this.change(); if (this.wanted) this.start(this.word); }
       if (data.spoken?.job === this.job) this.heard(data.spoken);

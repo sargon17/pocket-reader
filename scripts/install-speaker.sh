@@ -27,7 +27,7 @@ fi
 speaker/engine/build.sh "$HOME_DIR/engine"
 cp speaker/speaker.mjs "$HOME_DIR/"
 rsync -a --delete site/public/read/js "$HOME_DIR/read/"
-rsync -a --delete site/public/read/vendor/models "$HOME_DIR/read/vendor/"
+rsync -a --delete --exclude 'graphics-*' site/public/read/vendor/models "$HOME_DIR/read/vendor/"
 echo '{ "type": "module" }' > "$HOME_DIR/read/package.json"
 rm -rf "$HOME_DIR"/{node_modules,package.json,package-lock.json,voice.mjs,decoder.mjs} # of the first version
 

@@ -191,7 +191,7 @@ function read(article, link) {
     $("play").title = (player.wanted ? "Pause" : "Play") + " (Space)";
     $("speed").textContent = player.rate + "×";
     const status = player.state === "failed" ? (player.reason === "download" ? "The voice did not download. Press Play to try again." : "This browser could not run the voice.")
-      : loading && player.wanted ? (player.share < 1 ? `Getting the voice, ${Math.round(player.share * 100)}% of 113 MB` : "Starting the voice…") : "";
+      : loading && player.wanted ? (player.share < 1 ? `Getting the voice, ${Math.round(player.share * 100)}%${player.size ? ` of ${Math.round(player.size / 1e6)} MB` : ""}` : "Starting the voice…") : "";
     $("status").textContent = status;
     $("status").hidden = !status;
     follow(following);
