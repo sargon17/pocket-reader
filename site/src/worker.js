@@ -3,6 +3,7 @@
 // and speech is generated in the visitor's browser.
 import { askedLink, cleanLink, readerPath } from "../public/read/js/links.js";
 import { canDraw, cardSvg, pagePreview, withPreview, xPreview } from "./preview.js";
+import { connect, prepare, speech } from "./speech.js";
 
 const PAGE_BYTES = 4_000_000, IMAGE_BYTES = 8_000_000, REDIRECTS = 5;
 const PAGE_TYPES = ["text/html", "application/xhtml+xml"];
@@ -172,10 +173,13 @@ export default {
     if (!pathname.startsWith("/read/api/")) return readerPage(request, env, context);
     try {
       if (pathname === "/read/api/card" && ["GET", "HEAD"].includes(request.method)) return await card(request, env, context);
-      if (request.method !== "GET") throw new Refusal(405, "method");
+      if (pathname === "/read/api/speaker") return await connect(request, env);
+      const speaks = { "/read/api/speech": speech, "/read/api/prepare": prepare }[pathname];
+      if (request.method !== (speaks ? "POST" : "GET")) throw new Refusal(405, "method");
       // Only our own page may use this, so it is no open proxy for other sites.
       if (request.headers.get("Sec-Fetch-Site") !== "same-origin") throw new Refusal(403, "origin");
       await allow(request, env);
+      if (speaks) return await speaks(request, env);
       const address = searchParams.get("url") ?? "";
 
       if (pathname === "/read/api/article") {

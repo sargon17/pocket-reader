@@ -1,5 +1,5 @@
 // The page: opens an article from ?url=, shows it, and connects the controls to the player.
-import { Player } from "./player.js";
+import { Player, serverPieces } from "./player.js";
 import { askedLink, cleanLink, readerPath } from "./links.js";
 import { focusIndex, sentences, tokens } from "./words.js";
 
@@ -91,7 +91,10 @@ function render(article) {
   Object.assign(site, { href: article.source, rel: "noopener noreferrer", target: "_blank" });
   const share = from.appendChild(element("button", "", "Copy link to listen"));
   share.type = "button";
-  share.addEventListener("click", () => shareLink(share));
+  share.addEventListener("click", () => {
+    shareLink(share);
+    prepareSpeech(article, blocks); // friends will listen
+  });
   if (article.foreign) header.append(element("p", "notice", "The voice speaks English only. This article seems to be in another language."));
 
   for (const block of article.blocks) {
@@ -116,6 +119,14 @@ function render(article) {
     add(block.kind, block.parts, holder);
   }
   return { blocks, words };
+}
+
+/** The server makes the whole article ahead, in a few seconds. Without it, each piece is made when someone reaches it. */
+function prepareSpeech(article, blocks) {
+  if (article.foreign || article.prepared) return;
+  article.prepared = true;
+  const pieces = Array.from(serverPieces(blocks), ({ text, quiet }) => ({ text, quiet }));
+  fetch("/read/api/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pieces) }).catch(() => {});
 }
 
 async function shareLink(button) {
@@ -188,7 +199,11 @@ function read(article, link) {
     go(player.word - starts[i] > 4 ? starts[i] : starts[Math.max(0, i - 1)]);
   };
   const forward = () => go(starts.find(start => start > player.word) ?? player.word);
-  const toggle = () => { if (!player.wanted) { follow(true); reveal(); } player.toggle(); };
+  const toggle = () => {
+    if (!player.wanted) { follow(true); reveal(); }
+    player.toggle();
+    if (player.server) prepareSpeech(article, blocks); // then every jump is ready
+  };
   const setRate = rate => { player.setRate(rate); store.set("speed", rate); };
   const oneWord = on => {
     focus.hidden = !on;
@@ -225,6 +240,7 @@ function read(article, link) {
   player.setRate(SPEEDS.find(rate => rate === Number(store.get("speed"))) ?? 1);
   if (place > 0 && place < words.length) { player.go(place); reveal("instant"); }
   if (store.get("one") === "1") oneWord(true); else showWord();
+  player.warm();
 }
 
 async function open(link) {

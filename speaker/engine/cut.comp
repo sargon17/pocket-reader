@@ -1,0 +1,20 @@
+#version 450
+// Copies the steps of each tile out of the whole sentences, with those before it, and silence where there are none.
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const uint STEPS = 8;
+layout(constant_id = 1) const uint MADE = 8;
+layout(constant_id = 2) const int BEFORE = 8;
+layout(constant_id = 3) const uint N = 512;
+layout(std430, binding = 0) readonly buffer A { f16vec4 a[]; };
+layout(std430, binding = 1) readonly buffer T { ivec4 tiles[]; }; // Graphics::Tile
+layout(std430, binding = 2) writeonly buffer O { f16vec4 o[]; };
+
+void main() {
+  const uvec3 at = uvec3(gl_GlobalInvocationID.xy, gl_WorkGroupID.z); // step, channels, tile
+  const int step = int(at.x) - BEFORE;
+  const ivec4 tile = tiles[at.z];
+  const bool there = step >= -tile.z && step < tile.y;
+  o[(at.z * (N / 4) + at.y) * MADE + at.x] = there ? a[at.y * STEPS + tile.x + step] : f16vec4(0);
+}

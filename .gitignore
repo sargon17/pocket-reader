@@ -6,3 +6,8 @@ build/
 site/public/read/vendor/
 .wrangler/
 node_modules/
+.dev.vars
+speaker/engine/*.inc
+speaker/engine/engine
+speaker/voice.bin
+__pycache__/

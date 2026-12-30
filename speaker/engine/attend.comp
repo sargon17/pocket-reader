@@ -1,0 +1,45 @@
+#version 450
+// Attention: each invocation takes two rows of one head over the last CONTEXT rows of their sentence.
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const uint STEPS = 8;
+const int CONTEXT = 250;
+layout(std430, binding = 0) readonly buffer A { f16vec4 a[]; }; // from turn.comp
+layout(std430, binding = 1) readonly buffer S { uint start[]; };
+layout(std430, binding = 2) writeonly buffer O { f16vec4 o[]; };
+
+void main() {
+  const uint head = gl_GlobalInvocationID.x * 16;
+  const int row = int(gl_GlobalInvocationID.y) * 2, group = int(gl_WorkGroupID.y) * 16;
+  const ivec2 last = ivec2(row, row + 1), first = max(last - CONTEXT + 1, ivec2(start[row], start[row + 1]));
+  f16vec4 q0[16], q1[16], sum0[16], sum1[16];
+  [[unroll]] for (uint i = 0; i < 16; i++) {
+    q0[i] = a[STEPS * 256 + row * 128 + head + i], q1[i] = a[STEPS * 256 + (row + 1) * 128 + head + i];
+    sum0[i] = sum1[i] = f16vec4(0);
+  }
+  vec2 top = vec2(-1e9), all = vec2(0);
+  // The whole group walks over the same rows, so they come from the cache.
+  for (int j = max(0, max(group - CONTEXT + 1, int(start[group]))); j <= row + 1; j++) {
+    const uint key = j * 256 + head * 2, value = key + 16;
+    vec2 score = vec2(0);
+    [[unroll]] for (uint i = 0; i < 16; i++) {
+      const f16vec4 k = a[key + i];
+      score += vec2(dot(q0[i], k), dot(q1[i], k));
+    }
+    // The shares are kept relative to the best score so far.
+    score = mix(vec2(-1e9), score / 8, bvec2(j >= first.x && j <= last.x, j >= first.y && j <= last.y));
+    const vec2 best = max(top, score), old = exp(max(top - best, -80)), share = exp(max(score - best, -80)) * vec2(greaterThan(score, vec2(-1e8)));
+    top = best, all = all * old + share;
+    [[unroll]] for (uint i = 0; i < 16; i++) {
+      const f16vec4 v = a[value + i];
+      sum0[i] = fma(sum0[i], f16vec4(old.x), v * float16_t(share.x));
+      sum1[i] = fma(sum1[i], f16vec4(old.y), v * float16_t(share.y));
+    }
+  }
+  [[unroll]] for (uint i = 0; i < 16; i++) {
+    o[row + (head + i) * STEPS] = sum0[i] * float16_t(1 / all.x);
+    o[row + 1 + (head + i) * STEPS] = sum1[i] * float16_t(1 / all.y);
+  }
+}

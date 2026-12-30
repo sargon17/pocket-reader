@@ -1,0 +1,71 @@
+#version 450
+// One layer of the sound decoder on the graphics chip: out = in · weights + bias, in half precision.
+// Numbers lie four channels wide, one time step after the other, so the 8 rows of an invocation share a cache line. A row
+// looks at the last TAPS steps, and makes RATIO steps: that covers both kinds of convolution and the plain product.
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_EXT_control_flow_attributes : require
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const uint TAPS = 1;
+layout(constant_id = 1) const uint IN = 8;      // channels
+layout(constant_id = 2) const uint STEPS = 8;   // of a tile, with those before its first
+layout(constant_id = 3) const uint FIRST = 0;   // the first step the first row looks at
+layout(constant_id = 4) const uint OUT = 8;
+layout(constant_id = 5) const uint RATIO = 1;
+layout(constant_id = 6) const uint MADE = 8;    // steps of a tile of `out`, with BEFORE steps ahead
+layout(constant_id = 7) const uint BEFORE = 0;
+layout(constant_id = 8) const uint MODE = 0;    // Mode in graphics.hpp
+layout(std430, binding = 0) readonly buffer A { f16vec4 a[]; };
+layout(std430, binding = 1) readonly buffer W { f16vec4 w[]; }; // 8 columns of the bias, then of each input
+layout(std430, binding = 2) writeonly buffer O { f16vec4 o[]; };
+layout(std430, binding = 3) buffer P { f16vec4 plain[]; };
+const uint ELU = 0, ELU_AND_PLAIN = 1, ADD_THEN_ELU = 2, SOUND = 3, PLAIN = 4, GELU = 5, ADD = 6;
+
+f16vec4 elu(f16vec4 x) { return mix(exp(x) - 1.0hf, x, greaterThan(x, f16vec4(0))); }
+f16vec4 gelu(f16vec4 x) {
+  const f16vec4 v = clamp(x, -8.0hf, 8.0hf);
+  return x / (1.0hf + exp(-1.5957691hf * (v + 0.044715hf * v * v * v)));
+}
+
+void main() {
+  uint row = gl_GlobalInvocationID.y * 8, panel = gl_GlobalInvocationID.x;
+  if (MODE == SOUND) row = (row + panel) * 8, panel = 0; // it has one column
+  if (panel * 8 >= OUT * RATIO) return;
+  const uint tile = gl_WorkGroupID.z;
+  uint by = panel * (TAPS * IN + 1) * 2;
+  f16vec4 left[8], right[8];
+  [[unroll]] for (uint r = 0; r < 8; r++) left[r] = w[by], right[r] = w[by + 1];
+  by += 2;
+  for (uint tap = 0; tap < TAPS; tap++) {
+    uint from = tile * STEPS * (IN / 4) + FIRST + tap + row;
+    for (uint c = 0; c < IN / 4; c++, from += STEPS, by += 8) {
+      const f16vec4 l0 = w[by], r0 = w[by + 1], l1 = w[by + 2], r1 = w[by + 3], l2 = w[by + 4], r2 = w[by + 5], l3 = w[by + 6], r3 = w[by + 7];
+      [[unroll]] for (uint r = 0; r < 8; r++) {
+        const f16vec4 x = a[from + r];
+        left[r] = fma(x.xxxx, l0, left[r]);
+        right[r] = fma(x.xxxx, r0, right[r]);
+        left[r] = fma(x.yyyy, l1, left[r]);
+        right[r] = fma(x.yyyy, r1, right[r]);
+        left[r] = fma(x.zzzz, l2, left[r]);
+        right[r] = fma(x.zzzz, r2, right[r]);
+        left[r] = fma(x.wwww, l3, left[r]);
+        right[r] = fma(x.wwww, r3, right[r]);
+      }
+    }
+  }
+  if (MODE == SOUND) {
+    const uint to = (tile * MADE + row) / 4;
+    o[to] = f16vec4(left[0].x, left[1].x, left[2].x, left[3].x);
+    o[to + 1] = f16vec4(left[4].x, left[5].x, left[6].x, left[7].x);
+    return;
+  }
+  const uint first = tile * MADE * (OUT / 4) + panel * 8 % OUT / 4 * MADE + BEFORE + panel * 8 / OUT + row * RATIO;
+  [[unroll]] for (uint r = 0; r < 8; r++) {
+    const uint to = first + r * RATIO;
+    if (MODE == ELU_AND_PLAIN) plain[to] = left[r], plain[to + MADE] = right[r];
+    if (MODE == ADD_THEN_ELU || MODE == ADD) left[r] += plain[to], right[r] += plain[to + MADE];
+    if (MODE == GELU) left[r] = gelu(left[r]), right[r] = gelu(right[r]);
+    if (MODE <= ADD_THEN_ELU) left[r] = elu(left[r]), right[r] = elu(right[r]);
+    o[to] = left[r], o[to + MADE] = right[r];
+  }
+}
