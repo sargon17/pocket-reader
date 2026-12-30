@@ -20,17 +20,33 @@ const sound = (audio, starts, type = "audio/mp4") => new Response(audio, { heade
   "Content-Type": type, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff", "X-Starts": starts
 } });
 // Without our own computer (wrangler.preview.jsonc) the first listener's browser makes a piece, and we keep it for the others.
-const away = env => ({ error: "away", save: Boolean(env.BROWSERS_SAVE) });
 
-/** One piece: { text, quiet, urgency } in, sound out, with the start of each word in X-Starts. */
-export async function speech(request, env) {
-  const piece = await checked(await request.json().catch(() => null));
+/** One piece: { text, quiet, urgency } in, sound out, with the start of each word in X-Starts. With `saved`, only one that is kept. */
+export async function speech(request, env, context) {
+  const asked = await request.json().catch(() => null), piece = await checked(asked);
   if (!piece) return Response.json({ error: "text" }, { status: 400 });
   const kept = await env.SPEECH.get(piece.key);
   if (kept) return sound(kept.body, kept.customMetadata.starts, kept.httpMetadata?.contentType);
-  if (!env.SPEAKER) return Response.json(away(env), { status: 503 });
+  if (asked.saved) return Response.json({ error: "missing" }, { status: 404 });
+  if (!env.SPEAKER) return Response.json({ error: "away" }, { status: 503 });
   const { audio, starts, error } = await room(env).speak(piece);
+  if (audio && env.BROWSERS_SAVE) context?.waitUntil(keep(env, piece.key, audio, starts)); // the computer may belong to another site
   return error ? Response.json({ error }, { status: 503 }) : sound(audio, starts);
+}
+
+/** Which of a list of pieces are kept, as a string of 0 and 1, and whether browsers may add the others. */
+export async function saved(request, env) {
+  const list = await request.json().catch(() => null);
+  if (!Array.isArray(list) || list.length > 400) return Response.json({ error: "text" }, { status: 400 });
+  if (!env.BROWSERS_SAVE) return Response.json({ saves: false, kept: "" });
+  const kept = await Promise.all(list.map(async one => { const piece = await checked(one); return piece && await env.SPEECH.head(piece.key) ? "1" : "0"; }));
+  return Response.json({ saves: true, kept: kept.join("") });
+}
+
+/** Why a browser could not make speech: for our log. The page sends no text of the article. */
+export async function trouble(request, env) {
+  if (env.BROWSERS_SAVE) console.warn("trouble", (await request.text()).slice(0, 1500), request.headers.get("User-Agent"));
+  return new Response(null, { status: 204 });
 }
 
 /** A piece a listener's browser made: a form with `piece`, `starts` and `audio`, a WAV file. The first one stays. */

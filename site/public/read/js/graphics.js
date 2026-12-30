@@ -330,10 +330,14 @@ export class Graphics {
       if (!(error < signal / 100)) throw new Error(`The graphics chip gives a wrong ${name}`); // 20 dB; it should be near 40
     };
     const tokens = [...numbers("check.tokens")].filter((id, i) => id || !i), direction = numbers("check.direction"), frames = numbers("check.frames"), sound = numbers("check.sound");
+    let took;
     for (const row of [0, ROWS - 1]) {
+      const start = performance.now();
       this.hear(row, tokens);
       close("frame", direction, (await this.frames(new Float32Array(ROWS * FRAMES * LATENT))).subarray(row * 36, row * 36 + LATENT));
+      took = performance.now() - start; // the second time: the first one also warms up
     }
+    if (took > FRAMES * 80) throw Object.assign(new Error(`The graphics chip is too slow: ${Math.round(took)} ms`), { slow: true }); // a frame is 80 ms of sound
     const made = await this.decode(Array.from({ length: frames.length / LATENT }, (_, i) => frames.subarray(i * LATENT, (i + 1) * LATENT)));
     close("sound", sound.subarray(STEP, made.length), made.subarray(STEP));
   }
@@ -347,14 +351,30 @@ export class Graphics {
     return made;
   }
 
+  async compile(code) {
+    const module = this.device.createShaderModule({ code });
+    try { return await this.device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint: "main" } }); } catch (error) {
+      const { messages } = await module.getCompilationInfo();
+      throw new Error([error.message, ...messages.slice(0, 3).map(m => `${m.lineNum}: ${m.message} | ${code.split("\n")[m.lineNum - 1]?.slice(0, 120)}`)].join("\n"));
+    }
+  }
+
+  /** Compiles all shaders without weights or memory, so the page knows before the download that this chip takes them. */
+  static async probe(device) {
+    const engine = new Graphics(), real = name => device[name].bind(device);
+    engine.part = () => new Uint8Array(16);
+    engine.device = { createShaderModule: real("createShaderModule"), createComputePipelineAsync: real("createComputePipelineAsync"),
+      createBuffer: () => null, createBindGroup: () => null, queue: { writeBuffer() {} } };
+    await engine.build();
+  }
+
   async build() {
     const compiled = new Map(), started = [];
     /** One use of a shader. Buffers in the order of its bindings; null for a binding it does not have. */
     const pass = (list, shader, buffers) => {
       const made = { at: shader.at };
       list.push(made);
-      if (!compiled.has(shader.code)) compiled.set(shader.code, this.device.createComputePipelineAsync({
-        layout: "auto", compute: { module: this.device.createShaderModule({ code: shader.code }), entryPoint: "main" } }));
+      if (!compiled.has(shader.code)) compiled.set(shader.code, this.compile(shader.code));
       started.push(compiled.get(shader.code).then(pipeline => {
         made.pipeline = pipeline;
         made.group = this.device.createBindGroup({ layout: pipeline.getBindGroupLayout(0),

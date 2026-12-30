@@ -1,6 +1,6 @@
 {
-  // A copy of the site without our own computer: visitors' browsers make the speech, and the site keeps it for the next visitor.
-  // It shares nothing with the live site. wrangler deploy --config wrangler.preview.jsonc
+  // A copy of the site where visitors' browsers make the speech, and the site keeps it for the next visitor. It has its own bucket.
+  // SPEAKER is the live site's: a browser that cannot make speech gets it from our computer. wrangler deploy --config wrangler.preview.jsonc
   "name": "pocket-reader-preview",
   "compatibility_date": "2026-12-01",
   "main": "src/index.js",
@@ -8,7 +8,10 @@
   "assets": { "directory": "./public", "not_found_handling": "404-page", "binding": "ASSETS",
     "run_worker_first": ["/read/*", "!/read/js/*", "!/read/vendor/*", "!/read/read.css"] },
   "rules": [{ "type": "Data", "globs": ["**/*.ttf"] }],
-  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 200, "period": 60 } }],
+  "ratelimits": [{ "name": "LIMIT", "namespace_id": "1002", "simple": { "limit": 200, "period": 60 } },
+    { "name": "PIECES", "namespace_id": "1003", "simple": { "limit": 900, "period": 60 } }],
+  "durable_objects": { "bindings": [{ "name": "SPEAKER", "class_name": "Speaker", "script_name": "pocket-reader-site" }] },
+  "observability": { "enabled": true },
   "r2_buckets": [{ "binding": "SPEECH", "bucket_name": "pocket-reader-speech-preview" }],
   "vars": { "BROWSERS_SAVE": "yes" }
 }

@@ -75,8 +75,11 @@ scripts/build-web.sh   # the web reader has no voice without it
 cd site && npm ci && npx wrangler@latest deploy
 ```
 
-A preview without our own computer, with its own address and bucket: `npx wrangler@latest deploy --config wrangler.preview.jsonc`.
-There the first listener's browser makes each piece and uploads it as WAV, and the site keeps it 30 days for the others. Anyone
-can upload a sound for a text that has none yet, so `BROWSERS_SAVE` is not for the live site as it is.
+A preview with its own address and bucket: `npx wrangler@latest deploy --config wrangler.preview.jsonc`. There speech comes from
+the first of these that has it: the pieces the site keeps, the visitor's browser, our computer (through the live site's `Speaker`).
+When an article opens, the page asks which pieces are kept, and compiles the shaders to learn whether this browser can make the
+rest. After Play it makes the whole article, uploads it as WAV, and the site keeps it 30 days. Why a browser could not do it is in
+the log: `npx wrangler@latest tail pocket-reader-preview`. Anyone can upload a sound for a text that has none yet, so
+`BROWSERS_SAVE` is not for the live site as it is; without it, our computer goes first there and the browser is the last resort.
 
 When you release a new version, update the download size and the DMG links in `public/index.html`.

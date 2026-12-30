@@ -1,5 +1,6 @@
-// Generates the speech off the main thread. In: { load }, { speak: { job, index, text } }, { stop }.
-// Out: { progress, total }, { ready }, { spoken: { job, index, samples, starts } }, { failed }.
+// Generates the speech off the main thread. In: { probe }, { load: way }, { speak: { id, text, urgency } }, { urge: { id, urgency } }.
+// Out: { able, why }, { progress, total }, { ready }, { spoken: { id, samples, starts } }, { failed, why }.
+// A way is "graphics", "processor", or "any": the first of the two that works. The lowest urgency goes first.
 import * as ort from "../vendor/ort/ort.wasm.min.mjs";
 import { Engine, readVoice } from "./engine.js";
 import { findGraphics, Graphics } from "./graphics.js";
@@ -7,9 +8,10 @@ import { makeTokenizer } from "./tokenizer.js";
 import { silences, tokens, wordStarts } from "./words.js";
 
 const VENDOR = new URL("../vendor/", import.meta.url);
-const CACHE = "pocket-voice", REFUSED = ".refused"; // an empty note next to weights this graphics chip could not use
+const CACHE = "pocket-voice", REFUSED = ".refused-2"; // an empty note next to weights this graphics chip could not use. Change it with graphics.js
 const PROCESSOR = ["tokenizer", "voice", "flow", "text", "main", "decoder"], GRAPHICS = ["tokenizer", "graphics"];
-let engine, waiting = [], running = [], busy = false, current = 0, losses = 0;
+const BACKGROUND = 100; // from this urgency on, nobody waits for a piece
+let engine, way, trouble = "", waiting = [], running = [], reloading = null, losses = 0;
 
 /** A part of the voice, from this browser's storage when it is there. */
 async function part(cache, name, onBytes) {
@@ -52,15 +54,33 @@ async function download(names) {
   return data;
 }
 
-async function load() {
-  if (!await loadGraphics()) await loadProcessor();
+const refusal = async () => new URL("models/" + (await readManifest()).graphics.parts[0] + REFUSED, VENDOR).href;
+
+/** Whether this browser can make speech, without downloading the voice: "graphics", "processor" or null. */
+async function probe({ phone }) {
+  let why = "no WebGPU with half precision";
+  const device = await findGraphics();
+  if (device) try {
+    if (await (await openCache())?.match(await refusal())) throw new Error("it failed on an earlier visit");
+    await Graphics.probe(device);
+    return { able: "graphics" };
+  } catch (error) { why = "graphics: " + error.message; } finally { device.destroy(); }
+  // The memory ONNX Runtime asks for. Phones that give it are still too slow, and end pages that use much of it.
+  try { new WebAssembly.Memory({ initial: 256, maximum: 65536, shared: true }); } catch (error) { return { able: null, why: `${why}; processor: ${error.message}` }; }
+  const able = !phone && self.crossOriginIsolated && navigator.hardwareConcurrency >= 4;
+  return { able: able ? "processor" : null, why: `${why}; ${able ? "" : "no "}computer with four cores` };
+}
+
+async function load(wanted) {
+  way = wanted;
+  if (way === "processor" || !await loadGraphics()) await loadProcessor();
   postMessage({ ready: true });
 }
 
 /** False when this browser has no graphics chip that can do it. */
 async function loadGraphics() {
   const device = await findGraphics(), cache = await openCache();
-  const note = new URL("models/" + (await readManifest()).graphics.parts[0] + REFUSED, VENDOR).href;
+  const note = await refusal();
   if (!device || await cache?.match(note)) return false;
   let lost = false;
   device.lost.then(() => { lost = true; });
@@ -70,13 +90,15 @@ async function loadGraphics() {
     return true;
   } catch (error) {
     console.warn(error);
-    if (!lost) await cache?.put(note, new Response()).catch(() => {});
+    trouble = "graphics: " + error.message;
+    if (!lost && !error.slow) await cache?.put(note, new Response()).catch(() => {});
     device.destroy();
     return false;
   }
 }
 
 async function loadProcessor() {
+  if (way === "graphics") throw new Error(trouble || "graphics");
   const data = await download(PROCESSOR);
   ort.env.wasm.wasmPaths = new URL("ort/", VENDOR).href;
   // Threads need cross-origin isolation (site/public/_headers). More than 4 did not help.
@@ -89,50 +111,51 @@ const channel = new MessageChannel(), turns = [];
 channel.port1.onmessage = () => turns.shift()();
 const turn = () => new Promise(done => { turns.push(done); channel.port2.postMessage(0); });
 
-/** Starts as many pieces as the engine takes at once, and sends them in order. */
+/** Starts as many pieces as the engine takes at once. */
 function start() {
+  if (!engine || reloading) return;
+  waiting.sort((a, b) => a.urgency - b.urgency);
   while (waiting.length && running.length < engine.together) {
-    const piece = waiting.shift(), by = engine;
-    const alive = () => piece.job === current;
-    const sound = by.speak(piece.text, by instanceof Graphics ? alive : async () => { await turn(); return alive(); });
-    sound.catch(() => {}); // work() hears of it
-    running.push({ piece, by, sound });
+    const piece = waiting.shift();
+    running.push(piece);
+    say(piece, engine).catch(fail);
   }
 }
 
-async function work() {
-  start();
-  if (busy) return;
-  busy = true;
-  while (running.length) {
-    const { piece: { job, index, text }, by, sound } = running[0];
-    let samples;
-    try { samples = await sound; } catch (error) {
-      if (!(by instanceof Graphics)) throw error;
-      console.warn(error); // the system took the graphics chip away, as phones do with a page in the background
-      waiting.unshift(...running.map(({ piece }) => piece).filter(piece => piece.job === current));
-      running = [];
-      if (++losses > 2 || !await loadGraphics()) await loadProcessor();
-      start();
-      continue;
+async function say(piece, by) {
+  // A piece for later makes room for one that somebody waits for.
+  const alive = () => piece.urgency < BACKGROUND || !waiting.some(other => other.urgency < BACKGROUND);
+  let samples;
+  try {
+    samples = await by.speak(piece.text, by instanceof Graphics ? alive : async () => { await turn(); return alive(); });
+  } catch (error) {
+    if (!(by instanceof Graphics)) throw error;
+    if (engine === by) { // the system took the graphics chip away, as phones do with a page in the background
+      console.warn(error);
+      trouble = "graphics, while speaking: " + error.message;
+      engine = null;
+      reloading = (async () => { if (++losses > 2 || !await loadGraphics()) await loadProcessor(); })();
     }
-    running.shift();
-    start();
-    if (!samples) continue;
-    const starts = wordStarts(tokens(text).map(token => token.text), samples.length / 24000, silences(samples));
-    postMessage({ spoken: { job, index, samples, starts } }, [samples.buffer]);
+    await reloading;
+    reloading = null;
   }
-  busy = false;
+  running.splice(running.indexOf(piece), 1);
+  if (samples) {
+    const starts = wordStarts(tokens(piece.text).map(token => token.text), samples.length / 24000, silences(samples));
+    postMessage({ spoken: { id: piece.id, samples, starts } }, [samples.buffer]);
+  } else waiting.push(piece);
+  start();
 }
 
-const fail = error => { console.error(error); postMessage({ failed: error.message === "download" ? "download" : "voice" }); };
+const fail = error => {
+  console.error(error);
+  postMessage({ failed: error.message === "download" ? "download" : "voice", why: [trouble, error.message].filter(Boolean).join("; ") });
+};
 
 onmessage = ({ data }) => {
-  if (data.load) load().catch(fail);
-  if (data.stop) { current = 0; waiting = []; }
-  if (data.speak) {
-    if (data.speak.job !== current) { current = data.speak.job; waiting = []; }
-    waiting.push(data.speak);
-    work().catch(fail);
-  }
+  if (data.probe) probe(data.probe).catch(error => ({ able: null, why: error.message })).then(answer => postMessage(answer));
+  if (data.load) load(data.load).catch(fail);
+  if (data.speak) waiting.push(data.speak);
+  if (data.urge) for (const piece of [...waiting, ...running]) if (piece.id === data.urge.id) piece.urgency = data.urge.urgency;
+  if (data.speak || data.urge) start();
 };

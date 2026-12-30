@@ -180,7 +180,8 @@ test("without our computer, browsers make the speech and the site keeps the firs
     return send("save", form, to, { "Content-Length": "500" });
   };
   const missing = await send("speech", JSON.stringify({ text: "Hi." }));
-  assert.deepEqual([missing.status, await missing.json()], [503, { error: "away", save: true }]);
+  assert.deepEqual([missing.status, await missing.json()], [503, { error: "away" }]);
+  assert.equal((await send("speech", JSON.stringify({ text: "Hi.", saved: true }))).status, 404);
   assert.equal((await give("<html>not a sound")).status, 400);
   assert.equal((await give("RIFF0000WAVEfirst", env, "x")).status, 400);
   assert.equal((await give("RIFF0000WAVEfirst", { ...env, BROWSERS_SAVE: undefined })).status, 404);
@@ -188,6 +189,9 @@ test("without our computer, browsers make the speech and the site keeps the firs
   assert.equal((await give("RIFF0000WAVEother")).status, 204);
   const kept = await send("speech", JSON.stringify({ text: "Hi." }));
   assert.deepEqual([kept.headers.get("Content-Type"), kept.headers.get("X-Starts"), await kept.text()], ["audio/wav", "0.10", "RIFF0000WAVEfirst"]);
+  const both = JSON.stringify([{ text: "Hi.", quiet: 0 }, { text: "New." }]);
+  assert.deepEqual(await (await send("saved", both)).json(), { saves: true, kept: "10" });
+  assert.deepEqual(await (await send("saved", both, {})).json(), { saves: false, kept: "" });
 });
 
 const vendor = new URL("../public/read/vendor/", import.meta.url);
