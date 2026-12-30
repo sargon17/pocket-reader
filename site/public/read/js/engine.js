@@ -53,7 +53,7 @@ export class Engine {
   /** `models`: { main, flow, text, decoder } as bytes; `voice` from readVoice. */
   static async load(ort, models, voice, encode) {
     const engine = new Engine();
-    Object.assign(engine, { ort, voice, encode, times: { main: 0, flow: 0, decode: 0 } });
+    Object.assign(engine, { ort, voice, encode, together: 1, times: { main: 0, flow: 0, decode: 0 } });
     for (const name of ["main", "flow", "text", "decoder"]) {
       engine[name] = await ort.InferenceSession.create(models[name], { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
       models[name] = null; // ONNX Runtime has its own copy now

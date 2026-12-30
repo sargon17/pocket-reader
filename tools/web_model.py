@@ -1,6 +1,6 @@
 """Turns the app's exported models into the files the web reader downloads.
 
-  python tools/web_model.py <export folder> <output folder>
+  python tools/web_model.py <export folder> <weights from tools/voice_weights.py> <output folder>
 
 - flow_lm_main: the app's graph takes and returns the whole 1000-position cache (24 MB) for every 80 ms of speech.
   In a browser each of those is copied in and out of WebAssembly memory. Here the cache is an input of only the
@@ -9,6 +9,7 @@
   a frame. The same weights as INT8 with one scale per channel take 29 ms, on one thread of a Ryzen 4650GE.
 - text_conditioner and mimi_decoder: large FP32 weights are stored as FP16 and cast back when the model loads.
 - tokenizer.json: the SentencePiece pieces and scores.
+- graphics: everything for browsers with WebGPU, instead of the ONNX models (tools/web_graphics.py).
 - Every file is cut into parts under Cloudflare's 25 MiB limit for one asset; manifest.json lists them.
 """
 import hashlib
@@ -22,6 +23,8 @@ import onnx
 from onnx import TensorProto, helper, numpy_helper
 from onnxruntime.quantization import QuantType, quantize_dynamic
 from sentencepiece import sentencepiece_model_pb2
+
+import web_graphics
 
 PART = 20 * 1024 * 1024
 LAYERS = 6
@@ -134,7 +137,7 @@ def tokenizer(path):
 
 
 def main():
-    source, output = map(Path, sys.argv[1:])
+    source, weights, output = map(Path, sys.argv[1:])
     output.mkdir(parents=True, exist_ok=True)
     for old in output.iterdir():
         if old.suffix == ".bin" or old.name == "manifest.json":
@@ -146,6 +149,7 @@ def main():
         "flow": (source / "flow_lm_flow_int8.onnx").read_bytes(),
         "decoder": store_fp16(onnx.load(source / "mimi_decoder_int8.onnx")).SerializeToString(),
         "main": int8_per_channel(slim_cache(onnx.load(source / "flow_lm_main.onnx"))).SerializeToString(),
+        "graphics": web_graphics.pack(weights),
     }
     manifest = {}
     for name, data in files.items():
@@ -159,7 +163,8 @@ def main():
         manifest[name] = {"bytes": len(data), "parts": parts}
         print(f"{name}: {len(data) / 1e6:.1f} MB in {len(parts)}")
     (output / "manifest.json").write_text(json.dumps(manifest, indent=1))
-    print(f"total: {sum(len(d) for d in files.values()) / 1e6:.1f} MB")
+    graphics = len(files["graphics"]) + len(files["tokenizer"])
+    print(f"a browser downloads {graphics / 1e6:.0f} MB with WebGPU, {(sum(map(len, files.values())) - len(files['graphics'])) / 1e6:.0f} MB without")
 
 
 main()

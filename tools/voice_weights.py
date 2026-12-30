@@ -2,11 +2,14 @@
 "name size size…", then its float32 values.
 
   <venv of scripts/export-models.sh>/bin/python tools/voice_weights.py michael voice.bin
+
+The tensors check.* are a short example of what goes in and out, for engines that try themselves (tools/web_graphics.py).
 """
 import sys
 
 import torch
 from pocket_tts import TTSModel
+from pocket_tts.modules.stateful_module import init_states
 
 voice, output = sys.argv[1:]
 model = TTSModel.load_model(language="english_2026-10")
@@ -74,3 +77,20 @@ with torch.inference_mode():
         length = int(layer["offset"].view(-1)[0])
         put(f"voice.{i}.k", layer["cache"][0, 0, :length])
         put(f"voice.{i}.v", layer["cache"][1, 0, :length])
+
+    # What the flow gives for the first frame, and the sound of some frames.
+    torch.manual_seed(1)
+    tokens = lm.conditioner.prepare("The harbour was quiet.")
+    model._expand_kv_cache(state, sequence_length=145 + tokens.shape[1] + 20)
+    hidden, frames = [], [torch.full((1, 1, 32), float("nan"))]
+    keep = lm.out_norm.register_forward_hook(lambda module, x, y: hidden.append(y[0, -1].clone()))
+    model._run_flow_lm_and_increment_step(model_state=state, text_tokens=tokens)
+    hidden.clear()
+    for _ in range(20):
+        frames.append(model._run_flow_lm_and_increment_step(model_state=state, backbone_input_latents=frames[-1])[0])
+    keep.remove()
+    frames = torch.cat(frames[1:], 1)
+    put("check.tokens", tokens[0])
+    put("check.direction", net(hidden[0][None], zero, one, torch.zeros(1, 32))[0])
+    put("check.frames", frames[0])
+    put("check.sound", mimi.decode_from_latent(frames * lm.emb_std + lm.emb_mean, init_states(mimi, batch_size=1, sequence_length=20 * 16))[0, 0])
