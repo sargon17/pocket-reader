@@ -16,9 +16,14 @@ and reads these addresses; `/read/?url=<link>` works too.
 - **Speech comes from our own computer** (`speaker/`), a piece of one or two sentences at a time, and is kept in the R2 bucket
   `pocket-reader-speech` for 30 days. A piece is stored under a hash of its text, so the sound always matches the page. The computer
   holds a WebSocket open to the Durable Object in `src/speaker.js`: it needs no open port, and any computer that runs
-  `speaker/speaker.mjs` can take over. The page gets the first pieces before Play; "Copy link to listen" prepares the whole article.
+  `speaker/speaker.mjs` can take over.
+- **The voice is a C++ engine of our own** (`speaker/engine`). The model is larger than the processor's cache, so one sentence costs
+  almost as much as 64: all sentences of an article share each read of the weights. The language model runs on the processor and the
+  sound decoder on the graphics chip (Vulkan), which does the same work for a third of the power; without such a chip the processor
+  does both. `tools/check_engine.py` compares it with Kyutai's own code.
+- **The page** gets the first pieces before Play; Play and "Copy link to listen" prepare the whole article.
 - **Without that computer the visitor's browser makes the speech**, with the same model on ONNX Runtime's WebAssembly build.
-  `js/engine.js` is the generation loop of `third_party/PocketTTS.cpp` and runs in both places; `js/words.js` has the word rules of `ReaderCore`.
+  `js/engine.js` is the generation loop of `third_party/PocketTTS.cpp`; `js/words.js` has the word rules of `ReaderCore`.
 - **`src/worker.js`** fetches the article and its pictures, because browsers may not read other sites' pages. It answers only
   requests from our own page, with the address rules of `ArticleNetwork.swift` and a limit for each visitor.
 - **Link previews.** Chat apps get the article's title and summary in the page's head, and a picture drawn from the title
@@ -34,17 +39,18 @@ node --test site/test/*.test.mjs             # rules, proxy, and one spoken sent
 cd site && npm ci && npx wrangler@latest dev           # http://localhost:8787/read/
 ```
 
-The voice on this computer (Linux, Node 22, FFmpeg):
+The voice on this computer (Linux, Node 22, FFmpeg, GCC, glslc, uv):
 
 ```bash
 scripts/install-speaker.sh                                                    # installs and starts the service
 journalctl --user -u pocket-reader-speaker -f                                 # what it makes, and how fast
 # To try changes without the live site: put SPEAKER_KEY=x in site/.dev.vars, run `wrangler dev`, and
-(cd speaker && npm ci && SPEAKER_KEY=x SITE=ws://localhost:8787/read/api/speaker node speaker.mjs)
+D=~/.local/share/pocket-reader-speaker; speaker/engine/build.sh $D/engine-new
+SPEAKER_KEY=x SITE=ws://localhost:8787/read/api/speaker ENGINE=$D/engine-new WEIGHTS=$D/voice.bin node speaker/speaker.mjs
 ```
 
-A listener who asks for a new sentence waits about a second on a Ryzen 4650GE: 0.6 s for a short one, 1.1 s for the longest.
-It needs about 1 GB of memory, so it cannot run in a Worker (128 MB). A Cloudflare Container could run it.
+On a Ryzen 4650GE an article of 4200 words (24 minutes of speech) takes 18 to 26 s, and a new sentence 0.2 to 0.4 s, or about 1 s
+while an article is being made on a busy computer. It needs up to 1 GB of memory.
 
 ## Swapping the demo recording
 

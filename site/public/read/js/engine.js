@@ -52,7 +52,7 @@ function gaussian() {
 export class Engine {
   /** `models`: { main, flow, text, decoder } as bytes; `voice` from readVoice. */
   static async load(ort, models, voice, encode) {
-    const engine = new this();
+    const engine = new Engine();
     Object.assign(engine, { ort, voice, encode, times: { main: 0, flow: 0, decode: 0 } });
     for (const name of ["main", "flow", "text", "decoder"]) {
       engine[name] = await ort.InferenceSession.create(models[name], { executionProviders: ["wasm"], graphOptimizationLevel: "all" });
@@ -114,19 +114,8 @@ export class Engine {
     const zero = this.float(Float32Array.of(0), [1, 1]), one = this.float(Float32Array.of(1), [1, 1]);
     const state = this.freshDecoder(), audio = [];
     let latent = new Float32Array(32).fill(NaN), waiting = [], end = Infinity;
-    // Where decode() has a thread of its own (speaker/voice.mjs), sound is made while the next frames are generated.
-    // Elsewhere the two take turns: ONNX Runtime in a browser cannot run two models at once.
-    let decoding = Promise.resolve();
-    const decode = latents => {
-      decoding = decoding.then(async () => {
-        const t = performance.now();
-        audio.push(await this.decode(latents, state));
-        this.times.decode += performance.now() - t;
-      });
-      decoding.catch(() => {}); // awaited at the end
-    };
     for (let frame = 0; frame < limit; frame++) {
-      if (!await alive()) { await decoding; return null; }
+      if (!await alive()) return null;
       let t = performance.now();
       const { conditioning, eos_logit } = await this.runMain(this.float(latent, [1, 1, 32]), noText);
       this.times.main += performance.now() - t;
@@ -139,13 +128,13 @@ export class Engine {
       this.times.flow += performance.now() - t;
       waiting.push(latent);
       if (waiting.length === FRAMES_PER_DECODE) {
-        decode(waiting);
-        if (!this.decodesApart) await decoding;
+        t = performance.now();
+        audio.push(await this.decode(waiting, state));
+        this.times.decode += performance.now() - t;
         waiting = [];
       }
     }
-    if (waiting.length) decode(waiting);
-    await decoding;
+    if (waiting.length) audio.push(await this.decode(waiting, state));
 
     const samples = new Float32Array(audio.reduce((n, a) => n + a.length, 0));
     let at = 0;

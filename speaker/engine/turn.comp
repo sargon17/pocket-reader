@@ -1,0 +1,22 @@
+#version 450
+// Turns the queries and keys of a step by its position, and lays out what attend.comp reads together: for each step and
+// head the key and the value. The queries come after all of those.
+#extension GL_EXT_shader_16bit_storage : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+layout(local_size_x = 8, local_size_y = 8) in; // 8 parts of a head for 8 steps: whole cache lines, in and out
+layout(constant_id = 0) const uint STEPS = 8;
+layout(std430, binding = 0) readonly buffer A { f16vec4 a[]; }; // for each step 8 queries, 8 keys and 8 values of 64 numbers
+layout(std430, binding = 1) readonly buffer S { uint start[]; }; // for each step, the first step of its sentence
+layout(std430, binding = 2) writeonly buffer O { f16vec4 o[]; };
+
+void main() {
+  const uint row = gl_GlobalInvocationID.y, i = gl_GlobalInvocationID.x;
+  const vec2 angle = float(row - start[row]) * exp(vec2(2 * i, 2 * i + 1) * (-log(10000.0) / 32));
+  const vec2 c = cos(angle), s = sin(angle);
+  for (uint h = 0; h < 8; h++) {
+    const vec4 q = vec4(a[row + (h * 16 + i) * STEPS]), k = vec4(a[row + (128 + h * 16 + i) * STEPS]);
+    o[STEPS * 256 + row * 128 + h * 16 + i] = f16vec4(q.xz * c - q.yw * s, q.xz * s + q.yw * c).xzyw;
+    o[row * 256 + h * 32 + i] = f16vec4(k.xz * c - k.yw * s, k.xz * s + k.yw * c).xzyw;
+    o[row * 256 + h * 32 + 16 + i] = a[row + (256 + h * 16 + i) * STEPS];
+  }
+}

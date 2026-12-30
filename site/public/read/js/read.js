@@ -93,9 +93,7 @@ function render(article) {
   share.type = "button";
   share.addEventListener("click", () => {
     shareLink(share);
-    // Friends will listen: the server makes the whole article now. Without it, each piece is made when they reach it.
-    if (!article.foreign) fetch("/read/api/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(Array.from(serverPieces(blocks), ({ text, quiet }) => ({ text, quiet }))) }).catch(() => {});
+    prepareSpeech(article, blocks); // friends will listen
   });
   if (article.foreign) header.append(element("p", "notice", "The voice speaks English only. This article seems to be in another language."));
 
@@ -121,6 +119,14 @@ function render(article) {
     add(block.kind, block.parts, holder);
   }
   return { blocks, words };
+}
+
+/** The server makes the whole article ahead, in a few seconds. Without it, each piece is made when someone reaches it. */
+function prepareSpeech(article, blocks) {
+  if (article.foreign || article.prepared) return;
+  article.prepared = true;
+  const pieces = Array.from(serverPieces(blocks), ({ text, quiet }) => ({ text, quiet }));
+  fetch("/read/api/prepare", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pieces) }).catch(() => {});
 }
 
 async function shareLink(button) {
@@ -193,7 +199,11 @@ function read(article, link) {
     go(player.word - starts[i] > 4 ? starts[i] : starts[Math.max(0, i - 1)]);
   };
   const forward = () => go(starts.find(start => start > player.word) ?? player.word);
-  const toggle = () => { if (!player.wanted) { follow(true); reveal(); } player.toggle(); };
+  const toggle = () => {
+    if (!player.wanted) { follow(true); reveal(); }
+    player.toggle();
+    if (player.server) prepareSpeech(article, blocks); // then every jump is ready
+  };
   const setRate = rate => { player.setRate(rate); store.set("speed", rate); };
   const oneWord = on => {
     focus.hidden = !on;

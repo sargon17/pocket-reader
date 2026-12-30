@@ -1,14 +1,14 @@
 // The one place where listeners and the computer with the voice (speaker/speaker.mjs) meet. That computer keeps a
 // WebSocket open to here, so it needs no open port, and a sentence reaches it at once. Any computer that speaks this
 // protocol will do.
-//   to it:   {"key", "text", "quiet"}
+//   to it:   {"key", "text", "quiet", "urgency"}, and {"key", "urgency"} when a piece it has became more urgent
 //   from it: {"key", "error"}, or bytes: length of the JSON (uint32), JSON {"key", "starts"}, the audio
 import { DurableObject } from "cloudflare:workers";
 import { keep } from "./speech.js";
 
-const AT_ONCE = 2;  // pieces the computer makes side by side; one is kept for someone who waits for sound now
-const PREPARING = 100; // urgency of pieces nobody waits for yet; a listener's are 0 to 9
-const MOST = { listeners: 60, all: 3000 }, WAIT = 10_000;
+const AT_ONCE = 200;   // pieces the computer has at a time that nobody waits for: it is fastest with many
+const PREPARING = 100; // urgency of those; a listener's are 0 to 9
+const MOST = { listeners: 60, all: 3000 }, WAIT = 10_000, WAIT_PREPARING = 120_000;
 
 export class Speaker extends DurableObject {
   // In memory only. If Cloudflare restarts this object, the prepared list is lost, and pieces are made when someone listens.
@@ -36,13 +36,16 @@ export class Speaker extends DurableObject {
   async speak(piece) {
     if (!this.voice) return { error: "away" };
     const job = this.sent.get(piece.key) ?? this.waiting.get(piece.key);
-    if (!job && [...this.waiting.values()].filter(other => other.urgency < PREPARING).length >= MOST.listeners) return { error: "full" };
+    if (!job && [...this.waiting.values(), ...this.sent.values()].filter(other => other.urgency < PREPARING).length >= MOST.listeners) return { error: "full" };
     return new Promise(done => {
       const mine = job ?? { ...piece, asked: [] };
       if (!job) this.waiting.set(piece.key, mine);
       mine.asked.push(done);
-      mine.urgency = Math.min(mine.urgency, piece.urgency);
-      this.limit(mine);
+      if (piece.urgency < mine.urgency) {
+        mine.urgency = piece.urgency;
+        if (this.sent.has(piece.key)) this.voice.send(JSON.stringify({ key: piece.key, urgency: piece.urgency }));
+      }
+      this.limit(mine, WAIT);
       this.pump();
     });
   }
@@ -57,12 +60,14 @@ export class Speaker extends DurableObject {
     this.pump();
   }
 
-  limit(job) { job.timer ??= setTimeout(() => this.finish(job, { error: "timeout" }), WAIT); }
+  limit(job, time) {
+    clearTimeout(job.timer);
+    job.timer = setTimeout(() => this.finish(job, { error: "timeout" }), time);
+  }
 
   pump() {
-    while (this.voice && this.sent.size < AT_ONCE && this.waiting.size) {
-      const job = [...this.waiting.values()].reduce((a, b) => b.urgency < a.urgency ? b : a);
-      if (job.urgency > 0 && this.sent.size) return;
+    for (const job of [...this.waiting.values()].sort((a, b) => a.urgency - b.urgency)) {
+      if (!this.voice || (job.urgency >= PREPARING && this.sent.size >= AT_ONCE)) return;
       this.waiting.delete(job.key);
       this.sent.set(job.key, job);
       this.send(job);
@@ -70,12 +75,13 @@ export class Speaker extends DurableObject {
   }
 
   async send(job) {
-    this.limit(job);
     try {
-      // Listeners' pieces were looked up already.
-      const kept = job.urgency >= PREPARING && await this.env.SPEECH.get(job.key);
-      if (kept) return this.finish(job, { audio: await kept.arrayBuffer(), starts: kept.customMetadata.starts });
-      this.voice.send(JSON.stringify({ key: job.key, text: job.text, quiet: job.quiet }));
+      if (job.urgency >= PREPARING) { // listeners' pieces were looked up already
+        this.limit(job, WAIT_PREPARING);
+        if (await this.env.SPEECH.head(job.key) && !job.asked.length) return this.finish(job, {});
+        if (this.sent.get(job.key) !== job) return;
+      }
+      this.voice.send(JSON.stringify({ key: job.key, text: job.text, quiet: job.quiet, urgency: job.urgency }));
     } catch (error) {
       console.error(error);
       this.finish(job, { error: "away" });
