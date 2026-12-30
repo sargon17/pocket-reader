@@ -3,3 +3,6 @@ build/
 *.app
 .DS_Store
 .swiftpm/
+site/public/read/vendor/
+.wrangler/
+node_modules/
