@@ -75,4 +75,8 @@ scripts/build-web.sh   # the web reader has no voice without it
 cd site && npm ci && npx wrangler@latest deploy
 ```
 
+A preview without our own computer, with its own address and bucket: `npx wrangler@latest deploy --config wrangler.preview.jsonc`.
+There the first listener's browser makes each piece and uploads it as WAV, and the site keeps it 30 days for the others. Anyone
+can upload a sound for a text that has none yet, so `BROWSERS_SAVE` is not for the live site as it is.
+
 When you release a new version, update the download size and the DMG links in `public/index.html`.

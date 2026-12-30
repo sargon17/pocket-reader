@@ -2,6 +2,7 @@
 // so the sound always matches the words on the page, whoever asked for it first.
 const VOICE = "michael-1"; // change it when the voice or the encoding changes
 const LONGEST = 300, MOST = { pieces: 1500, characters: 150_000 };
+const LARGEST = 1_500_000; // bytes of a piece from a browser: 30 s
 
 /** A piece as the page sent it, checked, with its key; null when it is not one. */
 export async function checked(piece) {
@@ -15,18 +16,36 @@ export async function checked(piece) {
 export const keep = (env, key, audio, starts) => env.SPEECH.put(key, audio, { httpMetadata: { contentType: "audio/mp4" }, customMetadata: { starts } });
 
 const room = env => env.SPEAKER.get(env.SPEAKER.idFromName("speaker"));
-const sound = (audio, starts) => new Response(audio, { headers: {
-  "Content-Type": "audio/mp4", "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff", "X-Starts": starts
+const sound = (audio, starts, type = "audio/mp4") => new Response(audio, { headers: {
+  "Content-Type": type, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff", "X-Starts": starts
 } });
+// Without our own computer (wrangler.preview.jsonc) the first listener's browser makes a piece, and we keep it for the others.
+const away = env => ({ error: "away", save: Boolean(env.BROWSERS_SAVE) });
 
 /** One piece: { text, quiet, urgency } in, sound out, with the start of each word in X-Starts. */
 export async function speech(request, env) {
   const piece = await checked(await request.json().catch(() => null));
   if (!piece) return Response.json({ error: "text" }, { status: 400 });
   const kept = await env.SPEECH.get(piece.key);
-  if (kept) return sound(kept.body, kept.customMetadata.starts);
+  if (kept) return sound(kept.body, kept.customMetadata.starts, kept.httpMetadata?.contentType);
+  if (!env.SPEAKER) return Response.json(away(env), { status: 503 });
   const { audio, starts, error } = await room(env).speak(piece);
   return error ? Response.json({ error }, { status: 503 }) : sound(audio, starts);
+}
+
+/** A piece a listener's browser made: a form with `piece`, `starts` and `audio`, a WAV file. The first one stays. */
+export async function save(request, env) {
+  if (!env.BROWSERS_SAVE) return Response.json({ error: "path" }, { status: 404 });
+  if (!(Number(request.headers.get("Content-Length")) <= LARGEST + 10_000)) return Response.json({ error: "size" }, { status: 413 });
+  const form = await request.formData().catch(() => null), audio = form?.get("audio"), starts = form?.get("starts");
+  const piece = await checked(await new Response(form?.get("piece")).json().catch(() => null));
+  if (!piece || typeof starts !== "string" || !/^\d+(\.\d+)?(,\d+(\.\d+)?){0,299}$/.test(starts) || typeof audio !== "object" || audio.size > LARGEST) {
+    return Response.json({ error: "piece" }, { status: 400 });
+  }
+  const bytes = await audio.arrayBuffer(), mark = new TextDecoder("latin1").decode(bytes.slice(0, 12));
+  if (!/^RIFF[^]{4}WAVE$/.test(mark)) return Response.json({ error: "audio" }, { status: 400 });
+  if (!await env.SPEECH.head(piece.key)) await env.SPEECH.put(piece.key, bytes, { httpMetadata: { contentType: "audio/wav" }, customMetadata: { starts } });
+  return new Response(null, { status: 204 });
 }
 
 /** A whole article, made in the background: a list of pieces. */
@@ -35,6 +54,7 @@ export async function prepare(request, env) {
   if (!Array.isArray(list) || list.length > MOST.pieces || list.reduce((sum, piece) => sum + (piece?.text?.length ?? 0), 0) > MOST.characters) {
     return Response.json({ error: "text" }, { status: 400 });
   }
+  if (!env.SPEAKER) return new Response(null, { status: 202 });
   const pieces = await Promise.all(list.map(checked));
   await room(env).prepare(pieces.filter(Boolean));
   return new Response(null, { status: 202 });

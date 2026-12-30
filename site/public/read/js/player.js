@@ -15,7 +15,7 @@ function wav(samples, quiet) {
   view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
   text(36, "data"); view.setUint32(40, length * 2, true);
   new Int16Array(view.buffer, 44).set(Int16Array.from(samples, v => Math.max(-1, Math.min(1, v)) * 32767));
-  return URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
+  return new Blob([view], { type: "audio/wav" });
 }
 
 /** The article in the pieces the server speaks. They do not depend on where listening starts, so everyone asks for the same ones. */
@@ -57,14 +57,30 @@ export class Player extends EventTarget {
       const once = async () => {
         const response = await fetch("/read/api/speech", { method: "POST", signal: AbortSignal.timeout(12_000),
           headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: piece.text, quiet: piece.quiet, urgency }) });
-        if (!response.ok) throw new Error("speech " + response.status);
+        if (!response.ok) {
+          this.saves ||= Boolean((await response.json().catch(() => null))?.save);
+          throw new Error("speech " + response.status);
+        }
         return { sound: await response.blob(), starts: response.headers.get("X-Starts").split(",").map(Number) };
       };
-      const sound = once().catch(async () => { await new Promise(done => setTimeout(done, 1000)); return once(); });
+      const sound = once().catch(async error => {
+        if (this.saves) throw error; // no computer will make it: this browser does
+        await new Promise(done => setTimeout(done, 1000));
+        return once();
+      });
       this.spoken.set(id, sound);
       sound.catch(() => this.spoken.delete(id));
     }
     return this.spoken.get(id);
+  }
+
+  /** Gives the site a piece this browser made, so nobody has to make it again. */
+  save(piece, audio, starts) {
+    const form = new FormData();
+    form.set("piece", JSON.stringify({ text: piece.text, quiet: piece.quiet }));
+    form.set("starts", starts.map(at => at.toFixed(2)).join(","));
+    form.set("audio", audio);
+    fetch("/read/api/save", { method: "POST", body: form }).catch(() => {});
   }
 
   /** Gets the first pieces before Play, so the sound starts at once. */
@@ -111,7 +127,7 @@ export class Player extends EventTarget {
 
   /** The pieces from `word` to the end, each with its words. */
   *plan(word) {
-    if (this.server) {
+    if (this.server || this.saves) {
       for (const piece of serverPieces(this.blocks)) if (piece.words.at(-1).index >= word) yield { ...piece, skip: Math.max(0, word - piece.words[0].index) };
       return;
     }
@@ -151,7 +167,8 @@ export class Player extends EventTarget {
       if (done) break;
       this.pieces.push(piece);
       const job = this.job, index = this.pieces.length - 1;
-      if (!this.server) this.worker.postMessage({ speak: { job, index, text: piece.text } });
+      const make = () => { if (job === this.job) this.worker.postMessage({ speak: { job, index, text: piece.text } }); };
+      if (!this.server) this.saves ? this.ask(piece, 5).then(spoken => { if (job === this.job) this.heard({ index, ...spoken }); }, make) : make();
       else this.ask(piece, index - this.at).then(spoken => { if (job === this.job) this.heard({ index, ...spoken }); }, () => {
         piece.failed = true;
         if (job === this.job && index === this.at) this.playPiece();
@@ -162,8 +179,12 @@ export class Player extends EventTarget {
   heard({ index, samples, sound, starts }) {
     const piece = this.pieces[index];
     piece.starts = starts;
-    piece.url = sound ? URL.createObjectURL(sound) : wav(samples, piece.quiet);
-    piece.seconds = samples ? samples.length / RATE : 0;
+    if (!sound) {
+      sound = wav(samples, piece.quiet);
+      if (this.saves) this.save(piece, sound, starts);
+    }
+    piece.url = URL.createObjectURL(sound);
+    piece.seconds = samples ? samples.length / RATE : starts.at(-1);
     if (!this.running) this.playPiece();
   }
 
@@ -185,10 +206,10 @@ export class Player extends EventTarget {
     this.change();
   }
 
-  /** Pieces from this browser come in order, so everything ready is one stretch from the piece to play. */
+  /** Only what is ready without a gap counts: saved pieces can come before the ones this browser makes. */
   enough() {
     if (this.server) return true; // much faster than listening
-    const left = this.pieces.slice(this.at), ready = left.filter(piece => piece.url);
+    const left = this.pieces.slice(this.at), gap = left.findIndex(piece => !piece.url), ready = gap < 0 ? left : left.slice(0, gap);
     return ready.length > 0 && (ready.length === left.length || ready.reduce((sum, piece) => sum + piece.seconds, 0) >= HEAD_START * this.rate);
   }
 
@@ -226,7 +247,7 @@ export class Player extends EventTarget {
     this.wanted = true;
     if (!this.running) {
       // The speech may come later than the click allows, and browsers allow sound only from a click: start the element now, silent.
-      this.audio.src = wav(new Float32Array(240), 0);
+      this.audio.src = URL.createObjectURL(wav(new Float32Array(240), 0));
       this.audio.play().catch(() => {});
     }
     if (this.state === "off" || this.state === "failed") return this.load();
