@@ -1,6 +1,6 @@
 // The page: opens an article from ?url=, shows it, and connects the controls to the player.
 import { Player, serverPieces } from "./player.js";
-import { askedLink, cleanLink, readerPath } from "./links.js";
+import { askedLink, cleanLink, readerPath, xPost, xStatus } from "./links.js";
 import { focusIndex, sentences, tokens } from "./words.js";
 
 const $ = id => document.getElementById(id);
@@ -40,9 +40,20 @@ function findLink(text) {
   return found && URL.canParse(found) ? found.replace(/^http:/i, "https:") : null;
 }
 
+/** A post on X, asked for by this browser. FxTwitter lets every website do that, but sometimes refuses servers like ours. */
+async function fetchPost(id) {
+  const response = await fetch(xPost(id), { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(15_000) }).catch(() => null);
+  return response?.ok ? extractXArticle(await response.text(), id) : undefined;
+}
+
 async function fetchArticle(link) {
   const response = await fetch("/read/api/article?url=" + encodeURIComponent(link)).catch(() => null);
-  if (!response?.ok) throw new Error((await response?.json().catch(() => null))?.error ?? "download");
+  if (!response?.ok) {
+    const post = xStatus(new URL(link)), article = post ? await fetchPost(post) : undefined;
+    if (article) return { ...article, source: `https://x.com/i/status/${post}`, foreign: false };
+    if (article === null) throw new Error("unreadable");
+    throw new Error((await response?.json().catch(() => null))?.error ?? "download");
+  }
   const bytes = await response.arrayBuffer(), source = response.headers.get("X-Source-Url"), id = response.headers.get("X-Status-Id");
   const named = /charset=["']?([\w-]+)/i;
   const charset = named.exec(response.headers.get("X-Source-Type"))?.[1] ?? named.exec(new TextDecoder("latin1").decode(bytes.slice(0, 4096)))?.[1];

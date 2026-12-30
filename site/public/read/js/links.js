@@ -24,3 +24,11 @@ export function askedLink(address) {
   const rest = pathname.replace(/^\/read\//, "").replace(/^https?:\/+/i, "");
   return /^[^/]+\.[^/]+/.test(rest) ? "https://" + rest + search : null;
 }
+
+/** The id of a post on X, whose articles come from FxTwitter as in the apps. */
+export function xStatus(url) {
+  if (!/^((www|mobile)\.)?(x|twitter)\.com$/.test(url.hostname)) return null;
+  return /^\/(?:[^/]+|i\/web)\/status\/(\d{1,20})$/.exec(url.pathname)?.[1] ?? null;
+}
+
+export const xPost = id => `https://api.fxtwitter.com/status/${id}`;

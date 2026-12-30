@@ -5,11 +5,11 @@ import test from "node:test";
 import { Engine, prepare, readVoice } from "../public/read/js/engine.js";
 import { makeTokenizer } from "../public/read/js/tokenizer.js";
 import { chunks, focusIndex, sentences, silences, tokens, wordStarts } from "../public/read/js/words.js";
-import { askedLink, cleanLink, readerPath } from "../public/read/js/links.js";
+import { askedLink, cleanLink, readerPath, xPost, xStatus } from "../public/read/js/links.js";
 import { canDraw, cardSvg, pagePreview, xPreview } from "../src/preview.js";
 import { checked } from "../src/speech.js";
 import { serverPieces } from "../public/read/js/player.js";
-import worker, { publicAddress, xStatus } from "../src/worker.js";
+import worker, { publicAddress } from "../src/worker.js";
 
 const texts = text => tokens(text).map(token => token.text);
 
@@ -60,6 +60,7 @@ test("only public https addresses", () => {
     "https://example.com:8080/", "https://me:pw@example.com/", "https://0x7f000001/", "file:///etc/passwd", "nonsense"]) {
     assert.throws(() => publicAddress(bad), { message: "address" }, bad);
   }
+  assert.match(readFileSync(new URL("../public/_headers", import.meta.url), "utf8"), new RegExp("connect-src [^;]*" + new URL(xPost("1")).origin));
   assert.equal(xStatus(new URL("https://x.com/someone/status/123")), "123");
   assert.equal(xStatus(new URL("https://notx.com/someone/status/123")), null);
 });
