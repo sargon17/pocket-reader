@@ -3,7 +3,7 @@
 // and speech is generated in the visitor's browser.
 import { askedLink, cleanLink, readerPath, xPost, xStatus } from "../public/read/js/links.js";
 import { canDraw, cardSvg, pagePreview, withPreview, xPreview } from "./preview.js";
-import { connect, prepare, speech } from "./speech.js";
+import { connect, prepare, save, saved, speech, trouble } from "./speech.js";
 
 const PAGE_BYTES = 4_000_000, IMAGE_BYTES = 8_000_000, REDIRECTS = 5;
 const PAGE_TYPES = ["text/html", "application/xhtml+xml"];
@@ -119,7 +119,7 @@ async function readerPage(request, env, context) {
   if (!asked || !page.ok || person) return page;
   try {
     const link = cleanLink(publicAddress(asked).href);
-    await allow(request, env);
+    await allow(request, env.LIMIT);
     const preview = await findPreview(link, url.hostname, context);
     if (!preview) return page;
     const drawn = canDraw(preview.title);
@@ -136,7 +136,7 @@ async function readerPage(request, env, context) {
 /** The picture for a shared link. Chat apps ask for it, so it is open to everyone, but it only ever shows an article's own title. */
 async function card(request, env, context) {
   const url = new URL(request.url), link = cleanLink(publicAddress(url.searchParams.get("url") ?? "").href);
-  await allow(request, env);
+  await allow(request, env.LIMIT);
   try {
     return await cached("card 1 " + link, 604_800, context, async () => {
       const preview = await findPreview(link, url.hostname, context);
@@ -150,9 +150,9 @@ async function card(request, env, context) {
   }
 }
 
-async function allow(request, env) {
+async function allow(request, limit) {
   const visitor = request.headers.get("CF-Connecting-IP") ?? "local";
-  if (env.LIMIT && !(await env.LIMIT.limit({ key: visitor })).success) throw new Refusal(429, "busy");
+  if (limit && !(await limit.limit({ key: visitor })).success) throw new Refusal(429, "busy");
 }
 
 // Other people's bytes on our address: never run or shown as a page.
@@ -168,12 +168,12 @@ export default {
     try {
       if (pathname === "/read/api/card" && ["GET", "HEAD"].includes(request.method)) return await card(request, env, context);
       if (pathname === "/read/api/speaker") return await connect(request, env);
-      const speaks = { "/read/api/speech": speech, "/read/api/prepare": prepare }[pathname];
+      const speaks = { "/read/api/speech": speech, "/read/api/prepare": prepare, "/read/api/save": save, "/read/api/saved": saved, "/read/api/trouble": trouble }[pathname];
       if (request.method !== (speaks ? "POST" : "GET")) throw new Refusal(405, "method");
       // Only our own page may use this, so it is no open proxy for other sites.
       if (request.headers.get("Sec-Fetch-Site") !== "same-origin") throw new Refusal(403, "origin");
-      await allow(request, env);
-      if (speaks) return await speaks(request, env);
+      await allow(request, [speech, save].includes(speaks) && env.PIECES || env.LIMIT);
+      if (speaks) return await speaks(request, env, context);
       const address = searchParams.get("url") ?? "";
 
       if (pathname === "/read/api/article") {

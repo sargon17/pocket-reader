@@ -153,6 +153,7 @@ function read(article, link) {
   document.title = article.title;
   show("reader");
   const { blocks, words } = render(article), player = new Player(blocks, words);
+  player.opened.then(() => { if (player.saves) article.prepared = true; }); // then the browsers that listen make it
   const bar = $("bar"), focus = $("focus"), [before, eye, after] = focus.children;
   let shown = [], following = true, scrolling = 0;
   bar.hidden = false;
@@ -182,16 +183,16 @@ function read(article, link) {
   }
 
   function showState() {
-    const loading = player.state === "loading";
+    const { loading } = player;
     bar.classList.toggle("playing", player.wanted);
-    bar.classList.toggle("loading", loading && player.wanted);
+    bar.classList.toggle("loading", loading);
     bar.classList.toggle("waiting", player.waiting);
     bar.style.setProperty("--share", (player.share ?? 0) * 100);
     $("play").setAttribute("aria-label", player.wanted ? "Pause" : "Play");
     $("play").title = (player.wanted ? "Pause" : "Play") + " (Space)";
     $("speed").textContent = player.rate + "×";
     const status = player.state === "failed" ? (player.reason === "download" ? "The voice did not download. Press Play to try again." : "This browser could not run the voice.")
-      : loading && player.wanted ? (player.share < 1 ? `Getting the voice, ${Math.round(player.share * 100)}%${player.size ? ` of ${Math.round(player.size / 1e6)} MB` : ""}` : "Starting the voice…") : "";
+      : loading ? (player.share < 1 ? `Getting the voice, ${Math.round(player.share * 100)}%${player.size ? ` of ${Math.round(player.size / 1e6)} MB` : ""}` : "Starting the voice…") : "";
     $("status").textContent = status;
     $("status").hidden = !status;
     follow(following);
@@ -213,7 +214,7 @@ function read(article, link) {
   const toggle = () => {
     if (!player.wanted) { follow(true); reveal(); }
     player.toggle();
-    if (player.server) prepareSpeech(article, blocks); // then every jump is ready
+    prepareSpeech(article, blocks); // then every jump is ready
   };
   const setRate = rate => { player.setRate(rate); store.set("speed", rate); };
   const oneWord = on => {

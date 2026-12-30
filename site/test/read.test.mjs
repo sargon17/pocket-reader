@@ -170,6 +170,30 @@ test("speech is stored under its text, asked for once, and refused to strangers"
 
 test("no WebGPU, no graphics chip: the processor speaks", async () => assert.equal(await findGraphics(), null));
 
+test("without our computer, browsers make the speech and the site keeps the first one", async () => {
+  const bucket = new Map(), env = { BROWSERS_SAVE: "yes", SPEECH: { get: async key => bucket.get(key), head: async key => bucket.get(key),
+    put: async (key, body, about) => bucket.set(key, { body, ...about }) } };
+  const send = async (path, body, to = env, extra = {}) => worker.fetch(new Request("https://x.test/read/api/" + path, { method: "POST", body, headers: { "Sec-Fetch-Site": "same-origin", ...extra } }), to);
+  const give = (audio, to, starts = "0.10") => {
+    const form = new FormData();
+    form.set("piece", JSON.stringify({ text: "Hi.", quiet: 0 })), form.set("starts", starts), form.set("audio", new Blob([audio]));
+    return send("save", form, to, { "Content-Length": "500" });
+  };
+  const missing = await send("speech", JSON.stringify({ text: "Hi." }));
+  assert.deepEqual([missing.status, await missing.json()], [503, { error: "away" }]);
+  assert.equal((await send("speech", JSON.stringify({ text: "Hi.", saved: true }))).status, 404);
+  assert.equal((await give("<html>not a sound")).status, 400);
+  assert.equal((await give("RIFF0000WAVEfirst", env, "x")).status, 400);
+  assert.equal((await give("RIFF0000WAVEfirst", { ...env, BROWSERS_SAVE: undefined })).status, 404);
+  assert.equal((await give("RIFF0000WAVEfirst")).status, 204);
+  assert.equal((await give("RIFF0000WAVEother")).status, 204);
+  const kept = await send("speech", JSON.stringify({ text: "Hi." }));
+  assert.deepEqual([kept.headers.get("Content-Type"), kept.headers.get("X-Starts"), await kept.text()], ["audio/wav", "0.10", "RIFF0000WAVEfirst"]);
+  const both = JSON.stringify([{ text: "Hi.", quiet: 0 }, { text: "New." }]);
+  assert.deepEqual(await (await send("saved", both)).json(), { saves: true, kept: "10" });
+  assert.deepEqual(await (await send("saved", both, {})).json(), { saves: false, kept: "" });
+});
+
 const vendor = new URL("../public/read/vendor/", import.meta.url);
 test("the converted model speaks", { skip: !existsSync(vendor) }, async () => {
   const manifest = JSON.parse(readFileSync(new URL("models/manifest.json", vendor)));

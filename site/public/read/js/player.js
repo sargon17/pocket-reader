@@ -1,8 +1,9 @@
 // Plays an article: asks for the next pieces of speech, plays them one after the other, and says which word is heard.
-// The speech comes from our server, ready or made in about a second. When the server has no voice, the voice worker makes it here.
+// The speech comes from the first of these that has it: the pieces the site keeps, this browser's own voice (voice-worker.js), and
+// our own computer. Where the site keeps nothing from browsers, our computer goes first and this browser is the last resort.
 import { chunks } from "./words.js";
 
-const RATE = 24000, AHEAD = 4; // pieces ready or on their way after the one that plays
+const RATE = 24000, AHEAD = 4, BACKGROUND = 100, AT_ONCE = 10; // AHEAD: pieces ready or on their way after the one that plays. AT_ONCE: some are made while others upload
 const HEAD_START = 3; // seconds to listen to before the sound starts, or starts again after it ran dry
 const PAUSE = { heading: 0.45, paragraph: 0.3 };
 
@@ -15,7 +16,7 @@ function wav(samples, quiet) {
   view.setUint32(24, RATE, true); view.setUint32(28, RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
   text(36, "data"); view.setUint32(40, length * 2, true);
   new Int16Array(view.buffer, 44).set(Int16Array.from(samples, v => Math.max(-1, Math.min(1, v)) * 32767));
-  return URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
+  return new Blob([view], { type: "audio/wav" });
 }
 
 /** The article in the pieces the server speaks. They do not depend on where listening starts, so everyone asks for the same ones. */
@@ -29,12 +30,18 @@ export function* serverPieces(blocks) {
   }
 }
 
+const rest = time => new Promise(done => setTimeout(done, time));
+const post = (path, body, time = 20_000) => fetch("/read/api/" + path, { method: "POST", body, signal: AbortSignal.timeout(time),
+  headers: typeof body === "string" ? { "Content-Type": "application/json" } : {} });
+
 export class Player extends EventTarget {
   /** `blocks`: [{ kind, text, words: [{ start, end, index }] }]; `words`: all of them in order, with their `block`. */
   constructor(blocks, words) {
     super();
-    Object.assign(this, { blocks, words, word: 0, job: 0, rate: 1, wanted: false, state: "off", pieces: [], at: 0, running: false });
-    Object.assign(this, { server: true, state: "ready", spoken: new Map() }); // text: promise of its sound
+    Object.assign(this, { blocks, words, word: 0, job: 0, rate: 1, wanted: false, state: "ready", pieces: [], at: 0, running: false });
+    this.all = [...serverPieces(blocks)].map(piece => ({ ...piece, id: piece.quiet + piece.text }));
+    Object.assign(this, { ways: ["box", "any"], saves: false, kept: new Set(), requests: new Map(), asked: new Map(), voice: "off" });
+    this.opened = this.open().catch(() => {});
     this.audio = new Audio();
     this.audio.addEventListener("ended", () => this.next());
     this.audio.addEventListener("pause", () => { // from outside: a headset, another app
@@ -50,83 +57,177 @@ export class Player extends EventTarget {
     this.dispatchEvent(new Event("word"));
   }
 
-  /** Asks the server for a piece, twice if it must. A piece that is here is not asked for again. */
-  ask(piece, urgency) {
-    const id = piece.quiet + piece.text;
-    if (!this.spoken.has(id)) {
-      const once = async () => {
-        const response = await fetch("/read/api/speech", { method: "POST", signal: AbortSignal.timeout(12_000),
-          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: piece.text, quiet: piece.quiet, urgency }) });
-        if (!response.ok) throw new Error("speech " + response.status);
-        return { sound: await response.blob(), starts: response.headers.get("X-Starts").split(",").map(Number) };
-      };
-      const sound = once().catch(async () => { await new Promise(done => setTimeout(done, 1000)); return once(); });
-      this.spoken.set(id, sound);
-      sound.catch(() => this.spoken.delete(id));
+  /** Asks what is kept, and whether this browser can make the rest. */
+  async open() {
+    for (let i = 0; i < this.all.length; i += 400) {
+      const some = this.all.slice(i, i + 400), response = await post("saved", JSON.stringify(some.map(({ text, quiet }) => ({ text, quiet }))));
+      if (!response.ok) return;
+      const { saves, kept } = await response.json();
+      this.saves = saves;
+      if (!saves) return;
+      some.forEach((piece, n) => { if (kept[n] === "1") this.kept.add(piece.id); });
     }
-    return this.spoken.get(id);
+    if (this.kept.size === this.all.length) return;
+    const phone = /Mobi|Android/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const { able, why } = await new Promise(done => {
+      this.hire();
+      this.probed = done;
+      this.worker.onerror = event => done({ able: null, why: event.message });
+      setTimeout(done, 15_000, { able: null, why: "no answer" });
+      this.worker.postMessage({ probe: { phone } });
+    });
+    if (why) this.report("probe", why);
+    this.ways = able ? [able, "box", "any"] : ["box", "any"];
+  }
+  /** The site's log. Never the text. */
+  report(where, why) { if (this.saves) post("trouble", `${where}: ${why}`).catch(() => {}); }
+
+  /** The sound of a piece and the start of each word, from the first way that has it. Lower urgency goes first. */
+  want(piece, urgency) {
+    let request = this.requests.get(piece.id);
+    if (!request) {
+      request = { urgency };
+      request.sound = this.get(piece, request);
+      this.requests.set(piece.id, request);
+      request.sound.catch(() => this.requests.delete(piece.id));
+    } else if (urgency < request.urgency) {
+      request.urgency = urgency;
+      this.worker?.postMessage({ urge: { id: piece.id, urgency } });
+    }
+    return request.sound;
+  }
+  async get(piece, request) {
+    await this.opened;
+    if (this.kept.has(piece.id)) try { return await this.ask(piece, request, true); } catch { this.kept.delete(piece.id); }
+    for (let error; ;) {
+      const way = this.ways[0];
+      if (!way) throw error ?? new Error("voice");
+      try { return await (way === "box" ? this.ask(piece, request) : this.make(piece, request, way)); } catch (reason) {
+        error = reason;
+        if (this.ways[0] !== way) continue; // another piece found out first
+        this.ways.shift();
+        this.report(way, reason.message);
+        this.change();
+      }
+    }
   }
 
-  /** Gets the first pieces before Play, so the sound starts at once. */
-  warm() {
-    if (!this.server) return;
-    for (const [i, piece] of [...this.plan(this.word)].slice(0, 2).entries()) this.ask(piece, i + 1).catch(() => this.leaveServer());
+  /** From the site, twice if it must. */
+  async ask(piece, request, saved) {
+    for (let tries = 0; ; tries++) {
+      try {
+        const response = await post("speech", JSON.stringify({ text: piece.text, quiet: piece.quiet, urgency: Math.min(9, request.urgency), saved }), 12_000);
+        if (response.status === 429 && tries < 6) { await rest(5000); continue; }
+        if (!response.ok) throw new Error("speech " + response.status);
+        if (this.saves) this.kept.add(piece.id);
+        return { sound: await response.blob(), starts: response.headers.get("X-Starts").split(",").map(Number) };
+      } catch (error) {
+        if (tries || saved) throw error;
+        await rest(1000);
+      }
+    }
   }
 
-  /** The server has no voice for us: from now on this browser makes it. */
-  leaveServer() {
-    if (!this.server) return;
-    Object.assign(this, { server: false, state: "off" });
-    this.spoken.clear();
-    if (!this.wanted) return;
-    this.release();
-    this.job++;
-    this.switching = true;
-    this.audio.pause();
-    Object.assign(this, { pieces: [], at: 0, running: false });
-    this.load();
+  /** From this browser's own voice. Where the site keeps pieces, `stored` tells when it has this one. */
+  async make(piece, request, way) {
+    await this.load(way);
+    const { samples, starts } = await new Promise((done, fail) => {
+      this.asked.set(piece.id, { done, fail });
+      this.worker.postMessage({ speak: { id: piece.id, text: piece.text, urgency: request.urgency } });
+    });
+    const sound = wav(samples, piece.quiet);
+    return { sound, starts, stored: this.saves ? this.save(piece, sound, starts) : null };
+  }
+  async save(piece, sound, starts) {
+    const form = new FormData();
+    form.set("piece", JSON.stringify({ text: piece.text, quiet: piece.quiet }));
+    form.set("starts", starts.map(at => at.toFixed(2)).join(","));
+    form.set("audio", sound);
+    for (let tries = 0; tries < 4; tries++) {
+      if (tries) await rest(5000);
+      const response = await post("save", form, 60_000).catch(() => null);
+      if (response?.ok) {
+        this.kept.add(piece.id);
+        return true;
+      }
+      if (response && response.status !== 429 && response.status < 500) break;
+    }
+    return false;
   }
 
-  load() {
-    this.state = "loading";
-    this.share = 0;
-    this.worker = new Worker(new URL("voice-worker.js", import.meta.url), { type: "module" });
-    this.worker.onerror = () => this.fail("voice");
-    this.worker.onmessage = ({ data }) => {
-      if (data.progress) { this.share = data.progress / data.total; this.size = data.total; this.change(); }
-      if (data.failed) this.fail(data.failed);
-      if (data.ready) { this.state = "ready"; this.change(); if (this.wanted) this.start(this.word); }
-      if (data.spoken?.job === this.job) this.heard(data.spoken);
+  /** Makes the rest of the article while the page is open, from here to the end and then what came before, so the site has all of it. */
+  async finish() {
+    if (this.finishing) return;
+    this.finishing = true;
+    await this.opened;
+    if (!this.saves) return; // our computer does it: prepareSpeech in read.js
+    const from = Math.max(0, this.all.findIndex(piece => piece.words.at(-1).index >= this.word));
+    const list = [...this.all.slice(from), ...this.all.slice(0, from)].entries();
+    const work = async () => {
+      for (const [i, piece] of list) {
+        if (this.kept.has(piece.id)) continue;
+        const { stored } = await this.want(piece, BACKGROUND + i);
+        await stored;
+        if (this.kept.has(piece.id)) this.requests.delete(piece.id); // lets go of the sound
+      }
     };
-    this.worker.postMessage({ load: true });
-    this.change();
+    await Promise.all(Array.from({ length: AT_ONCE }, work)).catch(() => {});
+    this.finishing = false;
   }
 
-  fail(reason) {
-    this.worker?.terminate();
+  /** Gets the first pieces before Play, so the sound starts at once. The voice for this browser is large: it waits for Play. */
+  async warm() {
+    await this.opened;
+    for (const [i, piece] of [...this.plan(this.word)].slice(0, 2).entries()) {
+      if (this.kept.has(piece.id) || this.ways[0] === "box") this.want(piece, i + 1).catch(() => {});
+    }
+  }
+
+  hire() {
+    this.worker ??= new Worker(new URL("voice-worker.js", import.meta.url), { type: "module" });
+    this.worker.onmessage = ({ data }) => {
+      if (data.able !== undefined) this.probed(data);
+      if (data.progress) { this.share = data.progress / data.total; this.size = data.total; this.change(); }
+      if (data.spoken) { this.asked.get(data.spoken.id)?.done(data.spoken); this.asked.delete(data.spoken.id); }
+    };
+  }
+  /** Loads the voice into this browser, once for each way. */
+  load(way) {
+    if (this.loaded?.way === way) return this.loaded.ready;
+    Object.assign(this, { voice: "loading", share: 0 });
+    this.hire();
+    const ready = new Promise((done, fail) => {
+      const failed = (reason, why) => {
+        this.worker?.terminate();
+        Object.assign(this, { worker: null, voice: "off", reason, loaded: null });
+        const error = new Error(why ?? reason);
+        fail(error);
+        for (const job of this.asked.values()) job.fail(error);
+        this.asked.clear();
+      };
+      const usual = this.worker.onmessage;
+      this.worker.onmessage = message => {
+        usual(message);
+        if (message.data.ready) { this.voice = "ready"; this.change(); done(); }
+        if (message.data.failed) failed(message.data.failed, message.data.why);
+      };
+      this.worker.onerror = event => failed("voice", event.message);
+      this.worker.postMessage({ load: way });
+    });
+    this.loaded = { way, ready };
+    this.change();
+    return ready;
+  }
+
+  fail() {
     this.audio.pause();
-    Object.assign(this, { worker: null, state: "failed", reason, wanted: false, pieces: [], running: false });
+    Object.assign(this, { state: "failed", wanted: false, pieces: [], running: false });
     this.change();
   }
 
   /** The pieces from `word` to the end, each with its words. */
   *plan(word) {
-    if (this.server) {
-      for (const piece of serverPieces(this.blocks)) if (piece.words.at(-1).index >= word) yield { ...piece, skip: Math.max(0, word - piece.words[0].index) };
-      return;
-    }
-    const from = this.words[word];
-    for (let b = from.block; b < this.blocks.length; b++) {
-      const block = this.blocks[b];
-      if (!block.words) continue;
-      const list = chunks(block.text, b === from.block ? from.start : 0, 180, b === from.block ? 100 : 180);
-      for (const [i, { start, end }] of list.entries()) {
-        const words = block.words.filter(w => w.start >= start && w.start < end);
-        if (!words.length) continue;
-        const quiet = i < list.length - 1 ? 0 : PAUSE[block.kind] ?? PAUSE.paragraph;
-        yield { text: block.text.slice(start, words.at(-1).end), words, quiet };
-      }
-    }
+    for (const piece of this.all) if (piece.words.at(-1).index >= word) yield { ...piece, skip: Math.max(0, word - piece.words[0].index) };
   }
 
   start(word) {
@@ -151,28 +252,18 @@ export class Player extends EventTarget {
       if (done) break;
       this.pieces.push(piece);
       const job = this.job, index = this.pieces.length - 1;
-      if (!this.server) this.worker.postMessage({ speak: { job, index, text: piece.text } });
-      else this.ask(piece, index - this.at).then(spoken => { if (job === this.job) this.heard({ index, ...spoken }); }, () => {
-        piece.failed = true;
-        if (job === this.job && index === this.at) this.playPiece();
-      });
+      this.want(piece, index - this.at).then(spoken => { if (job === this.job) this.heard({ index, ...spoken }); }, () => { if (job === this.job) this.fail(); });
     }
   }
 
-  heard({ index, samples, sound, starts }) {
+  heard({ index, sound, starts }) {
     const piece = this.pieces[index];
-    piece.starts = starts;
-    piece.url = sound ? URL.createObjectURL(sound) : wav(samples, piece.quiet);
-    piece.seconds = samples ? samples.length / RATE : 0;
+    Object.assign(piece, { starts, url: URL.createObjectURL(sound), seconds: starts.at(-1) });
     if (!this.running) this.playPiece();
   }
 
   playPiece() {
     const piece = this.pieces[this.at];
-    if (piece?.failed) {
-      this.show(piece.words[piece.skip].index);
-      return this.leaveServer();
-    }
     if (!piece?.url) this.running = false;
     if (!piece?.url || (!this.running && !this.enough())) return this.change(); // heard() comes back here
     this.running = true;
@@ -185,10 +276,10 @@ export class Player extends EventTarget {
     this.change();
   }
 
-  /** Pieces from this browser come in order, so everything ready is one stretch from the piece to play. */
+  /** Only what is ready without a gap counts: pieces come in any order. */
   enough() {
-    if (this.server) return true; // much faster than listening
-    const left = this.pieces.slice(this.at), ready = left.filter(piece => piece.url);
+    if (this.ways[0] === "box" || this.kept.has(this.pieces[this.at].id)) return true; // much faster than listening
+    const left = this.pieces.slice(this.at), gap = left.findIndex(piece => !piece.url), ready = gap < 0 ? left : left.slice(0, gap);
     return ready.length > 0 && (ready.length === left.length || ready.reduce((sum, piece) => sum + piece.seconds, 0) >= HEAD_START * this.rate);
   }
 
@@ -219,18 +310,20 @@ export class Player extends EventTarget {
     this.change();
   }
 
+  /** True while the listener waits for this browser to get its voice. */
+  get loading() { return this.wanted && !this.running && this.voice === "loading"; }
   /** True while the listener waits for speech that is not ready. */
-  get waiting() { return this.wanted && this.state === "ready" && !this.running; }
+  get waiting() { return this.wanted && !this.running && !this.loading; }
 
   play() {
     this.wanted = true;
     if (!this.running) {
       // The speech may come later than the click allows, and browsers allow sound only from a click: start the element now, silent.
-      this.audio.src = wav(new Float32Array(240), 0);
+      this.audio.src = URL.createObjectURL(wav(new Float32Array(240), 0));
       this.audio.play().catch(() => {});
     }
-    if (this.state === "off" || this.state === "failed") return this.load();
-    if (this.state === "loading") return this.change();
+    if (this.state === "failed") Object.assign(this, { state: "ready", ways: ["box", "any"] });
+    this.finish();
     if (this.running) {
       this.switching = true;
       this.audio.play().catch(() => this.pause());
@@ -253,13 +346,10 @@ export class Player extends EventTarget {
 
   /** Moves to a word; keeps playing or stays paused. */
   go(word) {
-    if (this.state === "ready" && this.wanted) return this.start(word);
-    if (this.state === "ready") {
-      this.worker?.postMessage({ stop: true });
-      this.release();
-      this.job++;
-      Object.assign(this, { pieces: [], at: 0, running: false });
-    }
+    if (this.wanted) return this.start(word);
+    this.release();
+    this.job++;
+    Object.assign(this, { pieces: [], at: 0, running: false });
     this.show(word);
     this.change();
   }
