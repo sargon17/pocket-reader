@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Pocket Reader on the web</title>
+  <meta name="description" content="Paste a link to an article. It is read aloud in your browser, and every word lights up as you hear it.">
+  <meta name="theme-color" content="#e8e8e5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <meta name="robots" content="noindex">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Listen to this article in Pocket Reader">
+  <meta property="og:description" content="Read aloud in your browser. Every word lights up as you hear it.">
+  <meta property="og:image" content="https://pocket-reader.tymofyeyev.com/assets/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/png" href="/assets/favicon-64.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/read/read.css">
+  <script defer src="/read/vendor/article/ArticleReadability.js"></script>
+  <script defer src="/read/vendor/article/ArticleExtract.js"></script>
+  <script type="module" src="/read/js/read.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/read/"><img src="/assets/icon-256.png" alt="" width="26" height="26">Pocket Reader</a>
+    <a class="quiet" href="/">Get the Mac app</a>
+  </header>
+
+  <main id="home" hidden>
+    <h1>Listen to any article</h1>
+    <form id="form" novalidate>
+      <input id="link" type="url" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="none" spellcheck="false"
+             placeholder="Paste a link" aria-label="Link to an article" aria-describedby="problem">
+      <button type="submit">Read</button>
+    </form>
+    <p id="problem" role="alert"></p>
+    <p class="quiet">The voice runs in this tab. English only.</p>
+    <details class="about">
+      <summary>How it works, and credits</summary>
+      <p>Our server fetches the page you link to and its pictures, and keeps no copy. The voice is a 113&nbsp;MB download the first time you press Play. After that your browser keeps it, and the speech is made on your device.</p>
+      <p>The voice is AI: <a href="https://huggingface.co/kyutai/pocket-tts">Pocket TTS by Kyutai</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, converted for browsers), speaking as p360 of the <a href="https://datashare.ed.ac.uk/handle/10283/3443">VCTK corpus</a> (CC BY 4.0, processed). It runs on ONNX Runtime (MIT). Articles are read with <a href="/read/vendor/article/ArticleReadabilityLicense.txt">Mozilla Readability</a> (Apache-2.0).</p>
+    </details>
+  </main>
+
+  <main id="opening" hidden><p role="status">Opening the article…</p></main>
+
+  <main id="reader" hidden>
+    <article id="article"></article>
+  </main>
+
+  <div id="focus" aria-hidden="true" hidden><span class="before"></span><span class="eye"></span><span class="after"></span></div>
+
+  <div id="bar" role="toolbar" aria-label="Playback" hidden>
+    <p id="status" role="status" hidden></p>
+    <div class="controls">
+      <button id="speed" type="button" aria-label="Speed">1×</button>
+      <button id="back" type="button" aria-label="Back one sentence" title="Back one sentence (←)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6.5v11a1 1 0 0 1-1.6.8L11 13v4.500a1 1 0 0 1-1.600.8L2 12.800a1 1 0 0 1 0-1.600l7.400-5.500a1 1 0 0 1 1.600.8V11l7.400-5.300a1 1 0 0 1 1.600.8Z"/></svg>
+      </button>
+      <button id="play" type="button" aria-label="Play" title="Play (Space)">
+        <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.300a1 1 0 0 1 1.500-.86l12 7.700a1 1 0 0 1 0 1.720l-12 7.700A1 1 0 0 1 7 19.700Z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4.200" height="16" rx="1.200"/><rect x="13.800" y="4" width="4.200" height="16" rx="1.200"/></svg>
+        <svg class="ring" viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="26" pathLength="100"/></svg>
+      </button>
+      <button id="forward" type="button" aria-label="Next sentence" title="Next sentence (→)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500v11a1 1 0 0 0 1.600.8L13 13v4.500a1 1 0 0 0 1.600.8l7.400-5.500a1 1 0 0 0 0-1.600l-7.400-5.500a1 1 0 0 0-1.600.8V11L5.600 5.700a1 1 0 0 0-1.600.8Z"/></svg>
+      </button>
+      <button id="one" type="button" aria-pressed="false" aria-label="One word at a time" title="One word at a time (W)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="10" width="3" height="4" rx="1" opacity=".45"/><rect x="7" y="7" width="10" height="10" rx="2"/><rect x="19" y="10" width="3" height="4" rx="1" opacity=".45"/></svg>
+      </button>
+    </div>
+  </div>
+  <button id="return" type="button" hidden>Back to the voice</button>
+</body>
+</html>

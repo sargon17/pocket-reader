@@ -3,3 +3,9 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+/read/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; media-src blob: data:; connect-src 'self'; worker-src 'self' blob:; base-uri https:; form-action 'self'; frame-ancestors 'none'
+/read/vendor/models/*.bin
+  Cache-Control: public, max-age=31536000, immutable
