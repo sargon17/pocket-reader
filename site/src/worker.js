@@ -1,7 +1,7 @@
 // The parts of the web reader that need a server: browsers may not read other sites' pages, and chat apps
 // read a link's preview from the page without running it. Everything else on the site is a static file,
 // and speech is generated in the visitor's browser.
-import { askedLink, cleanLink, readerPath } from "../public/read/js/links.js";
+import { askedLink, cleanLink, readerPath, xPost, xStatus } from "../public/read/js/links.js";
 import { canDraw, cardSvg, pagePreview, withPreview, xPreview } from "./preview.js";
 import { connect, prepare, speech } from "./speech.js";
 
@@ -25,12 +25,6 @@ export function publicAddress(raw, base) {
       !/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(host) ||
       /\.(localhost|local|internal|invalid|test|onion|home\.arpa)$/.test(host)) throw new Refusal(400, "address");
   return url;
-}
-
-/** The id of a post on X, whose articles come from FxTwitter as in the apps. */
-export function xStatus(url) {
-  if (!/^((www|mobile)\.)?(x|twitter)\.com$/.test(url.hostname)) return null;
-  return /^\/(?:[^/]+|i\/web)\/status\/(\d{1,20})$/.exec(url.pathname)?.[1] ?? null;
 }
 
 async function load(address, types, ownHost, wait = 15_000) {
@@ -106,7 +100,7 @@ async function findPreview(link, ownHost, context) {
   const response = await cached("preview 1 " + link, 86_400, context, async () => {
     const id = xStatus(publicAddress(link));
     if (id) {
-      const post = await load(`https://api.fxtwitter.com/status/${id}`, ["application/json"], ownHost, 6000);
+      const post = await load(xPost(id), ["application/json"], ownHost, 6000);
       return Response.json(xPreview(await (await read(post.body, PAGE_BYTES)).text()));
     }
     const page = await load(link, PAGE_TYPES, ownHost, 6000);
@@ -184,7 +178,7 @@ export default {
 
       if (pathname === "/read/api/article") {
         const id = xStatus(publicAddress(address));
-        const page = id ? await load(`https://api.fxtwitter.com/status/${id}`, ["application/json"], hostname)
+        const page = id ? await load(xPost(id), ["application/json"], hostname)
           : await load(address, PAGE_TYPES, hostname);
         return new Response(await read(page.body, PAGE_BYTES), { headers: guarded({
           "Content-Type": "application/octet-stream", "Cache-Control": "private, max-age=600",
