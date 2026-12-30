@@ -5,6 +5,8 @@ import test from "node:test";
 import { Engine, prepare, readVoice } from "../public/read/js/engine.js";
 import { makeTokenizer } from "../public/read/js/tokenizer.js";
 import { chunks, focusIndex, sentences, silences, tokens, wordStarts } from "../public/read/js/words.js";
+import { askedLink, cleanLink, readerPath } from "../public/read/js/links.js";
+import { canDraw, cardSvg, pagePreview, xPreview } from "../src/preview.js";
 import worker, { publicAddress, xStatus } from "../src/worker.js";
 
 const texts = text => tokens(text).map(token => token.text);
@@ -79,6 +81,53 @@ test("the proxy answers only its own page, follows safe redirects and guards wha
   assert.equal((await ask("https://reader.example/read/")).status, 400);
   assert.equal((await (await ask("https://a.example.com/pdf")).json()).error, "type");
   assert.equal((await ask("https://a.example.com/huge")).status, 413);
+});
+
+test("article addresses are short, and lead back to the same article", () => {
+  assert.equal(readerPath("https://x.com/bholmesdev/status/2138010573598032078?s=46&t=2Ht7_n"), "/read/x.com/bholmesdev/status/2138010573598032078");
+  assert.equal(readerPath("https://a.com/p?id=5&utm_source=x&s=1#part"), "/read/a.com/p?id=5&s=1");
+  for (const link of ["https://a.com/", "https://a.com/b/?q=a%20b&c", "https://en.wikipedia.org/wiki/Caf%C3%A9_(film)", "https://web.archive.org/web/2020/https://a.com/b",
+    "https://a.com/b%2Fc", "https://a.com/?url=https://b.com/", "https://a.com/read/", "https://a.com/x?u=//b"]) {
+    assert.equal(askedLink("https://reader.example" + readerPath(link)), cleanLink(link), link);
+  }
+  assert.equal(askedLink("https://reader.example/read/https:/a.com/b?c=d"), "https://a.com/b?c=d");
+  assert.equal(askedLink("https://reader.example/read/"), null);
+  assert.equal(askedLink("https://reader.example/read/nothing"), null);
+});
+
+test("a page's own title, author and picture", () => {
+  const page = pagePreview(`<head><!-- <meta property="og:title" content="No"> --><title>T</title><meta content='Lighthouse &amp; sea &#8211; Wikipedia' property="og:title">
+    <meta name=author content="A > B"><meta name="description" content="One
+    two"><meta property="og:image" content="/i.png"></head>`, "https://en.wikipedia.org/wiki/L");
+  assert.deepEqual(page, { title: "Lighthouse & sea", author: "A > B", site: "en.wikipedia.org", summary: "One two", image: "https://en.wikipedia.org/i.png" });
+  assert.equal(pagePreview("<title>Well - known</title>", "https://a.com/").title, "Well - known");
+  assert.equal(pagePreview("<title>Web Vitals | Articles | web.dev</title>", "https://web.dev/").title, "Web Vitals");
+  assert.equal(pagePreview("<p>nothing</p>", "https://a.com/"), null);
+  assert.equal(xPreview('{"tweet":{"text":"only a post"}}'), null);
+});
+
+test("the card holds any title", () => {
+  assert.ok(canDraw("It’s 5 € — “ok” 🚀") && canDraw("Привіт") && !canDraw("日本語") && !canDraw("🚀"));
+  for (const title of ["Go", "a".repeat(200), "word ".repeat(60), "<script>&"]) {
+    const svg = cardSvg({ title, author: "", site: "a.com" });
+    assert.ok(!/NaN|undefined|<script/.test(svg), title);
+    assert.ok([...svg.matchAll(/<text x="600" y="([\d.]+)"/g)].every(([, y]) => y > 60 && y < 460), title);
+  }
+});
+
+test("shared links carry the article's preview, and people do not wait for it", async t => {
+  const html = readFileSync(new URL("../public/read/index.html", import.meta.url), "utf8");
+  const env = { ASSETS: { fetch: async () => new Response(html, { headers: { "Content-Type": "text/html", "Content-Security-Policy": "x" } }) } };
+  let asked = 0;
+  t.mock.method(globalThis, "fetch", async () => { asked++; return new Response(`<title>"Hi" <b>$& there</title>`, { headers: { "Content-Type": "text/html" } }); });
+  const get = headers => worker.fetch(new Request("https://reader.example/read/a.com/b?utm_source=x", { headers }), env, {});
+  assert.equal(await (await get({ "Sec-Fetch-Mode": "navigate", "User-Agent": "Mozilla/5.0 Safari" })).text(), html);
+  assert.equal(asked, 0);
+  const shared = await get({ "User-Agent": "SkypeUriPreview" }), text = await shared.text();
+  assert.equal(shared.headers.get("Content-Security-Policy"), "x");
+  assert.match(text, /property="og:title" content="&#34;Hi&#34; &#60;b&#62;\$&#38; there"/);
+  assert.match(text, /property="og:image" content="https:\/\/reader.example\/read\/api\/card\?url=https%3A%2F%2Fa.com%2Fb"/);
+  assert.match(text, /property="og:url" content="https:\/\/reader.example\/read\/a.com\/b"/);
 });
 
 const vendor = new URL("../public/read/vendor/", import.meta.url);

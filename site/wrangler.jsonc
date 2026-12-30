@@ -1,9 +1,11 @@
 {
-  // The download page and the web reader, served by Cloudflare Workers. The code runs only for /read/api/.
+  // The download page and the web reader, served by Cloudflare Workers. The code runs for the reader's page, its previews and /read/api/.
   "name": "pocket-reader-site",
   "compatibility_date": "2026-12-01",
   "main": "src/worker.js",
-  "assets": { "directory": "./public", "not_found_handling": "404-page", "run_worker_first": ["/read/api/*"] },
+  "assets": { "directory": "./public", "not_found_handling": "404-page", "binding": "ASSETS",
+    "run_worker_first": ["/read/*", "!/read/js/*", "!/read/vendor/*", "!/read/read.css"] },
+  "rules": [{ "type": "Data", "globs": ["**/*.ttf"] }],
   // Articles and pictures one visitor may load in a minute.
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 200, "period": 60 } }],
   "routes": [{ "pattern": "pocket-reader.tymofyeyev.com", "custom_domain": true }]

@@ -5,3 +5,4 @@ build/
 .swiftpm/
 site/public/read/vendor/
 .wrangler/
+node_modules/

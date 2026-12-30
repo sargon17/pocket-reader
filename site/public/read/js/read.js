@@ -1,5 +1,6 @@
 // The page: opens an article from ?url=, shows it, and connects the controls to the player.
 import { Player } from "./player.js";
+import { askedLink, cleanLink, readerPath } from "./links.js";
 import { focusIndex, sentences, tokens } from "./words.js";
 
 const $ = id => document.getElementById(id);
@@ -238,7 +239,7 @@ async function open(link) {
 
 const submit = text => {
   const link = findLink(text);
-  if (link) location.assign("/read/?url=" + encodeURIComponent(link));
+  if (link) location.assign(readerPath(link));
   else home(text.trim() ? PROBLEMS.address : "", text);
 };
 $("form").addEventListener("submit", event => { event.preventDefault(); submit($("link").value); });
@@ -247,6 +248,5 @@ $("link").addEventListener("paste", event => {
   if (!$("link").value && findLink(text)) { event.preventDefault(); $("link").value = text; submit(text); }
 });
 
-const asked = new URLSearchParams(location.search).get("url");
-const link = asked && findLink(asked);
-if (link) open(link); else { home(asked ? PROBLEMS.address : "", asked ?? ""); if (matchMedia("(pointer: fine)").matches) $("link").focus(); }
+const asked = askedLink(location.href), found = asked && findLink(asked), link = found && cleanLink(found);
+if (link) { history.replaceState(null, "", readerPath(link)); open(link); } else { home(asked ? PROBLEMS.address : "", asked ?? ""); if (matchMedia("(pointer: fine)").matches) $("link").focus(); }
