@@ -1,5 +1,5 @@
 // The page: opens an article from ?url=, shows it, and connects the controls to the player.
-import { Player } from "./player.js";
+import { Player, serverPieces } from "./player.js";
 import { askedLink, cleanLink, readerPath } from "./links.js";
 import { focusIndex, sentences, tokens } from "./words.js";
 
@@ -91,7 +91,12 @@ function render(article) {
   Object.assign(site, { href: article.source, rel: "noopener noreferrer", target: "_blank" });
   const share = from.appendChild(element("button", "", "Copy link to listen"));
   share.type = "button";
-  share.addEventListener("click", () => shareLink(share));
+  share.addEventListener("click", () => {
+    shareLink(share);
+    // Friends will listen: the server makes the whole article now. Without it, each piece is made when they reach it.
+    if (!article.foreign) fetch("/read/api/prepare", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Array.from(serverPieces(blocks), ({ text, quiet }) => ({ text, quiet }))) }).catch(() => {});
+  });
   if (article.foreign) header.append(element("p", "notice", "The voice speaks English only. This article seems to be in another language."));
 
   for (const block of article.blocks) {
@@ -225,6 +230,7 @@ function read(article, link) {
   player.setRate(SPEEDS.find(rate => rate === Number(store.get("speed"))) ?? 1);
   if (place > 0 && place < words.length) { player.go(place); reveal("instant"); }
   if (store.get("one") === "1") oneWord(true); else showWord();
+  player.warm();
 }
 
 async function open(link) {

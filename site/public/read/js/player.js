@@ -1,4 +1,5 @@
-// Plays an article: asks the voice worker for the next pieces, plays them one after the other, and says which word is heard.
+// Plays an article: asks for the next pieces of speech, plays them one after the other, and says which word is heard.
+// The speech comes from our server, ready or made in about a second. When the server has no voice, the voice worker makes it here.
 import { chunks } from "./words.js";
 
 const RATE = 24000, AHEAD = 4; // pieces ready or on their way after the one that plays
@@ -17,11 +18,23 @@ function wav(samples, quiet) {
   return URL.createObjectURL(new Blob([view], { type: "audio/wav" }));
 }
 
+/** The article in the pieces the server speaks. They do not depend on where listening starts, so everyone asks for the same ones. */
+export function* serverPieces(blocks) {
+  for (const [b, block] of blocks.entries()) {
+    const list = chunks(block.text, 0, 180, b === 0 ? 100 : 180);
+    for (const [i, { start, end }] of list.entries()) {
+      const words = block.words.filter(w => w.start >= start && w.start < end);
+      if (words.length) yield { text: block.text.slice(start, words.at(-1).end), words, quiet: i < list.length - 1 ? 0 : PAUSE[block.kind] ?? PAUSE.paragraph };
+    }
+  }
+}
+
 export class Player extends EventTarget {
   /** `blocks`: [{ kind, text, words: [{ start, end, index }] }]; `words`: all of them in order, with their `block`. */
   constructor(blocks, words) {
     super();
     Object.assign(this, { blocks, words, word: 0, job: 0, rate: 1, wanted: false, state: "off", pieces: [], at: 0, running: false });
+    Object.assign(this, { server: true, state: "ready", spoken: new Map() }); // text: promise of its sound
     this.audio = new Audio();
     this.audio.addEventListener("ended", () => this.next());
     this.audio.addEventListener("pause", () => { // from outside: a headset, another app
@@ -35,6 +48,43 @@ export class Player extends EventTarget {
     if (word === this.word) return;
     this.word = word;
     this.dispatchEvent(new Event("word"));
+  }
+
+  /** Asks the server for a piece, twice if it must. A piece that is here is not asked for again. */
+  ask(piece, urgency) {
+    const id = piece.quiet + piece.text;
+    if (!this.spoken.has(id)) {
+      const once = async () => {
+        const response = await fetch("/read/api/speech", { method: "POST", signal: AbortSignal.timeout(12_000),
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: piece.text, quiet: piece.quiet, urgency }) });
+        if (!response.ok) throw new Error("speech " + response.status);
+        return { sound: await response.blob(), starts: response.headers.get("X-Starts").split(",").map(Number) };
+      };
+      const sound = once().catch(async () => { await new Promise(done => setTimeout(done, 1000)); return once(); });
+      this.spoken.set(id, sound);
+      sound.catch(() => this.spoken.delete(id));
+    }
+    return this.spoken.get(id);
+  }
+
+  /** Gets the first pieces before Play, so the sound starts at once. */
+  warm() {
+    if (!this.server) return;
+    for (const [i, piece] of [...this.plan(this.word)].slice(0, 2).entries()) this.ask(piece, i + 1).catch(() => this.leaveServer());
+  }
+
+  /** The server has no voice for us: from now on this browser makes it. */
+  leaveServer() {
+    if (!this.server) return;
+    Object.assign(this, { server: false, state: "off" });
+    this.spoken.clear();
+    if (!this.wanted) return;
+    this.release();
+    this.job++;
+    this.switching = true;
+    this.audio.pause();
+    Object.assign(this, { pieces: [], at: 0, running: false });
+    this.load();
   }
 
   load() {
@@ -61,6 +111,10 @@ export class Player extends EventTarget {
 
   /** The pieces from `word` to the end, each with its words. */
   *plan(word) {
+    if (this.server) {
+      for (const piece of serverPieces(this.blocks)) if (piece.words.at(-1).index >= word) yield { ...piece, skip: Math.max(0, word - piece.words[0].index) };
+      return;
+    }
     const from = this.words[word];
     for (let b = from.block; b < this.blocks.length; b++) {
       const block = this.blocks[b];
@@ -96,39 +150,51 @@ export class Player extends EventTarget {
       const { value: piece, done } = this.coming.next();
       if (done) break;
       this.pieces.push(piece);
-      this.worker.postMessage({ speak: { job: this.job, index: this.pieces.length - 1, text: piece.text } });
+      const job = this.job, index = this.pieces.length - 1;
+      if (!this.server) this.worker.postMessage({ speak: { job, index, text: piece.text } });
+      else this.ask(piece, index - this.at).then(spoken => { if (job === this.job) this.heard({ index, ...spoken }); }, () => {
+        piece.failed = true;
+        if (job === this.job && index === this.at) this.playPiece();
+      });
     }
   }
 
-  heard({ index, samples, starts }) {
+  heard({ index, samples, sound, starts }) {
     const piece = this.pieces[index];
     piece.starts = starts;
-    piece.url = wav(samples, piece.quiet);
-    piece.seconds = samples.length / RATE;
+    piece.url = sound ? URL.createObjectURL(sound) : wav(samples, piece.quiet);
+    piece.seconds = samples ? samples.length / RATE : 0;
     if (!this.running) this.playPiece();
   }
 
   playPiece() {
     const piece = this.pieces[this.at];
+    if (piece?.failed) {
+      this.show(piece.words[piece.skip].index);
+      return this.leaveServer();
+    }
     if (!piece?.url) this.running = false;
-    if (!this.running && !this.enough()) return this.change(); // heard() comes back here
+    if (!piece?.url || (!this.running && !this.enough())) return this.change(); // heard() comes back here
     this.running = true;
     this.switching = true;
     this.audio.src = piece.url;
+    // Listening starts in the middle of this piece. Safari takes the time only when it knows the length.
+    if (piece.skip) this.audio.addEventListener("loadedmetadata", () => { if (this.pieces[this.at] === piece) this.audio.currentTime = piece.starts[piece.skip]; }, { once: true });
     this.audio.defaultPlaybackRate = this.audio.playbackRate = this.rate;
     if (this.wanted) this.audio.play().catch(error => { if (error.name === "NotAllowedError") this.pause(); });
     this.change();
   }
 
-  /** Pieces come in order, so everything ready is one stretch from the piece to play. */
+  /** Pieces from this browser come in order, so everything ready is one stretch from the piece to play. */
   enough() {
+    if (this.server) return true; // much faster than listening
     const left = this.pieces.slice(this.at), ready = left.filter(piece => piece.url);
     return ready.length > 0 && (ready.length === left.length || ready.reduce((sum, piece) => sum + piece.seconds, 0) >= HEAD_START * this.rate);
   }
 
   next() {
     const done = this.pieces[this.at];
-    if (!done) return;
+    if (!done || !this.running) return;
     URL.revokeObjectURL(done.url);
     done.url = null;
     this.at++;
@@ -144,7 +210,7 @@ export class Player extends EventTarget {
     cancelAnimationFrame(this.frame);
     const tick = () => {
       const piece = this.pieces[this.at];
-      if (!piece?.starts || this.audio.paused) return;
+      if (!piece?.starts || !this.running || this.audio.paused) return;
       const heard = piece.starts.findLastIndex(start => start <= this.audio.currentTime + 0.02);
       this.show(piece.words[Math.max(0, heard)].index);
       this.frame = requestAnimationFrame(tick);
@@ -158,12 +224,12 @@ export class Player extends EventTarget {
 
   play() {
     this.wanted = true;
-    if (this.state === "off" || this.state === "failed") {
-      // The download outlasts the click, and browsers allow sound only from a click: start the element now, silent.
+    if (!this.running) {
+      // The speech may come later than the click allows, and browsers allow sound only from a click: start the element now, silent.
       this.audio.src = wav(new Float32Array(240), 0);
       this.audio.play().catch(() => {});
-      return this.load();
     }
+    if (this.state === "off" || this.state === "failed") return this.load();
     if (this.state === "loading") return this.change();
     if (this.running) {
       this.switching = true;
@@ -189,7 +255,7 @@ export class Player extends EventTarget {
   go(word) {
     if (this.state === "ready" && this.wanted) return this.start(word);
     if (this.state === "ready") {
-      this.worker.postMessage({ stop: true });
+      this.worker?.postMessage({ stop: true });
       this.release();
       this.job++;
       Object.assign(this, { pieces: [], at: 0, running: false });

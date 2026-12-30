@@ -7,6 +7,8 @@ import { makeTokenizer } from "../public/read/js/tokenizer.js";
 import { chunks, focusIndex, sentences, silences, tokens, wordStarts } from "../public/read/js/words.js";
 import { askedLink, cleanLink, readerPath } from "../public/read/js/links.js";
 import { canDraw, cardSvg, pagePreview, xPreview } from "../src/preview.js";
+import { checked } from "../src/speech.js";
+import { serverPieces } from "../public/read/js/player.js";
 import worker, { publicAddress, xStatus } from "../src/worker.js";
 
 const texts = text => tokens(text).map(token => token.text);
@@ -128,6 +130,40 @@ test("shared links carry the article's preview, and people do not wait for it", 
   assert.match(text, /property="og:title" content="&#34;Hi&#34; &#60;b&#62;\$&#38; there"/);
   assert.match(text, /property="og:image" content="https:\/\/reader.example\/read\/api\/card\?url=https%3A%2F%2Fa.com%2Fb"/);
   assert.match(text, /property="og:url" content="https:\/\/reader.example\/read\/a.com\/b"/);
+});
+
+test("everyone asks the server for the same pieces, and every word is in one", () => {
+  const make = (kind, text, first) => ({ kind, text, words: tokens(text).map(({ start, end }, i) => ({ start, end, index: first + i })) });
+  const heading = make("heading", "A title", 0), body = make("paragraph", "One sentence is here. ".repeat(30).trim(), 2);
+  const pieces = [...serverPieces([heading, body])];
+  assert.deepEqual(pieces.flatMap(piece => piece.words.map(word => word.index)), [...heading.words, ...body.words].map(word => word.index));
+  assert.ok(pieces.every(piece => piece.text.length <= 216 && tokens(piece.text).length === piece.words.length));
+  assert.deepEqual([pieces[0].quiet, pieces[1].quiet, pieces.at(-1).quiet], [0.45, 0, 0.3]);
+});
+
+test("speech is stored under its text, asked for once, and refused to strangers", async () => {
+  const [a, b, c] = await Promise.all([checked({ text: "Hi.", urgency: 0 }), checked({ text: "Hi.", urgency: 99 }), checked({ text: "Hi.", quiet: 0.3 })]);
+  assert.ok(a.key === b.key && a.key !== c.key && b.urgency === 9);
+  for (const bad of [null, {}, { text: " " }, { text: "x".repeat(301) }, { text: "x", quiet: 9 }]) assert.equal(await checked(bad), null);
+
+  const bucket = new Map(), asked = [];
+  const env = { SPEAKER_KEY: "secret", SPEECH: { get: async key => bucket.get(key) }, SPEAKER: { idFromName: name => name, get: () => ({
+    speak: async piece => { asked.push(piece.text); return piece.text === "Away." ? { error: "away" } : { audio: new Uint8Array([1]), starts: "0.10" }; },
+    prepare: async pieces => asked.push(pieces.length)
+  }) } };
+  const post = (path, body, site = "same-origin") => worker.fetch(new Request("https://reader.example/read/api/" + path, { method: "POST", headers: { "Sec-Fetch-Site": site }, body: JSON.stringify(body) }), env, {});
+  const made = await post("speech", { text: "Hi." });
+  assert.deepEqual([made.status, made.headers.get("X-Starts"), made.headers.get("Content-Type")], [200, "0.10", "audio/mp4"]);
+  bucket.set(a.key, { body: new Uint8Array([2]), customMetadata: { starts: "0.20" } });
+  assert.equal((await post("speech", { text: "Hi." })).headers.get("X-Starts"), "0.20");
+  assert.equal((await post("speech", { text: "Away." })).status, 503);
+  assert.equal((await post("speech", { text: "Hi." }, "cross-site")).status, 403);
+  assert.equal((await post("prepare", [{ text: "One." }, { text: "" }, { text: "Two." }])).status, 202);
+  assert.equal((await post("prepare", Array(1501).fill({ text: "x" }))).status, 400);
+  assert.deepEqual(asked, ["Hi.", "Away.", 2]);
+  for (const key of ["", "Bearer undefined", "Bearer wrong"]) {
+    assert.equal((await worker.fetch(new Request("https://reader.example/read/api/speaker", { headers: { Authorization: key, Upgrade: "websocket" } }), env, {})).status, 403);
+  }
 });
 
 const vendor = new URL("../public/read/vendor/", import.meta.url);
